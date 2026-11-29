@@ -33,8 +33,15 @@
       scroll: res ? res.scrollTop : 0, open: true, origin: S.search.origin,
     };
     S.search.open = false;
+    if (DS.isMobile()) {
+      /* one back returns straight to the same query: the detail sits on its own
+         single-level stack, not underneath the workspace root (R14) */
+      S.mobStack = [{ kind: item.kind + '-detail', id: item.id, date: item.kind === 'event' ? (item.obj.repeat ? null : item.obj.start.slice(0, 10)) : null, from: null }];
+      DS.render();
+      return;
+    }
     DS.render();
-    if (item.kind === 'todo') DS.openDetail('todo', item.id, item.obj.repeat ? null : null);
+    if (item.kind === 'todo') DS.openDetail('todo', item.id, null);
     else DS.openDetail('event', item.id, item.obj.repeat ? null : item.obj.start.slice(0, 10));
   };
 
@@ -49,22 +56,18 @@
     return true;
   };
 
-  /* Search create opens the shared Composer in the source workspace (C06). */
+  /* Search create opens the shared Composer in the source workspace (C06/R16).
+     It reuses the live session draft like every other entry — never replaces it. */
   DS.searchCreate = (kind, q) => {
     const origin = S.search.origin || (DS.isMobile() ? S.mobTab : S.view) || 'today';
     const ret = { q, sel: S.search.sel, shown: S.search.shown || 8, scroll: (document.getElementById('search-res') || {}).scrollTop || 0, origin };
     S.search.open = false;
-    if (DS.isMobile()) { S.mobTab = origin === 'todo' ? 'todo' : origin === 'calendar' ? 'calendar' : 'today'; }
-    else { S.view = origin === 'todo' ? 'todo' : origin === 'calendar' ? 'calendar' : 'today'; }
-    const draft = DS.newDraft(kind, origin, { title: q });
-    if (kind === 'event') {
-      const d = S.browse || U.TODAY;
-      draft.event.start = U.stamp(d, '09:00'); draft.event.end = U.stamp(d, '10:00');
-    }
-    draft.title = q; draft.open = true;
-    S.composer = draft;
     S.searchReturn = ret;
-    DS.render();
+    const work = origin === 'todo' ? 'todo' : origin === 'calendar' ? 'calendar' : 'today';
+    if (DS.isMobile()) S.mobTab = work; else S.view = work;
+    /* the title is carried in; dates follow context (Calendar = Browse Date) */
+    const ctx = kind === 'event' ? { date: origin === 'calendar' ? S.browse : U.TODAY } : {}; /* R15 */
+    DS.openComposer(kind, work, { ...ctx, title: q });
     setTimeout(() => {
       const el = document.querySelector('[data-draft] [data-title], .m-cdraft [data-title]');
       if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }

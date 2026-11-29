@@ -1,0 +1,18 @@
+F NODUE {"title":"提醒","presets":0,"body":"提醒\n已有提醒\n0\n还没有提醒。提醒是绝对时间，可以有多个。\n添加\n绝对时间\n这个对象没有定时截止或开始时间，因此只提供绝对提醒；不会伪造相对锚点。\n自定义绝对时间添加\n修改截止或日程时间不会自动改已有提醒；提醒需要你确认。\n取消\n应用"}
+F ABS ADDED {"rows":1,"text":["12 月 24 日 09:0012 月 24 日 · 绝对时间"]}
+F ABS SAVED {"reminders":["2026-12-24T09:00"],"due":{"hasTime":false,"date":null,"time":null}}
+F DATEONLY {"presets":0,"note":true}
+R49 AFTER DEL {"rows":1,"hasCustomDate":true}
+R49 NESTED {"nestedTitle":"修改提醒","hasTime":true}
+R49 ESC {"title":"提醒","rows":1,"savedReminders":2}
+R49 APPLY {"reminders":["2026-11-29T08:00"]}
+R49 FULL CANCEL {"reminders":["2026-11-29T08:00"]}
+R48 {"undoAfterFour":4,"undoAfterPlain":4,"total":6,"texts":["可操作 0撤销 0","可操作 1撤销 1","可操作 2撤销 2","可操作 3撤销 3","普通提示 4","普通提示 5"]}
+R48 UNDO {"label":"撤销 0","hit":0}
+F ALLDAY STAGED {"pickerOpen":true,"title":"日程时间","e":{"start":"2026-11-29T10:00","end":"2026-11-29T11:00","allDay":false},"staged":["指定时段","全天"]}
+F ALLDAY CANCEL {"start":"2026-11-29T10:00","end":"2026-11-29T11:00","allDay":false}
+F ALLDAY APPLY {"start":"2026-11-29T00:00","end":"2026-11-29T23:59","allDay":true,"toast":"日程时间已更新"}
+F ALLDAY UNDO {"start":"2026-11-29T10:00","end":"2026-11-29T11:00","allDay":false}
+MOBILE SHEET {"sheet":true,"page":true,"layer":2}
+MOBILE CLOSE {"sheet":false,"page":true,"draft":false}
+ERRORS []

@@ -1369,6 +1369,10 @@ button.sw.on:after{transform:translateX(16px)}
 .alloc-row .t b{font-size:12px;font-weight:600}
 .alloc-row .t span{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .alloc-row .dur{font-size:10.5px;color:var(--muted);flex:none}
+/* the plan the user clicked on the grid / timeline is marked, so the detail cannot be
+   confused with another segment of the same object (B14) — R9 朱砂 accent, no new layout */
+.alloc-row.focus{background:var(--accent-soft);border-left:2px solid var(--accent);margin-left:-2px;padding-left:6px}
+.alloc-row.focus .t b{color:var(--ink)}
 .scopeline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 10px;font-size:11.5px;color:var(--muted)}
 .lockhint{display:inline-flex;align-items:center;gap:4px;font-size:10px;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:1px 5px;flex:none;margin-top:6px}
 .prio-inline{margin:0;padding:2px;flex:0 0 auto;width:auto}

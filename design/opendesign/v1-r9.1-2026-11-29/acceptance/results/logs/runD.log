@@ -1,0 +1,28 @@
+D SETUP {"todos":25,"events":13}
+D EDIT ok
+D CHOICE ok
+D CONFIRM ok
+R01/R02 DELETE {"calAExists":false,"remainingInA":0,"B":{"todos":[],"events":["evB"]},"trash":[{"id":"evA","title":"A 的日程","cal":"calA","kids":[]},{"id":"pA","title":"父待办 A","cal":"calA","kids":["cA1","cA2"]},{"id":"tx1","title":"整理旧照片","cal":"life","kids":[]},{"id":"ex1","title":"旧版发布评审","cal":"legacy","kids":[]}],"trashedB":[],"dupIds":0,"toast":""}
+R01 TOAST 已删除日历「日历 A」
+R01 UNDO undo
+R01 RESTORED {"calA":true,"ids":[{"id":"pA","live":true,"cal":"calA","parent":null,"allocs":1,"tags":["tgA"]},{"id":"cA1","live":true,"cal":"calA","parent":"pA","allocs":0,"tags":[]},{"id":"cA2","live":true,"cal":"calA","parent":"cA1","allocs":0,"tags":["tgA"]},{"id":"evA","live":true,"cal":"calA","parent":null,"allocs":null,"tags":["tgA"]}],"dupTodo":1,"dupEv":1,"B":1,"trash":2}
+R03 TRASH {"orphans":[],"itemKids":["cA1","cA2"],"toastTitle":true}
+R03 UNDO {"ids":["pA:true","cA1:true","cA2:true"],"trash":2}
+R03 PERM {"open":true,"body":"永久删除？\n\n「父待办 A」及 2 个子任务将从回收站彻底移除，不能撤销。\n\n取消\n永久删除"}
+R03 PERM OK ok
+R03 PERM RESULT {"trash":2,"parent":false,"kids":0}
+R04 OPEN {"trash":4,"tagRefsBefore":[["tgA"],["tgA"],[],[]]}
+R04 CONFIRM ok
+R04 CLEANED {"tag":false,"refs":[{"id":"evA2","tags":[],"kids":[]},{"id":"pB","tags":[],"kids":[{"id":"cB1","tags":[]}]},{"id":"tx1","tags":[],"kids":[]},{"id":"ex1","tags":[],"kids":[]}]}
+R04 RESTORED {"restored":"evA2","tags":[],"kidTags":[],"ghostChip":0}
+R04 UNDO undo
+R08 LAYOUT {"occDate":"2026-12-06","notesRO":true,"rmDisabled":null,"rmPresent":false,"titleRO":true}
+R08 CLICK NOTES {"notes":"系列备注","toast":"备注属于整个系列；本次只读，请切到系列设置修改"}
+R08 ATTACH {"before":1,"after":1,"changed":false,"note":"no-remove-btn"}
+B15 SERIES {"scope":null}
+B15 BACK {"scope":"2026-12-06"}
+SERIES WRITE 改过的系列备注
+DEFAULT SETUP "clicked"
+DEFAULT ASK {"title":"新的默认日历","body":"新的默认日历\n\n「日历 C」是默认日历。删除前请选一个接替它的日历；新建对象会归到这里。\n\n个人\n工作\n家事\n健康\n生活\n学习\n日历 B\n日历 A\n取消","choices":["personal","work","home","health","life","study","calB","calA"]}
+DEFAULT RESULT {"defaultCal":"work","calC":false,"toast":"已删除日历「日历 C」，默认改为「工作」"}
+ERRORS []

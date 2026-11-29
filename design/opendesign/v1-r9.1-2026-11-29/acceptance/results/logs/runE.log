@@ -1,0 +1,31 @@
+B13 {"now":1296,"dueTime":"17:00","inDue":false,"inOverdue":true,"inMissed":false,"exclusive":1}
+B13 SAME-DAY PAST {"inDue":false,"inOverdue":true,"total":1}
+R35 DESKTOP {"view":"todo","t4":1,"t16":1,"rows":20,"dupIds":[]}
+R35 TODAY {"t4rows":["t4@2026-11-28"],"t4dups":0}
+R35 MOBILE {"rows":21,"t4":1,"t16":1,"dup":0,"hasBoth":true}
+R34 MONTH {"date":"2026-12-05","markers":["21:00 服药记录"],"cellDots":1,"inGrid":true}
+R33 {"tab":"calendar","view":"day","browse":"2026-11-29","today":"2026-11-29"}
+R14 SEARCH {"q":"报告","items":["todo:t2"]}
+R14 OPEN {"stack":["todo-detail"],"searchReturn":true,"q":"报告"}
+R14 BACK {"searchOpen":true,"q":"报告","stack":[]}
+R17 PARENT {"open":"t1","bp":"xwide"}
+R17 SUBBTN t-mx1vu91z-1
+R17 CHILD {"open":"t-mx1vu91z-1","parent":{"kind":"todo","id":"t1","date":null}}
+R17 BACK {"backTo":"t1"}
+R18 SCROLLED {"grid":260,"plan":120}
+R18 OPEN {"detail":"e1","hasPane":true,"hasPlan":false,"scrolls":[{"k":"root","g":260,"p":120}]}
+R18/R27 RESTORED {"grid":260,"plan":120,"agenda":null,"pending":null,"gh":1256,"gch":634}
+R27 AGENDA SCROLLED {"scrolled":200,"h":613,"ch":396}
+R27 AGENDA RESTORED {"agenda":200,"pending":null,"h":613,"ch":396}
+R21 SETUP {"fixture":"2026-11-29T21:06–2026-11-29T22:06","next":"2026-11-29T22:06","nowMin":1296,"currentCard":"正在进行 · 21:06–22:06R21 当前事项工作 · 现在 21:36"}
+R21 TICK {"beforeBoundary":"正在进行 · 21:06–22:06R21 当前事项工作 · 现在 22:05","movedTo":"2026-11-29 22:06","clock":"22:06","nowCard":"正在进行 · 22:06–22:31R21 下一事项工作 · 现在 22:06","nextShown":true}
+R15 TODAY {"origin":"today","start":"2026-11-29T22:00","today":"2026-11-29","browse":"2026-12-03"}
+R15 CALENDAR {"origin":"calendar","start":"2026-12-03T09:00","browse":"2026-12-03"}
+VIEW 375 {"bp":"mobile","rows":0,"agenda":11,"overflowX":false}
+VIEW 390 {"bp":"mobile","rows":0,"agenda":11,"overflowX":false}
+VIEW 950 {"bp":"mobile","rows":0,"agenda":11,"overflowX":false}
+VIEW 1100 {"bp":"narrow","rows":8,"agenda":7,"overflowX":false}
+VIEW 1280 {"bp":"wide","rows":8,"agenda":7,"overflowX":false}
+VIEW 1440 {"bp":"xwide","rows":8,"agenda":7,"overflowX":false}
+VIEW 1600 {"bp":"xwide","rows":8,"agenda":7,"overflowX":false}
+ERRORS []

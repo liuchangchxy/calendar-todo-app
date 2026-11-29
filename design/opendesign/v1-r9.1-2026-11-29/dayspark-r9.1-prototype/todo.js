@@ -73,16 +73,20 @@
       const active = live.filter((t) => isActiveGroup(t) || pinnedO.some((r) => r.id === t.id) || pinnedT.some((r) => r.id === t.id) || isRecentDone(t)).filter(pass);
       const done = DS.D.todos.filter((t) => !t.parentId && (t.repeat ? false : t.done) && !isRecentDone(t)).filter(pass);
       const liveActive = active.filter((t) => !isRecentDone(t));
-      const overdue = liveActive.filter((t) => pinnedO.some((r) => r.id === t.id) || (DS.isOverdue(t) && !t.repeat && !DS.isDone(t)));
-      const today = liveActive.filter((t) => pinnedT.some((r) => r.id === t.id) || (DS.isDueToday(t) && !DS.isDone(t) && !pinnedT.some((r) => r.id === t.id) && !pinnedO.some((r) => r.id === t.id)));
-      const later = liveActive.filter((t) => { const d = DS.dueDate(t); return d && d > U.TODAY && !DS.isDueToday(t) && !DS.isDone(t) && !pinnedT.some((r) => r.id === t.id) && !pinnedO.some((r) => r.id === t.id); });
-      const none = liveActive.filter((t) => !DS.dueDate(t) && !DS.isDone(t));
+      /* every live item is assigned to exactly one group; a recurring series is
+         never dropped just because its own due date is in the past (R35) */
+      const overdue = liveActive.filter((t) => pinnedO.some((r) => r.id === t.id) || (DS.isOverdue(t) && !DS.isDueToday(t) && !DS.isDone(t)));
+      const today = liveActive.filter((t) => !overdue.includes(t) && (pinnedT.some((r) => r.id === t.id) || (DS.isDueToday(t) && !DS.isDone(t))));
+      const series = liveActive.filter((t) => t.repeat && !overdue.includes(t) && !today.includes(t) && !DS.isDone(t));
+      const later = liveActive.filter((t) => !t.repeat && !overdue.includes(t) && !today.includes(t) && DS.dueDate(t) && DS.dueDate(t) > U.TODAY && !DS.isDone(t));
+      const none = liveActive.filter((t) => !t.repeat && !overdue.includes(t) && !today.includes(t) && !later.includes(t) && !DS.dueDate(t) && !DS.isDone(t));
       /* pinned rows keep their original group, not just the two named above */
       const pinLater = recentFor('later').filter((t) => !overdue.includes(t) && !today.includes(t));
       const pinNone = recentFor('none').filter((t) => !overdue.includes(t) && !today.includes(t) && !pinLater.includes(t));
       const showDone = S.showDone !== false;
       out = group('overdue', '逾期', overdue, { open: true }) +
         group('today', '今天截止', today, { open: true }) +
+        group('series', '重复系列', series, { open: true }) +
         group('later', '之后', pinLater.concat(later.sort((a, b) => (a.due.date || '').localeCompare(b.due.date || '') || b.priority - a.priority)), { open: true }) +
         group('none', '无截止', pinNone.concat(none.sort((a, b) => b.priority - a.priority)), { open: true }) +
         (showDone ? group('done', '已完成', done, { open: false, done: true }) : '');

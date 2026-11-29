@@ -68,7 +68,7 @@
         const shown = blocks.slice(0, 3);
         let items = shown.map((b) => b.type === 'event'
           ? '<button class="mcel ev" type="button" style="' + DS.catVars(b.cal) + '" data-ev="' + b.ref.id + '" data-evdate="' + d + '">' + esc(b.title) + '</button>'
-          : '<button class="mcel alloc" type="button" style="' + DS.catVars(b.cal) + '" data-td="' + b.ref.id + '" data-tddate="' + d + '"><span class="sq"></span>' + b.start + ' ' + esc(b.title) + '</button>').join('');
+          : '<button class="mcel alloc" type="button" style="' + DS.catVars(b.cal) + '" data-td="' + b.ref.id + '" data-tddate="' + d + '" data-alloc="' + (b.alloc && b.alloc.id || '') + '" data-occ="' + (b.alloc && b.alloc.occDate || '') + '"><span class="sq"></span>' + b.start + ' ' + esc(b.title) + '</button>').join('');
         if (total > 3) items += '<span class="mc-more">+' + (total - 3) + '</span>';
         return '<div class="mc' + (out ? ' out' : '') + (d === S.browse ? ' sel' : '') + (d === U.TODAY ? ' today' : '') + '" data-mday="' + d + '" role="button" tabindex="0" aria-label="' + U.ymd(d) + '">' +
           '<span class="dn">' + (+d.slice(8)) + '</span>' +
@@ -84,7 +84,7 @@
       '<div class="ag-scroll" data-agscroll>' + (ag.length ? ag.map((a) => {
         if (a.kind === 'event') return '<button class="ag-row" type="button" style="' + DS.catVars(a.ev.cal) + '" data-ev="' + a.ev.id + '" data-evdate="' + S.browse + '"><span class="t">' + (a.allDay ? '全天' : a.at) + '</span>' +
           '<span class="c"><span class="n">' + esc(a.ev.title) + '</span><span class="m"><span class="sw"></span>' + (a.allDay ? '全天' : a.at + '–' + (a.seg && a.seg.endMin >= 1440 ? '24:00' : a.ev.end.slice(11, 16))) + ' · ' + esc(DS.calName(a.ev.cal)) + '</span></span></button>';
-        if (a.kind === 'alloc') return '<button class="ag-row alloc' + (DS.isDone(a.todo, S.browse) ? ' done' : '') + '" type="button" style="' + DS.catVars(a.todo.cal) + '" data-td="' + a.todo.id + '" data-tddate="' + S.browse + '"><span class="t">' + a.at + '</span>' +
+        if (a.kind === 'alloc') return '<button class="ag-row alloc' + (DS.isDone(a.todo, S.browse) ? ' done' : '') + '" type="button" style="' + DS.catVars(a.todo.cal) + '" data-td="' + a.todo.id + '" data-tddate="' + S.browse + '" data-alloc="' + (a.alloc && a.alloc.id || '') + '" data-occ="' + (a.alloc && a.alloc.occDate || '') + '"><span class="t">' + a.at + '</span>' +
           '<span class="c"><span class="n"><span class="sq"></span>' + esc(a.todo.title) + '</span><span class="m">' + a.at + '–' + (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? '24:00' : a.alloc.end) + ' · 计划执行</span></span></button>';
         return '<button class="ag-row due' + (DS.isOverdue(a.todo, S.browse) ? ' red' : '') + '" type="button" data-td="' + a.todo.id + '" data-tddate="' + S.browse + '"><span class="t">' + a.at + '</span>' +
           '<span class="c"><span class="n">' + esc(a.todo.title) + '</span><span class="m">截止 · 不占时间轴</span></span></button>';
@@ -139,7 +139,7 @@
               (drag ? '<span class="rz" data-rz-ev aria-label="调整结束时间"></span>' : '') + '</button>';
           }
           const done = DS.isDone(b.ref, d);
-          return '<button class="blk al' + (done ? ' isdone' : '') + '" type="button" draggable="true" style="' + DS.catVars(b.cal) + ';top:' + top + 'px;height:' + h + 'px' + place + '" data-td="' + b.ref.id + '" data-tddate="' + d + '" data-alloc="' + b.alloc.id + '" data-drag-alloc>' +
+          return '<button class="blk al' + (done ? ' isdone' : '') + '" type="button" draggable="true" style="' + DS.catVars(b.cal) + ';top:' + top + 'px;height:' + h + 'px' + place + '" data-td="' + b.ref.id + '" data-tddate="' + d + '" data-occ="' + (b.alloc.occDate || '') + '" data-alloc="' + b.alloc.id + '" data-drag-alloc>' +
             '<span class="bt"><span class="sq"></span>' + esc(b.title) + '</span><span class="bm">' + (h > 30 ? '<span class="plan">计划</span> ' + b.start + '–' + (e >= 1440 ? '24:00' : U.clock(e)) : b.start) + '</span><span class="rz" data-rz-alloc aria-label="调整结束时间"></span></button>';
         }).join('') +
         dues.map((m) => {
@@ -241,19 +241,16 @@
               if (c) { c.event.start = U.stamp(d, st); c.event.end = h + 1 >= 24 ? U.stamp(U.addD(d, 1), '00:00') : U.stamp(d, endT); DS.render(); }
             }, 0);
           } else if (a === 'todo') {
-            DS.openComposer('todo', 'calendar', { date: d });
-            setTimeout(() => {
-              const c = S.composer;
-              if (c) { c.todo.alloc = { id: DS.uid('a'), date: d, start: st, end: h + 1 >= 24 ? '23:59' : endT }; c.manual.alloc = true; DS.render(); }
-            }, 0);
-          } else openPlanOverlay();
+            DS.openComposer('todo', 'calendar', { date: d, slot: { start: st, end: endT } });
+          } else openPlanOverlay({ date: d, start: st, end: endT });
         });
       },
     });
   }
   DS.slotMenu = slotMenu;
 
-  function openPlanOverlay() {
+  function openPlanOverlay(slot) {
+    slot = slot || {};
     let q = '';
     const paint = () => {
       const list = DS.unscheduled().filter((t) => !q || t.title.toLowerCase().includes(q));
@@ -268,10 +265,10 @@
           inp.oninput = () => { q = inp.value; const pos = inp.selectionStart; paint(); const e2 = document.querySelector('[data-q]'); if (e2) { e2.focus(); try { e2.setSelectionRange(pos, pos); } catch (e) {} } };
           root.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => {
             close();
-            const t = DS.todo(b.dataset.pick);
-            S.detail = { kind: 'todo', id: t.id, date: null, from: { view: S.view, browse: S.browse, todoMode: S.todoMode } };
-            DS.render();
-            DS.schedulePicker({ date: S.browse }, (v) => { DS.addAlloc(t, { date: v.date, start: v.start, end: v.end, endDate: v.endDate }); DS.render(); DS.toast('已安排「' + t.title + '」'); });
+            const t = DS.todo(b.dataset.pick); if (!t) return;
+            /* keep the tapped slot: pre-fill it, then write only this plan (B05) */
+            if (slot.date) DS.arrangeTodo(t, { date: slot.date, start: slot.start || '09:00', end: slot.end || U.clock(U.mins(slot.start || '09:00') + 60), endDate: slot.end === '24:00' ? U.addD(slot.date, 1) : null, ask: false });
+            else DS.arrangeViaUI(t, null);
           });
         },
       });
@@ -314,12 +311,12 @@
       cell.ondblclick = (e) => { if (e.target.closest('[data-ev],[data-td]')) return; S.browse = cell.dataset.mday; S.calView = 'day'; S._gridScrolled = false; DS.render(); };
       cell.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } };
     });
-    root.querySelectorAll('[data-ev]').forEach((b) => b.onclick = () => DS.openEventDetail(b.dataset.ev, b.dataset.evdate || null));
-    root.querySelectorAll('[data-td]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); DS.openTodoDetail(b.dataset.td, b.dataset.tddate || null); });
+    root.querySelectorAll('[data-ev]').forEach((b) => b.onclick = () => { DS.captureScroll(); DS.openEventDetail(b.dataset.ev, b.dataset.evdate || null); });
+    root.querySelectorAll('[data-td]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); DS.captureScroll(); DS.openTodoDetail(b.dataset.td, b.dataset.occ || b.dataset.tddate || null, b.dataset.alloc || null); });
 
     /* plan rows */
     root.querySelectorAll('[data-arrange]').forEach((b) => b.onclick = (e) => {
-      e.stopPropagation(); const t = DS.todo(b.dataset.arrange); if (t) DS.arrangeTodo(t);
+      e.stopPropagation(); const t = DS.todo(b.dataset.arrange); if (t) DS.arrangeViaUI(t, null);
     });
     const pq = root.querySelector('[data-plan-q]');
     if (pq) {
@@ -359,14 +356,16 @@
         if (!raw) return;
         const rect = col.getBoundingClientRect();
         const y = e.clientY - rect.top;
-        const minAt = Math.max(0, Math.min(23 * 60, Math.round((y / HOUR) * 60 / 15) * 15));
+        /* the last hour is arrangeable too: allow 23:15/23:30/23:45 (R24) */
+        const minAt = Math.max(0, Math.min(23 * 60 + 45, Math.round((y / HOUR) * 60 / 15) * 15));
         const d = col.dataset.gday;
         if (raw.indexOf('plan:') === 0) {
           const t = DS.todo(raw.slice(5)); if (!t) return;
           const ends = U.stampAddMin(U.stamp(d, U.clock(minAt)), 60);
-          const a = DS.addAlloc(t, { date: d, start: U.clock(minAt), end: ends.slice(11, 16), endDate: ends.slice(0, 10) !== d ? ends.slice(0, 10) : null });
-          DS.render();
-          DS.toast('已为「' + t.title + '」安排 ' + U.mdShort(d) + ' ' + U.clock(minAt) + '–' + ends.slice(11, 16), '撤销', () => { DS.removeAlloc(t, a.id); DS.render(); });
+          /* a repeating todo must pick its real occurrence before the drop is written (B04) */
+          const write = (occ) => DS.arrangeTodo(t, { occDate: occ, date: d, start: U.clock(minAt), end: ends.slice(11, 16), endDate: ends.slice(0, 10) !== d ? ends.slice(0, 10) : null });
+          if (t.repeat) DS.pickOccurrence(t, { title: '安排哪一次？', from: U.TODAY }, write);
+          else write(null);
         } else if (raw.indexOf('alloc:') === 0) {
           const [tid, aid] = raw.slice(6).split(':');
           const t = DS.todo(tid); const a = (t && t.allocs || []).find((x) => x.id === aid); if (!a) return;
@@ -407,9 +406,13 @@
           e.preventDefault();
           const [, id, fromDate] = raw.split(':');
           const ev = DS.ev(id); if (!ev || ev.repeat) return;
+          /* a later segment of a cross-day event cannot be moved independently:
+             say so instead of silently moving the whole series start (R26) */
+          if (fromDate && fromDate !== ev.start.slice(0, 10)) { DS.toast('跨日日程的后半段不能单独拖动；请拖动开始那天的分段，或直接改时间'); return; }
           const rect = col.getBoundingClientRect();
           const y = e.clientY - rect.top;
-          const minAt = Math.max(0, Math.min(23 * 60, Math.round((y / HOUR) * 60 / 15) * 15));
+          /* the last hour is draggable for events too (R24): 23:15/30/45, end may cross */
+          const minAt = Math.max(0, Math.min(23 * 60 + 45, Math.round((y / HOUR) * 60 / 15) * 15));
           const durMin = Math.max(15, U.durMin(ev.start, ev.end));
           const prev = { start: ev.start, end: ev.end };
           const startD = col.dataset.gday;
@@ -429,15 +432,15 @@
     root.querySelectorAll('[data-rz-ev]').forEach((rz) => {
       rz.onmousedown = (e) => {
         e.preventDefault(); e.stopPropagation();
-        const blk = rz.closest('.blk.ev'); const ev = DS.ev(blk.dataset.ev); const day = blk.dataset.evdate;
-        const startY = e.clientY; const orig = ev.end; const origMin = U.mins(ev.end.slice(11, 16));
-        let next = orig;
+        const blk = rz.closest('.blk.ev'); const ev = DS.ev(blk.dataset.ev);
+        const startY = e.clientY; const orig = ev.end; const origAbs = U.absMin(ev.end); const startAbs = U.absMin(ev.start);
         const moved = (ev2) => {
           const dy = ev2.clientY - startY;
-          const nextMin = Math.max(U.mins(ev.start.slice(11, 16)) + 15, Math.min(1440, origMin + Math.round(dy / HOUR * 60 / 15) * 15));
-          /* 1440 means midnight of the following day, not 23:59 of the start day */
-          next = nextMin >= 1440 ? U.stampAddMin(U.addD(orig.slice(0, 10), 1) + 'T00:00', U.mins(orig.slice(11, 16)) + 24 * 60 - origMin) : orig.slice(0, 10) + 'T' + U.clock(nextMin);
-          ev.end = next;
+          /* resize on the real end timestamp: a cross-midnight event keeps its real
+             duration instead of snapping to the start-day clock (R25) */
+          const delta = Math.round(dy / HOUR * 60 / 15) * 15;
+          const target = Math.max(startAbs + 15, origAbs + delta);
+          ev.end = U.fromAbs(target);
           DS.render();
         };
         const up = () => {
@@ -448,7 +451,6 @@
         };
         document.addEventListener('mousemove', moved);
         document.addEventListener('mouseup', up);
-        void day;
       };
     });
     root.querySelectorAll('[data-rz-alloc]').forEach((rz) => {
@@ -456,20 +458,22 @@
         e.preventDefault(); e.stopPropagation();
         const blk = rz.closest('.blk.al'); const t = DS.todo(blk.dataset.td); const a = (t.allocs || []).find((x) => x.id === blk.dataset.alloc);
         if (!a) return;
-        const startY = e.clientY; const orig = a.end; const origMin = U.mins(a.end) <= U.mins(a.start) ? U.mins(a.end) + 1440 : U.mins(a.end);
-        const prevEndDate = a.endDate || null;
+        const startY = e.clientY;
+        const orig = { end: a.end, endDate: a.endDate || null };
+        const origAbs = U.absMin(DS.allocEndStamp(a)); const startAbs = U.absMin(DS.allocStartStamp(a));
         const moved = (ev2) => {
           const dy = ev2.clientY - startY;
-          const nextMin = Math.max(U.mins(a.start) + 15, Math.min(2880, origMin + Math.round(dy / HOUR * 60 / 15) * 15));
-          if (nextMin >= 1440) { a.endDate = U.addD(a.date, 1); a.end = U.clock(nextMin - 1440); }
-          else { a.endDate = null; a.end = U.clock(nextMin); }
+          const target = Math.max(startAbs + 15, origAbs + Math.round(dy / HOUR * 60 / 15) * 15);
+          const endS = U.fromAbs(target);
+          a.end = endS.slice(11, 16);
+          if (endS.slice(0, 10) !== a.date) a.endDate = endS.slice(0, 10); else delete a.endDate;
           DS.render();
         };
         const up = () => {
           document.removeEventListener('mousemove', moved);
           document.removeEventListener('mouseup', up);
           DS.persist();
-          DS.toast('已调整计划结束时间', '撤销', () => { a.end = orig; a.endDate = prevEndDate; DS.persist(); DS.render(); });
+          DS.toast('已调整计划结束时间', '撤销', () => { a.end = orig.end; if (orig.endDate) a.endDate = orig.endDate; else delete a.endDate; DS.persist(); DS.render(); });
         };
         document.addEventListener('mousemove', moved);
         document.addEventListener('mouseup', up);
@@ -477,17 +481,28 @@
     });
 
     /* restore scroll */
+    /* each scroll region restores on its own; the snapshot is cleared only after
+       the grid, Planning and Agenda have all had their chance (R27) */
+    const pend = S.pendingScroll;
+    const applyPend = () => {
+      if (!pend) return;
+      const g2 = root.querySelector('[data-gscroll]'); if (g2 && pend.grid != null) g2.scrollTop = pend.grid;
+      const ag2 = root.querySelector('[data-agscroll]'); if (ag2 && pend.agenda != null) ag2.scrollTop = pend.agenda;
+      const pl2 = root.querySelector('[data-plan-scroll]'); if (pl2 && pend.plan != null) pl2.scrollTop = pend.plan;
+    };
     const sc = root.querySelector('[data-gscroll]');
     if (sc) {
-      if (S.pendingScroll && S.pendingScroll.grid != null) { sc.scrollTop = S.pendingScroll.grid; S.pendingScroll = null; }
+      if (pend && pend.grid != null) sc.scrollTop = pend.grid;
       else if (!S._gridScrolled) {
         sc.scrollTop = Math.max(0, U.nowMin() / 60 * HOUR - 2 * HOUR);
         S._gridScrolled = true;
       }
     }
-    if (S.pendingScroll) {
-      const ag = root.querySelector('[data-agscroll]'); if (ag && S.pendingScroll.agenda != null) ag.scrollTop = S.pendingScroll.agenda;
-      const pl = root.querySelector('[data-plan-scroll]'); if (pl && S.pendingScroll.plan != null) pl.scrollTop = S.pendingScroll.plan;
+    applyPend();
+    if (pend) {
+      /* a freshly mounted scroller has no layout yet; an assignment made before the
+         first frame is clamped to 0. Apply again after layout, then forget (R18/R27) */
+      requestAnimationFrame(applyPend);
       S.pendingScroll = null;
     }
   };

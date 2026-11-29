@@ -128,20 +128,37 @@
     const ttl = (opts && opts.ttl) || (actionFn ? 5000 : 2600);
     t.timer = setTimeout(() => removeToast(t), ttl);
     toasts.push(t);
-    while (toasts.length > 3) removeToast(toasts[0]);
+    /* R48: an actionable toast is never evicted by an unrelated one before its own
+       undo window closes. Only plain notices are trimmed when the stack grows. */
+    const plain = toasts.filter((x) => !x.undo);
+    while (plain.length > 3 && toasts.filter((x) => x.undo).length <= 3) {
+      const victim = toasts.find((x) => !x.undo);
+      if (!victim) break;
+      removeToast(victim);
+      plain.length -= 1;
+    }
+    if (toasts.length > 6) {
+      const oldestUndo = toasts.find((x) => x.undo);
+      if (!oldestUndo) removeToast(toasts[0]); else removeToast(toasts.find((x) => !x.undo) || oldestUndo);
+    }
     DS.lastUndo = actionFn || null;
     return el;
   };
 
   DS.confirmAction = function (title, body, confirmLabel, fn, opts) {
     const danger = !opts || opts.danger !== false;
+    /* an alternative choice (opts.altLabel / opts.altFn) is a real second button, not
+       a label: when both conflict, the user must be able to pick either. */
     return DS.dialog({
       title,
       width: 420,
       body: '<p style="margin:0;font-size:12.5px;line-height:1.7;color:var(--muted)">' + body + '</p>',
-      foot: '<button class="btn" type="button" data-c>取消</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" type="button" data-ok>' + DS.esc(confirmLabel) + '</button>',
+      foot: '<button class="btn" type="button" data-c>取消</button>' +
+        (opts && opts.altFn ? '<button class="btn" type="button" data-alt>' + DS.esc(opts.altLabel || '另一个选项') + '</button>' : '') +
+        '<button class="btn ' + (danger ? 'danger' : 'primary') + '" type="button" data-ok>' + DS.esc(confirmLabel) + '</button>',
       onMount: (root, close) => {
         const cancel = root.querySelector('[data-c]'); if (cancel) cancel.onclick = () => close(true);
+        const alt = root.querySelector('[data-alt]'); if (alt) alt.onclick = () => { close(); opts.altFn(); DS.render(); };
         const ok = root.querySelector('[data-ok]'); if (ok) ok.onclick = () => { close(); fn(); DS.render(); };
       },
     });

@@ -189,10 +189,26 @@
       return;
     }
     const existing = S.composer;
-    if (existing && !opts.keep && (existing.origin === origin || opts.reuse)) {
+    /* One session draft. Reopening from another workspace shows the same draft
+       instead of silently replacing it (B08). Only an explicit "new" action
+       (opts.fresh) starts over — and then the user is asked first if a live
+       draft would be lost. */
+    /* the workspace bar opens a new item on purpose; Search / slot / row actions are
+       explicit creations too. Distinguish them from passive navigation. */
+    const wantsNew = !!opts.create;
+    if (existing && wantsNew && DS.hasDraft()) {
+      DS.confirmAction('现有草稿还在？', '当前有一份未提交的草稿。继续新建会把它覆盖；继续编辑草稿则不会丢失任何内容。', '保留草稿，继续编辑', () => DS.reopenComposer(), { danger: false, altLabel: '放弃旧草稿并新建', altFn: () => { DS.dropDraft(); DS.openComposer(type, origin, { ...opts, create: true }); } });
+      return;
+    }
+    if (existing && !opts.fresh && !wantsNew) {
       existing.open = true;
       if (type && existing.type !== type && !existing.title && !DS.hasDraft()) existing.type = type;
       if (opts.title && !existing.title) existing.title = opts.title;
+      if (opts.date && existing.type === 'event' && !existing.manual.date) {
+        /* a workspace date hint must not overwrite a hand-edited range */
+        existing.event.start = U.stamp(opts.date, existing.event.start.slice(11, 16));
+        existing.event.end = U.stamp(opts.date, existing.event.end.slice(11, 16));
+      }
       if (DS.isMobile()) {
         if (S.mobStack.length) S.mobStack = [];
         if (S.mobTab !== existing.origin) S.mobTab = existing.origin;
@@ -201,6 +217,20 @@
         if (S.view !== existing.origin) S.view = existing.origin;
         DS.render();
       }
+      if (opts.slot) {
+        /* a tapped blank hour applies to the visible draft too */
+        const day = opts.date || S.browse || U.TODAY;
+        const st = opts.slot.start || '09:00', en = opts.slot.end || U.clock(U.mins(st) + 60);
+        existing.event.start = U.stamp(day, st);
+        existing.event.end = en === '24:00' ? U.stamp(U.addD(day, 1), '00:00') : U.stamp(day, en);
+        existing.todo.alloc = { id: DS.uid('a'), date: day, start: st, end: en === '24:00' ? '00:00' : en };
+        existing.manual.time = true;
+        if (DS.isMobile()) DS.openMobileComposer(existing); else DS.render();
+      }
+      return;
+    }
+    if (existing && opts.fresh && DS.hasDraft()) {
+      DS.confirmAction('现有草稿还在？', '当前有一份未提交的草稿。继续新建会把它覆盖。', '放弃旧草稿并新建', () => DS.openComposer(type, origin, { ...opts, fresh: true, keep: true }), { danger: true });
       return;
     }
     /* §6.1: Today/Todo entries default to Todo, Calendar defaults to Event */
@@ -261,26 +291,43 @@
 
   /* ---------- create ---------- */
   function applyCreate(c) {
+    if (c._saving) return false;
     if (!c.title.trim()) {
+      void c;
       const input = document.querySelector('[data-draft] [data-title]');
       if (input) { input.focus(); input.classList.add('err'); }
       DS.toast('先写一个标题');
       return false;
     }
+    c._saving = true;
     if (c.type === 'todo') {
       const t = {
         id: DS.uid('t'), title: c.title.trim(), notes: c.notes || '', cal: c.cal, priority: c.todo.priority || 0,
         tags: c.tags.slice(), due: c.todo.due && c.todo.due.date ? { ...c.todo.due } : { hasTime: false, date: null, time: null },
-        repeat: c.todo.repeat || null, allocs: c.todo.alloc ? [{ id: DS.uid('a'), date: c.todo.alloc.date, start: c.todo.alloc.start, end: c.todo.alloc.end }] : [],
+        repeat: c.todo.repeat || null, allocs: [],
         reminders: (c.reminders || []).slice(), subtasks: [], attach: (c.attachments || []).slice(), done: false,
       };
       if (t.repeat) { t.occStart = t.due.date || U.TODAY; t.occDone = {}; }
+      /* the created object carries the whole plan interval, endDate included (B07) */
+      if (c.todo.alloc && DS.allocValid(c.todo.alloc)) {
+        const a = { id: DS.uid('a'), date: c.todo.alloc.date, start: c.todo.alloc.start, end: c.todo.alloc.end };
+        if (c.todo.alloc.endDate && c.todo.alloc.endDate !== a.date) a.endDate = c.todo.alloc.endDate;
+        t.allocs.push(a);
+      }
       DS.D.todos.unshift(t);
-      DS.persist();
+      /* a failed write must keep the input and never claim success (B09) */
+      if (!DS.persist()) {
+        DS.D.todos = DS.D.todos.filter((x) => x.id !== t.id);
+        c._saving = false;
+        DS.paintDraft(document.getElementById('layer') || document, c);
+        DS.toast('本地存储写入失败：草稿已保留，没有创建对象。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
+        return false;
+      }
       DS.dropDraft();
       if (DS.closeMobileComposer) DS.closeMobileComposer();
       DS.render();
       DS.toast('已创建「' + t.title + '」', '查看', () => { DS.openDetail('todo', t.id); });
+      c._saving = false;
       return true;
     }
     const e = {
@@ -290,12 +337,20 @@
     };
     if (e.repeat) e.occStart = e.start.slice(0, 10);
     if (e.allDay) { e.start = e.start.slice(0, 10) + 'T00:00'; e.end = e.end.slice(0, 10) + 'T23:59'; }
+    if (!e.allDay && U.durMin(e.start, e.end) <= 0) { c._saving = false; DS.toast('日程结束需要晚于开始'); return false; }
     DS.D.events.push(e);
-    DS.persist();
+    if (!DS.persist()) {
+      DS.D.events = DS.D.events.filter((x) => x.id !== e.id);
+      c._saving = false;
+      DS.paintDraft(document.getElementById('layer') || document, c);
+      DS.toast('本地存储写入失败：草稿已保留，没有创建对象。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
+      return false;
+    }
     DS.dropDraft();
     if (DS.closeMobileComposer) DS.closeMobileComposer();
     DS.render();
     DS.toast('已创建日程「' + e.title + '」', '查看', () => { DS.openDetail('event', e.id); });
+    c._saving = false;
     return true;
   }
   DS.applyCreate = applyCreate;
@@ -348,9 +403,13 @@
         c.manual.due = true;
       }
       if (key === 'alloc') {
-        const start = nlp.start || '09:00';
-        c.todo.alloc = { id: DS.uid('a'), date: nlp.date, start, end: U.clock(U.mins(start) + 60) };
-        c.manual.alloc = true;
+        /* a recognised date is a hint, not a time: open the picker for the real slot (R50) */
+        DS.schedulePicker({ date: nlp.date || S.browse, start: nlp.start || '', end: '' }, (v) => {
+          c.todo.alloc = { id: DS.uid('a'), date: v.date, start: v.start, end: v.end, endDate: v.endDate };
+          c.manual.alloc = true; DS.paintDraft(root, c);
+        });
+        c.nlp = null; DS.paintDraft(root, c);
+        return;
       }
       if (key === 'time') {
         const start = nlp.start || '09:00';
@@ -366,8 +425,11 @@
       if (f === 'due') {
         DS.duePicker(c.todo.due, (v) => { c.todo.due = v; c.manual.due = true; DS.paintDraft(root, c); });
       } else if (f === 'alloc') {
-        const base = c.todo.due && c.todo.due.date ? c.todo.due.date : S.browse;
-        DS.schedulePicker({ date: base, start: c.todo.due && c.todo.due.hasTime ? c.todo.due.time : '', end: '', title: '计划执行' }, (v) => {
+        const base = c.todo.alloc && c.todo.alloc.date ? c.todo.alloc.date : (c.todo.due && c.todo.due.date ? c.todo.due.date : S.browse);
+        const pre = c.todo.alloc
+          ? { date: c.todo.alloc.date, start: c.todo.alloc.start, end: c.todo.alloc.end, endDate: c.todo.alloc.endDate }
+          : { date: base, start: c.todo.due && c.todo.due.hasTime ? c.todo.due.time : '', end: '', slot: false };
+        DS.schedulePicker(pre, (v) => {
           c.todo.alloc = { id: DS.uid('a'), date: v.date, start: v.start, end: v.end, endDate: v.endDate };
           c.manual.alloc = true; DS.paintDraft(root, c);
         });
@@ -380,7 +442,9 @@
         }, { baseDate: c.type === 'todo' ? (c.todo.due && c.todo.due.date ? c.todo.due.date : U.TODAY) : c.event.start.slice(0, 10) });
       } else if (f === 'time') {
         DS.eventTimePicker({ allDay: c.event.allDay, start: c.event.start, end: c.event.end }, (v) => {
-          c.event.start = v.start; c.event.end = v.end; c.event.allDay = v.allDay; DS.paintDraft(root, c);
+          c.event.start = v.start; c.event.end = v.end; c.event.allDay = v.allDay;
+          c.manual.time = true; c.manual.date = true; /* a real edit keeps the draft alive (R19) */
+          DS.paintDraft(root, c);
         });
       } else if (f === 'loc') {
         DS.textPrompt('地点', c.event.loc || '', (v) => { c.event.loc = v; DS.paintDraft(root, c); }, '例如 3F 会议室');
@@ -388,14 +452,13 @@
         DS.tagEditor(c.tags, (ids) => { c.tags = ids; DS.paintDraft(root, c); });
       } else if (f === 'remind') {
         const anchor = c.type === 'todo'
-          ? (c.todo.due && c.todo.due.date ? U.stamp(c.todo.due.date, c.todo.due.hasTime ? c.todo.due.time : '09:00') : null)
+          ? (c.todo.due && c.todo.due.date && c.todo.due.hasTime ? U.stamp(c.todo.due.date, c.todo.due.time) : null)
           : c.event.start;
-        if (!anchor) { DS.toast('先设置截止或日程时间，再添加提醒'); return; }
         DS.reminderEditor(anchor, c.reminders, (list) => { c.reminders = list; DS.paintDraft(root, c); });
       } else if (f === 'attach') {
         DS.attachEditor(false, null, (list) => { c.attachments = list; DS.paintDraft(root, c); });
       } else if (f === 'cal') {
-        DS.calendarPicker(c.cal, (id) => { c.cal = id; DS.paintDraft(root, c); }, b);
+        DS.calendarPicker(c.cal, (id) => { c.cal = id; c.manual.cal = true; DS.paintDraft(root, c); }, b);
       } else if (f === 'notes') {
         /* handled below */
       }

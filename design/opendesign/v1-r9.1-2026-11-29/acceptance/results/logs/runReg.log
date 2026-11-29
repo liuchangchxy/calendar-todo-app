@@ -1,0 +1,28 @@
+V01 {"views":["today:1","todo:1","calendar:1"],"nav":3}
+V02 {"due":5,"missed":2,"overdue":6,"done":2,"rows":8,"tl":10}
+V03 {"modes":["unscheduled:18","all:20","due:8"],"rail":7,"tabs":3}
+V04 {"day":{"grid":1,"cells":0},"week":{"grid":7,"cells":0},"month":{"grid":0,"cells":42},"plan":18,"slots":168}
+V05 {"todo":["due","repeat","remind","cal","tags","alloc","attach","alloc"],"event":["time","time","repeat","remind","cal","loc","tags","attach","time"]}
+V06 {"dueOpen":true,"timeOpen":true,"schedOpen":true,"repOpen":true,"remOpen":true}
+V07 {"created":1,"id":"t-mx1vo91n-1","total":1}
+V07 EVENT [{"start":"2026-11-29T22:00","end":"2026-11-29T23:00"}]
+V08 {"items":1,"groups":["待办 · 1"]}
+V09 ["general:通用","appearance:外观","todo:待办","calendar:日历","tags:标签","data:数据","notify:通知","trash:回收站","about:关于"]
+V10 {"tabs":["today:1","todo:1","calendar:1","me:1"],"dock":4}
+V11 {"darkBg":"oklch(0.186 0.004 106.8)","nowLight":"oklch(0.991 0.003 106.4)"}
+V12 {"hit":"undo","empty":0}
+V13 {"opened":true,"closed":true}
+V14 375 {"bp":"mobile","overflow":false,"bars":1}
+V14 390 {"bp":"mobile","overflow":false,"bars":1}
+V14 950 {"bp":"mobile","overflow":false,"bars":1}
+V14 1100 {"bp":"narrow","overflow":false,"bars":1}
+V14 1280 {"bp":"wide","overflow":false,"bars":1}
+V14 1440 {"bp":"xwide","overflow":false,"bars":1}
+V14 1600 {"bp":"xwide","overflow":false,"bars":1}
+V15 ["import","export","backup","restore"]
+V16 {"lines":299,"vcal":true,"vevent":12,"vtodo":23}
+V17 {"keys":["todos","events","tags","trash","calendars","defaultCal","importedUIDs","meta"],"todos":23,"events":12,"trash":2,"defaultCal":"personal"}
+V18 {"account":"account","ai":"ai","back":null}
+V19 {"todos":22,"cals":6,"defaultCal":"personal"}
+V20 {"overlay":0,"layer":0}
+ERRORS []

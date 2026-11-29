@@ -40,12 +40,12 @@
     root.querySelectorAll('[data-row]').forEach((w) => {
       const id = w.dataset.row; const occ = w.dataset.occ || null;
       const ck = w.querySelector('[data-ck]');
-      if (ck) ck.onclick = (e) => { e.stopPropagation(); DS.completeTodo(id, occ); };
+      if (ck) ck.onclick = (e) => { e.stopPropagation(); DS.completeViaUI(id, occ); };
       const open = w.querySelector('[data-rowopen]');
       if (open) open.onclick = () => DS.openTodoDetail(id, occ);
       const ar = w.querySelector('[data-arrange]');
       if (ar) ar.onclick = (e) => {
-        e.stopPropagation(); const t = DS.todo(id); if (t) DS.arrangeTodo(t, occ ? { date: occ, occDate: occ } : {});
+        e.stopPropagation(); const t = DS.todo(id); if (t) DS.arrangeViaUI(t, occ);
       };
       const mn = w.querySelector('[data-menu]');
       if (mn) mn.onclick = (e) => {
@@ -53,7 +53,7 @@
         const t = DS.todo(id);
         DS.menu(mn, [
           { label: '打开详情', icon: 'edit', fn: () => DS.openTodoDetail(id, occ) },
-          { label: '安排到时间', icon: 'squareCheck', fn: () => DS.arrangeTodo(t, occ ? { date: occ, occDate: occ } : {}) },
+          { label: '安排到时间', icon: 'squareCheck', fn: () => DS.arrangeViaUI(t, occ) },
           { label: '移到回收站', icon: 'trash', danger: true, fn: () => DS.trashTodo(id) },
         ], t ? t.title : '');
       };
@@ -154,7 +154,7 @@
           const done = DS.isDone(a.todo, U.TODAY);
           const endT = U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? '24:00' : a.alloc.end;
           right += '<div class="tl-row"><span class="tl-time">' + a.at + '</span><span class="tl-rail"><span class="dot" style="--cat:' + DS.cat(a.todo.cal).col + '"></span></span>' +
-            '<button class="tl-block alloc' + (done ? ' isdone' : '') + '" type="button" style="' + DS.catVars(a.todo.cal) + '" data-td="' + a.todo.id + '" data-tddate="' + U.TODAY + '">' +
+            '<button class="tl-block alloc' + (done ? ' isdone' : '') + '" type="button" style="' + DS.catVars(a.todo.cal) + '" data-td="' + a.todo.id + '" data-tddate="' + U.TODAY + '" data-alloc="' + (a.alloc && a.alloc.id || '') + '" data-occ="' + (a.alloc && a.alloc.occDate || '') + '">' +
             '<span class="bt"><span class="sq"></span>' + esc(a.todo.title) + '</span><span class="bm">' + a.at + '–' + endT + ' · <span class="plan">计划</span> · ' + esc(DS.calName(a.todo.cal)) + '</span></button></div>';
         } else {
           const over = DS.isOverdue(a.todo, U.TODAY);
@@ -211,7 +211,7 @@
       else DS.openTodoDetail(b.dataset.nowId);
     });
     root.querySelectorAll('[data-ev]').forEach((b) => b.onclick = () => DS.openEventDetail(b.dataset.ev, b.dataset.evdate));
-    root.querySelectorAll('[data-td]').forEach((b) => b.onclick = () => DS.openTodoDetail(b.dataset.td, b.dataset.tddate || null));
+    root.querySelectorAll('[data-td]').forEach((b) => b.onclick = () => DS.openTodoDetail(b.dataset.td, b.dataset.occ || b.dataset.tddate || null, b.dataset.alloc || null));
     /* restore scroll after re-render */
     if (S.pendingScroll) {
       const s = S.pendingScroll; S.pendingScroll = null;
@@ -219,16 +219,4 @@
     }
   };
 
-  /* arrange helper used everywhere */
-  DS.arrangeTodo = function (t, opts) {
-    opts = opts || {};
-    DS.schedulePicker({ date: opts.date || (t.due && t.due.date) || S.browse }, (v) => {
-      DS.addAlloc(t, { date: v.date, start: v.start, end: v.end, endDate: v.endDate, occDate: opts.occDate || null });
-      DS.render();
-      const a = t.allocs[t.allocs.length - 1];
-      DS.toast('已为「' + t.title + '」安排 ' + U.mdShort(v.date) + ' ' + v.start + '–' + v.end + '（截止未改）', '撤销', () => {
-        if (a) DS.removeAlloc(t, a.id); DS.render();
-      });
-    });
-  };
 })();

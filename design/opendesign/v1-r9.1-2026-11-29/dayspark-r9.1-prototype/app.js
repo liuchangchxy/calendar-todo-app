@@ -140,16 +140,31 @@
     return !S.search.open && !S.aux && !S.overlay && !S.detail && !(S.composer && S.composer.open !== false) && !typing;
   }
 
+  /* R21: current/next items must roll over at the minute boundary, not every five
+     minutes — but never re-render under the user's cursor or inside an editor. */
+  let lastNowMin = -1;
   function tick() {
     const minute = Math.floor(Date.now() / 60000);
     const rolled = dateChanged();
     if (rolled) { DS.render(); return; }
     refreshClock();
-    if (minute !== lastMinute && minute % 5 === 0 && idle()) {
-      lastMinute = minute;
+    const now = U.nowMin();
+    const boundary = now !== lastNowMin && (now % 5 === 0);
+    if (boundary && minute !== lastMinute) lastMinute = minute;
+    /* roll over when an item starts OR when the running one ends at this minute,
+       so the Now card moves to the next item exactly on the boundary */
+    const endOf = (a) => {
+      if (a.kind === 'event') return a.seg ? a.seg.endMin : (U.mins(a.allDay ? '24:00' : a.ev.end.slice(11, 16)));
+      if (a.kind === 'alloc') return U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? 1440 : U.mins(a.alloc.end);
+      return U.mins(a.at);
+    };
+    const dueForRollover = lastNowMin >= 0 && now !== lastNowMin && idle() &&
+      DS.agenda(U.TODAY).some((a) => U.mins(a.at) === now || endOf(a) === now);
+    if ((boundary || dueForRollover) && idle()) {
+      lastNowMin = now;
       if (DS.isMobile()) { if (S.mobTab === 'today' && !S.mobStack.length) DS.render(); }
       else if (S.view === 'today') { DS.captureScroll(); DS.restoreScroll(S.scroll); DS.render(); }
-    }
+    } else if (lastNowMin < 0) lastNowMin = now;
   }
 
   /* ---------- global keyboard ---------- */
@@ -183,6 +198,7 @@
   });
 
   /* ---------- boot ---------- */
+  DS._tickOnce = tick; /* test hook: drive the real boundary logic, no duplicate timer */
   DS.onStorageError = () => {
     DS.toast('本地存储写入失败：本次修改只保留在当前页面，刷新会丢失。请检查浏览器存储权限或空间。', null, null, { ttl: 7000 });
   };

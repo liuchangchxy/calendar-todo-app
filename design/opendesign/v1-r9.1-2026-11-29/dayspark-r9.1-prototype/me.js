@@ -155,8 +155,11 @@
     else if (p.remindMin && target) items.push({ kind: 'remind', kindLabel: '提醒', text: '为「' + target.title + '」加提醒：提前 ' + p.remindMin + ' 分钟',
       forId: target.id, remindMin: p.remindMin });
     if (!items.length) {
-      if (target) items.push({ kind: 'alloc', kindLabel: '安排', text: '为「' + target.title + '」安排到 ' + U.rel(S.browse) + ' 09:00–10:00（不改截止，不动已有计划）', cal: target.cal, forId: target.id,
-        data: { date: S.browse, start: '09:00', end: '10:00' } });
+      if (target) items.push({ kind: 'alloc', kindLabel: '安排',
+        text: '为「' + target.title + '」安排到 ' + U.rel(S.browse) + ' 09:00–10:00（不改截止，不动已有计划）',
+        cal: target.cal, forId: target.id,
+        occDate: target.repeat ? (DS.todoOccDates(target, U.TODAY, U.addD(U.TODAY, 60))[0] || null) : null,
+        data: { date: S.browse, start: '09:00', end: '10:00', endDate: S.browse } });
       else items.push({ kind: 'warn', kindLabel: '无法解析', text: '没有找到匹配的待办，也没有识别到日期；请写明日期，或在下方选择目标对象。' });
     }
     return { items };
@@ -211,9 +214,21 @@
             '<div class="review-card' + (it.skip ? ' skipped' : '') + '" data-rv="' + i + '">' +
             '<div class="rv-top"><span class="tag">' + esc(it.kindLabel) + '</span><span class="rv-cal">' + esc(DS.calName(it.cal || DS.D.defaultCal)) + '</span>' +
             '<span class="sp"></span><button class="iconbtn sm" type="button" data-skip="' + i + '" aria-label="' + (it.skip ? '恢复' : '不包括') + '">' + (it.skip ? I('plus', 12) : I('x', 12)) + '</button></div>' +
-            '<label class="rv-f"><span>标题</span><input data-field="title" value="' + esc(it.data.title) + '"></label>' +
-            (it.kind === 'event'
-              ? '<label class="rv-f"><span>时间</span><input data-field="start" value="' + esc(it.data.start.replace('T', ' ')) + '"></label>' +
+            (it.kind === 'alloc'
+              ? '<label class="rv-f"><span>目标</span><span class="val">' + esc((DS.todo(it.forId) || {}).title || it.text || '') + '</span></label>'
+              : '<label class="rv-f"><span>标题</span><input data-field="title" value="' + esc(it.data.title) + '"></label>') +
+            (it.kind === 'alloc'
+              ? (function () {
+                const t = DS.todo(it.forId);
+                if (!t || !t.repeat) return '<label class="rv-f"><span>时间</span><input data-field="alloc" value="' + esc((it.data.date || '') + ' ' + (it.data.start || '') + '–' + (it.data.end || '')) + '"></label>';
+                const occs = DS.todoOccDates(t, U.TODAY, U.addD(U.TODAY, 120)).slice(0, 24);
+                return '<label class="rv-f"><span>这一次</span><select data-field="occ">' +
+                  (occs.length ? occs.map((d) => '<option value="' + d + '"' + (d === it.occDate ? ' selected' : '') + '>' + U.md(d) + ' · 周' + U.wd(d) + '</option>').join('') : '<option value="">没有可选实例</option>') +
+                  '</select></label><label class="rv-f"><span>时间</span><input data-field="alloc" value="' + esc((it.data.date || '') + ' ' + (it.data.start || '') + '–' + (it.data.end || '')) + '"></label>';
+              })()
+              : it.kind === 'event'
+              ? '<label class="rv-f"><span>开始</span><input data-field="start" value="' + esc(it.data.start.replace('T', ' ')) + '"></label>' +
+                '<label class="rv-f"><span>结束</span><input data-field="end" value="' + esc(it.data.end.replace('T', ' ')) + '"></label>' +
                 '<label class="rv-f"><span>地点</span><input data-field="loc" value="' + esc(it.data.loc || '') + '" placeholder="可空"></label>' +
                 '<label class="rv-f"><span>日历</span><select data-field="cal">' + DS.D.calendars.map((c) => '<option value="' + c.id + '"' + (c.id === (it.cal || DS.D.defaultCal) ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></label>'
               : '<label class="rv-f"><span>截止</span><input data-field="due" value="' + esc(it.data.due.date ? (U.rel(it.data.due.date) === '今天' ? '' : U.rel(it.data.due.date)) + (it.data.due.hasTime ? ' ' + it.data.due.time : '') : '无日期') + '"></label>' +
@@ -249,12 +264,15 @@
     paint();
   }
 
-  const editable = (it) => it.kind === 'event' || it.kind === 'todo';
+  const editable = (it) => it.kind === 'event' || it.kind === 'todo' || it.kind === 'alloc';
 
   /* read the whole card back into the proposal item: what the user sees is what gets written */
   function readCard(it, card) {
     if (!card) return;
     const v = (f) => { const el = card.querySelector('[data-field="' + f + '"]'); return el ? el.value.trim() : null; };
+    /* an allocation card has no title field (the action is aimed at an existing todo);
+       the target's own title is shown, not a text input */
+    if (it.kind === 'alloc') { const t = DS.todo(it.forId); if (t) it.data.title = t.title; }
     const title = v('title'); if (title != null) it.data.title = title || '未命名事项';
     const cal = v('cal'); if (cal) it.cal = cal;
     const rem = v('remind');
@@ -276,13 +294,39 @@
           it.data.end = U.stampAddMin(start, dur);
         }
       }
+      const en = v('end');
+      if (en) {
+        const pe = DS.parseNLP(en, 'event');
+        if (pe && pe.start) {
+          const dEnd = pe.date || it.data.end.slice(0, 10);
+          const endStamp = U.stamp(dEnd, pe.start);
+          if (U.durMin(it.data.start, endStamp) > 0) { it.data.end = endStamp; it.__dur = U.durMin(it.data.start, endStamp); }
+        }
+      }
       it.data.loc = v('loc') || '';
+    } else if (it.kind === 'alloc') {
+      const occ = v('occ'); if (occ) it.occDate = occ;
+      const txt = v('alloc');
+      if (txt) {
+        /* "YYYY-MM-DD HH:MM–HH:MM" as shown; parse tolerantly */
+        const m = txt.match(/(\d{4}-\d{2}-\d{2})?\s*(\d{1,2}:\d{2})[–-](\d{1,2}:\d{2})/);
+        if (m) {
+          const d = m[1] || it.data.date || S.browse;
+          /* if the start moves onto another date, an end earlier than the start is
+             next-day midnight; an end later than the start stays on that date */
+          const endDate = it.data.endDate && U.mins(m[3]) <= U.mins(m[2]) ? U.addD(d, 1) : U.mins(m[3]) <= U.mins(m[2]) ? U.addD(d, 1) : d;
+          it.data.date = d; it.data.start = m[2]; it.data.end = m[3]; it.data.endDate = endDate;
+        }
+      }
     } else {
       const due = v('due');
-      if (due) {
-        const parsed = DS.parseNLP(due, null);
-        if (parsed && parsed.date) it.data.due = { hasTime: !!parsed.start, date: parsed.date, time: parsed.start || null };
-        else { /* keep the previous value; the validator accepts the unchanged text */ }
+      if (due != null) {
+        if (/无|不/.test(due)) it.data.due = { hasTime: false, date: null, time: null }; /* R43: clear is real */
+        else {
+          const parsed = DS.parseNLP(due, null);
+          if (parsed && parsed.date) it.data.due = { hasTime: !!parsed.start, date: parsed.date, time: parsed.start || null };
+          /* otherwise validation already refused the value */
+        }
       }
     }
   }
@@ -297,11 +341,36 @@
       if (!card) return;
       const err = card.querySelector('[data-rv-err]');
       let msg = '';
-      if (!it.data.title || !String(it.data.title).trim()) msg = '标题不能为空；清空会写入「未命名事项」，请确认。';
+      /* R47: judge the value the user currently sees, never the stale proposal title.
+         An allocation/reminder card edits an existing object and has no title field. */
+      const titleEl = card.querySelector('[data-field="title"]');
+      if (titleEl && !String(titleEl.value || '').trim()) msg = '标题不能为空；请填写标题，或点右侧 × 去掉这一项。';
       if (!msg && it.kind === 'event') {
         const st = card.querySelector('[data-field="start"]').value.trim();
         const parsed = DS.parseNLP(st, 'event');
         if (!parsed || !parsed.start) msg = '时间需要包含具体时刻，例如「明天 15:00」。';
+        if (!msg) {
+          const en = card.querySelector('[data-field="end"]').value.trim();
+          const pe = DS.parseNLP(en, 'event');
+          if (!pe || !pe.start) msg = '结束时间需要包含具体时刻，例如「明天 16:00」。';
+          else if (U.durMin(it.data.start, U.stamp(pe.date || it.data.end.slice(0, 10), pe.start)) <= 0) msg = '结束需要晚于开始。';
+        }
+      }
+      if (!msg && it.kind === 'alloc') {
+        /* validate the value the user actually sees, re-parsed from the field */
+        const raw = card.querySelector('[data-field="alloc"]').value.trim();
+        const parsed = raw.match(/(\d{4}-\d{2}-\d{2})?\s*(\d{1,2}:\d{2})[–-](\d{1,2}:\d{2})/);
+        if (raw && parsed) {
+          const d0 = parsed[1] || it.data.date;
+          const s0 = parsed[2];
+          /* a 00:00 end in an HH:MM–HH:MM range means midnight of the next day */
+          const e0 = parsed[3];
+          const endDate = U.mins(e0) <= U.mins(s0) ? U.addD(d0, 1) : d0;
+          it.data.date = d0; it.data.start = s0; it.data.end = e0; it.data.endDate = endDate;
+        }
+        if (!DS.allocValid({ date: it.data.date, start: it.data.start, end: it.data.end, endDate: it.data.endDate })) msg = '计划时间无效：结束需要晚于开始。';
+        const t0 = DS.todo(it.forId);
+        if (!msg && t0 && t0.repeat && !it.occDate) msg = '这是重复待办，请选择这一次的日期。';
       }
       if (!msg && it.kind === 'todo') {
         const due = card.querySelector('[data-field="due"]').value.trim();
@@ -320,7 +389,11 @@
     if (!it.data) return it.text;
     const cal = DS.calName(it.cal || DS.D.defaultCal);
     const rem = it.remindMin != null ? ' · 提前 ' + it.remindMin + ' 分钟提醒' : '';
-    if (it.kind === 'event') return '创建日程「' + it.data.title + '」 ' + U.rel(it.data.start.slice(0, 10)) + ' ' + it.data.start.slice(11, 16) + '–' + it.data.end.slice(11, 16) + (it.data.loc ? ' · ' + it.data.loc : '') + ' · ' + cal + rem;
+    if (it.kind === 'event') {
+      const cross = it.data.end.slice(0, 10) !== it.data.start.slice(0, 10);
+      return '创建日程「' + it.data.title + '」 ' + U.rel(it.data.start.slice(0, 10)) + ' ' + it.data.start.slice(11, 16) + '–' + (cross ? U.mdShort(it.data.end.slice(0, 10)) + ' ' : '') + it.data.end.slice(11, 16) + (it.data.loc ? ' · ' + it.data.loc : '') + ' · ' + cal + rem;
+    }
+    if (!it.data.due || !it.data.due.date) return '创建待办「' + it.data.title + '」 无截止 · ' + cal + rem;
     return '创建待办「' + it.data.title + '」 截止 ' + U.rel(it.data.due.date) + (it.data.due.hasTime ? ' ' + it.data.due.time : '') + ' · ' + cal + rem;
   }
 
@@ -331,8 +404,13 @@
       if (it.skip) return;
       if (it.kind === 'todo') {
         const t = { id: DS.uid('t'), title: it.data.title, notes: '', cal: it.cal, priority: 0, tags: [],
-          due: it.data.due, repeat: null, allocs: [], reminders: [], subtasks: [], attach: [], done: false };
-        if (it.remindMin != null && it.data.due && it.data.due.date) t.reminders = [{ id: DS.uid('r'), at: U.stampAddMin(U.stamp(it.data.due.date, it.data.due.hasTime ? it.data.due.time : '09:00'), -it.remindMin) }];
+          due: it.data.due || { hasTime: false, date: null, time: null }, repeat: null, allocs: [], reminders: [], subtasks: [], attach: [], done: false };
+        if (it.remindMin != null) {
+          /* R43/allocation: a relative reminder needs a real timed anchor; otherwise it is
+             reported, not invented at 09:00 */
+          if (t.due.date && t.due.hasTime) t.reminders = [{ id: DS.uid('r'), at: U.stampAddMin(U.stamp(t.due.date, t.due.time), -it.remindMin) }];
+          else fails.push({ kindLabel: '提醒', text: '「' + it.data.title + '」没有定时截止，相对提醒未写入；可改为绝对提醒。' });
+        }
         DS.D.todos.push(t); changes.push({ type: 'todo', obj: t, copy: JSON.parse(JSON.stringify(t)) });
       } else if (it.kind === 'event') {
         const e = { id: DS.uid('e'), title: it.data.title, notes: '', loc: it.data.loc || '', cal: it.cal, tags: [],
@@ -342,8 +420,11 @@
       } else if (it.kind === 'alloc') {
         const target = DS.todo(it.forId);
         if (!target) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：目标待办已不存在，未写入。' }); return; }
-        const a = DS.addAlloc(target, { date: it.data.date, start: it.data.start, end: it.data.end });
-        if (!a) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：与该待办已有计划冲突，未写入。' }); return; }
+        /* R45: a repeating todo needs its real occurrence, chosen in review; R46: endDate kept */
+        if (target.repeat && !it.occDate) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」是重复待办；请先在审核里选择这一次的日期，未写入。' }); return; }
+        if (target.repeat && DS.occDone(target, it.occDate)) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」这一次已完成，不能安排。' }); return; }
+        const a = DS.addAlloc(target, { date: it.data.date, start: it.data.start, end: it.data.end, endDate: it.data.endDate, occDate: it.occDate || null });
+        if (!a) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：时间区间无效，未写入。' }); return; }
         changes.push({ type: 'alloc', todoId: target.id, allocId: a.id, copy: JSON.parse(JSON.stringify(a)) });
       } else if (it.kind === 'remind') {
         const target = DS.todo(it.forId);

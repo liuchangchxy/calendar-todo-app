@@ -307,7 +307,8 @@
     root.querySelectorAll('[data-trd]').forEach((b) => b.onclick = () => {
       const x = DS.D.trash.find((y) => y.id === b.dataset.trd); if (!x) return;
       const o = x.todo || x.event;
-      DS.confirmAction('永久删除？', '「' + o.title + '」将从回收站彻底移除，不能撤销。', '永久删除', () => {
+      const kids = (x.children || []).length;
+      DS.confirmAction('永久删除？', '「' + o.title + '」' + (kids ? '及 ' + kids + ' 个子任务' : '') + '将从回收站彻底移除，不能撤销。', '永久删除', () => {
         DS.D.trash = DS.D.trash.filter((y) => y.id !== x.id); DS.persist(); DS.render();
       });
     });
@@ -391,57 +392,94 @@
     const isDefault = DS.D.defaultCal === c.id;
     if (DS.D.calendars.length <= 1) { DS.toast('至少保留一个日历，最后一个不能删除'); return; }
     const n = countFor(id);
-    const proceed = (target) => {
-      const removed = {
-        todos: [], events: [], defaultCal: DS.D.defaultCal,
-        trashCopies: [], trashIds: [], movedTodos: [], movedEvents: [],
-        todoCopies: DS.D.todos.filter((t) => t.cal === id).map((t) => JSON.parse(JSON.stringify(t))),
-        eventCopies: DS.D.events.filter((e) => e.cal === id).map((e) => JSON.parse(JSON.stringify(e))),
-      };
+    const others = DS.D.calendars.filter((x) => x.id !== id);
+    /* the replacement default is a real choice, never "whatever is first" (D补) */
+    const pickDefault = (then) => {
+      if (!isDefault) { then(null); return; }
+      DS.dialog({
+        title: '新的默认日历', width: 380,
+        body: '<p class="p-note">「' + esc(c.name) + '」是默认日历。删除前请选一个接替它的日历；新建对象会归到这里。</p>' +
+          '<div class="cal-list">' + others.map((o) => '<button type="button" data-ndef="' + o.id + '" class="cal-item"><span class="sw2"><i style="background:' + (DS.isDark() ? o.dcolor : o.color) + '"></i></span><span class="n">' + esc(o.name) + '</span>' + I('chevR', 12) + '</button>').join('') + '</div>',
+        foot: '<button class="btn" type="button" data-c>取消</button>',
+        onMount: (r, close) => {
+          r.querySelectorAll('[data-ndef]').forEach((b) => b.onclick = () => { close(); then(b.dataset.ndef); });
+          r.querySelector('[data-c]').onclick = () => close(true);
+        },
+      });
+    };
+    const proceed = (target, newDefault) => {
+      /* R01: only objects that really belong to this calendar are touched */
+      const ownTodos = DS.D.todos.filter((t) => t.cal === id);
+      const ownEvents = DS.D.events.filter((e) => e.cal === id);
+      const items = [];   /* trash items written */
+      const deleted = new Set(); /* ids that already left the live list (avoid double trash) */
+      const moved = [];   /* ids whose cal was rewritten */
+      const prevDefault = DS.D.defaultCal;
+      const descend = (t) => DS.subtree(t);
       if (target === '__trash') {
-        DS.D.todos.filter((t) => t.cal === id && !t.parentId).forEach((t) => {
-          const item = { id: DS.uid('tr'), kind: 'todo', at: U.TODAY, todo: JSON.parse(JSON.stringify(t)) };
-          DS.D.trash.unshift(item); removed.trashCopies.push(item); removed.todos.push(t.id);
+        /* R02: each top-level todo goes with its subtree, in one item. Children are
+           captured inside that item, so they must not also be trashed one by one. */
+        ownTodos.filter((t) => !t.parentId).forEach((t) => {
+          const item = DS.trashTodoTree(t.id);
+          if (item) items.push(item);
+          deleted.add('todo:' + t.id);
+          (item ? (item.treeIds || [item.todo.id]) : []).forEach((id) => deleted.add('todo:' + id));
         });
-        DS.D.events.forEach((e) => {
+        /* a child whose parent still exists (in another calendar) is still its own
+           top-level object for restore: give it one identity-checked item */
+        ownTodos.filter((t) => t.parentId && !deleted.has('todo:' + t.id)).forEach((t) => {
+          if (!DS.todo(t.id)) return;
+          const parent = t.parentId && DS.todo(t.parentId);
+          if (parent) { deleted.add('todo:' + t.id); return; }
+          const item = { id: DS.uid('tr'), kind: 'todo', at: U.TODAY, todo: JSON.parse(JSON.stringify(t)), children: [] };
+          DS.D.trash.unshift(item); items.push(item);
+          deleted.add('todo:' + t.id);
+          DS.D.todos = DS.D.todos.filter((x) => x.id !== t.id);
+        });
+        ownEvents.forEach((e) => {
           const item = { id: DS.uid('tr'), kind: 'event', at: U.TODAY, event: JSON.parse(JSON.stringify(e)) };
-          DS.D.trash.unshift(item); removed.trashCopies.push(item); removed.events.push(e.id);
+          DS.D.trash.unshift(item); items.push(item);
         });
-        DS.D.todos = DS.D.todos.filter((t) => t.cal !== id);
         DS.D.events = DS.D.events.filter((e) => e.cal !== id);
       } else if (target) {
-        DS.D.todos.forEach((t) => { if (t.cal === id) { t.cal = target; removed.movedTodos.push(t.id); } });
-        DS.D.events.forEach((e) => { if (e.cal === id) { e.cal = target; removed.movedEvents.push(e.id); } });
+        ownTodos.forEach((t) => { t.cal = target; moved.push({ kind: 'todo', id: t.id }); });
+        ownEvents.forEach((e) => { e.cal = target; moved.push({ kind: 'event', id: e.id }); });
       }
       DS.D.calendars = DS.D.calendars.filter((x) => x.id !== id);
-      if (isDefault) { const nc = target && target !== '__trash' ? target : DS.D.calendars[0].id; DS.D.defaultCal = nc; removed.defaultCal = c.id; }
+      if (isDefault) {
+        /* the replacement is the one the user picked (or the move target they just
+           chose) — never a silent fallback to an undefined id (G06/D补) */
+        const nc = newDefault || (target && target !== '__trash' ? target : null) || DS.D.calendars[0].id;
+        DS.D.defaultCal = nc;
+      }
       DS.persist();
       if (S.settings.edit === id) S.settings.edit = null;
       DS.render();
-      /* G04: real reversible undo for every deletion mode, not a silent toast */
+      const first = DS.D.calendars[0];
       DS.toast('已删除日历「' + c.name + '」' + (isDefault ? '，默认改为「' + DS.calName(DS.D.defaultCal) + '」' : ''), '撤销', () => {
-        DS.D.calendars.push(c);
+        if (!DS.cal(id)) DS.D.calendars.push(c);
         if (target === '__trash') {
-          /* items were copied into the trash: pull them back out and restore the calendar */
-          removed.trashCopies.forEach((item) => {
-            DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id);
-            const o = item.todo || item.event;
-            if (!o) return;
-            o.cal = id;
-            if (item.todo) DS.D.todos.unshift(item.todo); else DS.D.events.unshift(item.event);
+          /* restore in a deterministic order: events and single todos first, then the
+             subtree items (so a child never arrives before its parent item) */
+          const ordered = items.slice().sort((a, b) => ((b.children || []).length) - ((a.children || []).length));
+          ordered.forEach((item) => { if (!item.todo && !item.event) return; DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id); });
+          ordered.forEach((item) => {
+            if (item.todo) DS.restoreTodoTree(item, id);
+            else if (item.event) { item.event.cal = id; if (!DS.ev(item.event.id)) DS.D.events.push(item.event); }
           });
         } else if (target) {
-          /* moved items are still live; put their calendar back */
-          removed.movedTodos.forEach((tid) => { const t = DS.todo(tid); if (t) t.cal = id; });
-          removed.movedEvents.forEach((eid) => { const e = DS.ev(eid); if (e) e.cal = id; });
+          moved.forEach((x) => { const o = x.kind === 'todo' ? DS.todo(x.id) : DS.ev(x.id); if (o) o.cal = id; });
         }
-        if (isDefault) DS.D.defaultCal = removed.defaultCal;
+        if (isDefault) DS.D.defaultCal = prevDefault;
         DS.persist(); DS.render();
         DS.toast('已恢复日历「' + c.name + '」');
       });
+      void descend; void first;
     };
-    if (!n) { if (isDefault) { DS.confirmAction('删除默认日历？', '「' + c.name + '」是默认日历。删除后默认会切到另一个日历。', '删除', () => proceed(null)); } else proceed(null); return; }
-    const others = DS.D.calendars.filter((x) => x.id !== id);
+    if (!n) {
+      if (isDefault) { pickDefault((ndef) => { if (ndef) proceed(null, ndef); }); return; }
+      proceed(null); return;
+    }
     DS.dialog({
       title: '删除「' + c.name + '」', width: 420, deferClose: true,
       body: '<p class="p-note">这个日历里还有 ' + n + ' 项内容。删除日历前先决定如何处理它们。</p>' +
@@ -451,18 +489,19 @@
       onMount: (root, close) => {
         root.querySelector('[data-move]').onclick = () => {
           close();
-          DS.dialog({
+          const chooseTarget = () => DS.dialog({
             title: '移动到哪个日历', width: 380,
             body: '<div class="cal-list">' + others.map((o) => '<button type="button" data-t="' + o.id + '" class="cal-item"><span class="sw2"><i style="background:' + (DS.isDark() ? o.dcolor : o.color) + '"></i></span><span class="n">' + esc(o.name) + '</span>' +
               I('chevR', 12) + '</button>').join('') + '</div>',
             foot: '<button class="btn" type="button" data-c>取消</button>',
             onMount: (r2, c2) => {
-              r2.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { const t = b.dataset.t; c2(); proceed(t); });
+              r2.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { const t = b.dataset.t; c2(); pickDefault((ndef) => { if (isDefault && !ndef) return; proceed(t, ndef); }); });
               r2.querySelector('[data-c]').onclick = () => c2(true);
             },
           });
+          chooseTarget();
         };
-        root.querySelector('[data-trash]').onclick = () => { close(); DS.confirmAction('连同内容移入回收站？', n + ' 项内容会进入回收站，日历本身被删除。', '确认', () => proceed('__trash')); };
+        root.querySelector('[data-trash]').onclick = () => { close(); DS.confirmAction('连同内容移入回收站？', n + ' 项内容会进入回收站，日历本身被删除。', '确认', () => pickDefault((ndef) => { if (isDefault && !ndef) return; proceed('__trash', ndef); })); };
       },
     });
   }
@@ -503,10 +542,15 @@
       const affectedE = DS.D.events.filter((x) => (x.tags || []).includes(id));
       /* trashed copies carry the same tag ids; they must lose the reference too, or a
          restored item re-appears with a ghost tag (G07) */
-      const trashed = DS.D.trash.filter((x) => x.todo && (x.todo.tags || []).includes(id));
+      const trashedTodos = DS.D.trash.filter((x) => x.todo && (x.todo.tags || []).includes(id));
+      const trashedEvents = DS.D.trash.filter((x) => x.event && (x.event.tags || []).includes(id));
+      /* subtree children carried inside a trash item hold the same reference (R04) */
+      const trashedKids = DS.D.trash.filter((x) => (x.children || []).some((c) => (c.tags || []).includes(id)));
       affectedT.forEach((x) => { x.tags = x.tags.filter((y) => y !== id); });
       affectedE.forEach((x) => { x.tags = x.tags.filter((y) => y !== id); });
-      trashed.forEach((x) => { x.todo.tags = x.todo.tags.filter((y) => y !== id); });
+      trashedTodos.forEach((x) => { x.todo.tags = x.todo.tags.filter((y) => y !== id); });
+      trashedEvents.forEach((x) => { x.event.tags = x.event.tags.filter((y) => y !== id); });
+      trashedKids.forEach((x) => { x.children.forEach((c) => { c.tags = c.tags.filter((y) => y !== id); }); });
       DS.D.tags = DS.D.tags.filter((x) => x.id !== id);
       S.settings.edit = null;
       DS.persist(); DS.render();
@@ -514,7 +558,9 @@
         DS.D.tags.push(t);
         affectedT.forEach((x) => x.tags.push(id));
         affectedE.forEach((x) => x.tags.push(id));
-        trashed.forEach((x) => x.todo.tags.push(id));
+        trashedTodos.forEach((x) => x.todo.tags.push(id));
+        trashedEvents.forEach((x) => x.event.tags.push(id));
+        trashedKids.forEach((x) => x.children.forEach((c) => { if (!c.tags.includes(id)) c.tags.push(id); }));
         DS.persist(); DS.render();
       });
     }, { danger: true });
@@ -525,14 +571,22 @@
     const x = DS.D.trash.find((y) => y.id === id);
     if (!x) return;
     const o = x.todo || x.event;
+    /* identity check first: a stale item must not create a second copy (D) */
+    if (!o || !DS.trashIdentityOk(x)) { DS.toast('这个对象已经存在，不需要再次恢复'); return; }
     const doRestore = (calId) => {
       const obj = JSON.parse(JSON.stringify(x.kind === 'todo' ? x.todo : x.event));
       obj.cal = calId;
-      if (x.kind === 'todo') DS.D.todos.unshift(obj); else DS.D.events.unshift(obj);
+      if (x.kind === 'todo') {
+        /* children travel with the parent; their own calendar falls back to the
+           chosen one only when theirs no longer exists (R02) */
+        DS.restoreTodoTree({ ...x, todo: obj }, calId);
+      } else DS.D.events.unshift(obj);
       DS.D.trash = DS.D.trash.filter((y) => y.id !== id);
       DS.persist(); DS.render();
-      DS.toast('已恢复「' + obj.title + '」', '撤销', () => {
-        if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => y.id !== obj.id);
+      const n = 1 + (x.children || []).length;
+      DS.toast('已恢复「' + obj.title + '」' + (n > 1 ? '及 ' + (x.children || []).length + ' 个子任务' : ''), '撤销', () => {
+        const ids = [obj.id].concat((x.children || []).map((c) => c.id));
+        if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => !ids.includes(y.id));
         else DS.D.events = DS.D.events.filter((y) => y.id !== obj.id);
         DS.D.trash.unshift(x); DS.persist(); DS.render();
       });

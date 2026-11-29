@@ -17,8 +17,13 @@
     return d.getUTCFullYear() + U.pad(d.getUTCMonth() + 1) + U.pad(d.getUTCDate()) + 'T' + U.pad(d.getUTCHours()) + U.pad(d.getUTCMinutes()) + U.pad(d.getUTCSeconds()) + 'Z';
   }
   function stableUid(kind, obj) { return obj.icsUid || (kind + '-' + obj.id + '@dayspark'); }
-  /* UTC→local minutes for the current browser (the prototype has no tz database) */
-  function localShift() { return -new Date().getTimezoneOffset(); }
+  /* UTC→local minutes for a given date (no tz database: a fixed standard offset,
+     applied to the event's own date rather than to "now") */
+  function localShift(dateStr) {
+    const d = dateStr ? new Date(dateStr + 'T12:00:00') : new Date();
+    if (isNaN(d.getTime())) return -new Date().getTimezoneOffset();
+    return -d.getTimezoneOffset();
+  }
 
   /* ---------------- build ICS ---------------- */
   DS.buildICS = function (scope) {
@@ -44,9 +49,10 @@
         lines.push((e.allDay ? 'EXDATE;VALUE=DATE:' : 'EXDATE:') + e.exdates.map((d) => e.allDay ? icsDateOnly(d) : icsStamp(d + 'T' + t) + '00').join(','));
       }
       (e.reminders || []).forEach((r) => {
-        const minsBefore = U.durMin(r.at, e.start);
-        if (minsBefore < 0) return;
-        lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT' + minsBefore + 'M', 'DESCRIPTION:' + escICS(e.title), 'END:VALARM');
+        /* negative = before the start; durMin(anchor, at) keeps the real sign */
+        const minsBefore = U.durMin(e.start, r.at);
+        /* B18: a reminder after the start is a positive TRIGGER, not a silent drop */
+        lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:' + triggerOf(minsBefore), 'DESCRIPTION:' + escICS(e.title), 'END:VALARM');
       });
       lines.push('END:VEVENT');
     });
@@ -59,7 +65,8 @@
       if (t.repeat) lines.push('RRULE:' + rruleOf(t.repeat));
       lines.push('SUMMARY:' + escICS(t.title));
       if (t.notes) lines.push('DESCRIPTION:' + escICS(t.notes));
-      lines.push('STATUS:' + (t.done ? 'COMPLETED' : 'OPEN'));
+      /* B10: NEEDS-ACTION is the legal "not done" status; OPEN is not */
+      lines.push('STATUS:' + (t.done ? 'COMPLETED' : 'NEEDS-ACTION'));
       if (t.done && t.doneAt) lines.push('COMPLETED:' + icsStamp(t.doneAt + 'T12:00') + '00');
       (t.reminders || []).forEach((r) => {
         /* a reminder on a repeating todo belongs to its first occurrence after now;
@@ -79,9 +86,10 @@
           }
         }
         if (!base) return;
-        const minsBefore = U.durMin(r.at, base);
-        if (minsBefore < 0 || minsBefore > 6999) return; /* a reminder days off its own occurrence is not this occurrence's */
-        lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT' + minsBefore + 'M', 'DESCRIPTION:' + escICS(t.title), 'END:VALARM');
+        const minsBefore = U.durMin(base, r.at);
+        /* B18: absolute reminders (even days out, or after the anchor) are expressed;
+           nothing is dropped without saying so */
+        lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:' + triggerOf(minsBefore), 'DESCRIPTION:' + escICS(t.title), 'END:VALARM');
       });
       lines.push('END:VTODO');
     });
@@ -89,11 +97,18 @@
     return lines.join('\r\n') + '\r\n';
   };
 
+  function triggerOf(minsBefore) {
+    /* negative = before the anchor, 0 = at the anchor, positive = after it */
+    if (minsBefore === 0) return 'PT0S';
+    const m = Math.abs(minsBefore);
+    return (minsBefore < 0 ? '-' : '') + 'PT' + (m >= 60 ? Math.floor(m / 60) + 'H' : '') + (m % 60 ? (m % 60) + 'M' : '');
+  }
   function rruleOf(rep) {
     const parts = ['FREQ=' + ({ daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' }[rep.freq] || 'DAILY')];
     if (rep.interval && rep.interval > 1) parts.push('INTERVAL=' + rep.interval);
     if (rep.freq === 'weekly' && (rep.byWeekday || []).length) parts.push('BYDAY=' + rep.byWeekday.map((n) => ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][n - 1]).join(','));
     if (rep.until) parts.push('UNTIL=' + icsDateOnly(rep.until));
+    if (rep.count) parts.push('COUNT=' + rep.count); /* R12: supported count survives a round trip */
     return parts.join(';');
   }
 
@@ -117,10 +132,12 @@
         const map = { MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6, SU: 7 };
         out.byWeekday = val.split(',').map((s) => map[s.replace(/[1-9]/g, '').toUpperCase()]).filter(Boolean);
       } else if (K === 'UNTIL') { const p = parseDateVal(val); if (p) out.until = p.date; }
-      else if (K === 'COUNT' || K === 'BYMONTHDAY' || K === 'BYSETPOS' || K === 'WKST') out.unsupported.push(K + '=' + val);
+      else if (K === 'COUNT') out.count = Math.max(1, +val || 1); /* R12: supported by the enumerator */
+      else if (K === 'BYDAY' || K === 'INTERVAL' || K === 'FREQ' || K === 'UNTIL' || K === 'COUNT') { /* handled above */ }
+      else out.unsupported.push(K + '=' + val); /* R36: any unknown rule part is a visible failure */
     });
-    if (!out.freq) return null;
     if (out.freq === 'weekly' && !out.byWeekday.length && startDate) out.byWeekday = [U.weekDayIdx(startDate)];
+    /* R37: an unrecognised FREQ keeps its unsupported marker instead of collapsing to "no repeat" */
     return out;
   }
 
@@ -152,9 +169,14 @@
       const params = left.split(';').slice(1).join(';').toUpperCase();
       if (inAlarm) {
         if (key === 'TRIGGER') {
-          const m = val.match(/-?PT(?:(\d+)H)?(?:(\d+)M)?/);
-          if (m) cur.reminders.push({ minsBefore: (+m[1] || 0) * 60 + (+m[2] || 0) });
-          else if (!/PT0S/.test(val)) cur.reminderUnsupported = true;
+          const m = val.match(/([-+]?)P(?:([\d.]+)D)?(?:T(?:([\d.]+)H)?(?:([\d.]+)M)?)?/);
+          if (val.indexOf('PT0S') >= 0) cur.reminders.push({ minsBefore: 0 });
+          else if (m && (m[2] || m[3] || m[4])) {
+            /* R38: keep the sign; a positive trigger is after the anchor, not "before" */
+            let mins = (+(m[2] || 0)) * 1440 + (+(m[3] || 0)) * 60 + (+(m[4] || 0));
+            if (m[1] === '-') mins = -mins;
+            cur.reminders.push({ minsBefore: mins });
+          } else cur.reminderUnsupported = true; /* absolute DATE-TIME triggers are not supported */
         }
         return;
       }
@@ -165,6 +187,7 @@
       else if (key === 'DTSTART') { const p = parseDateVal(val); if (p) cur.start = p; if (p && p.utc) cur.tz = 'UTC'; if (params.indexOf('TZID=') >= 0) cur.tz = 'TZID'; }
       else if (key === 'DTEND') { const p = parseDateVal(val); if (p) cur.end = p; }
       else if (key === 'DUE') { const p = parseDateVal(val); if (p) cur.due = p; }
+      /* DTSTART is the todo's start, never a deadline (R40) */
       else if (key === 'RRULE') cur.repeat = parseRRule(val, cur.start ? cur.start.date : (cur.due ? cur.due.date : null));
       else if (key === 'EXDATE') { cur.exdates = (cur.exdates || []).concat(val.split(',').map((x) => parseDateVal(x)).filter(Boolean).map((p) => p.date)); }
       else if (key === 'STATUS') cur.status = val;
@@ -204,14 +227,25 @@
     DS.D.todos.forEach((t) => seen.add(t.icsUid || ('todo-' + t.id + '@dayspark')));
     parsed.events.forEach((e) => { if (e.uid) { if (seen.has(e.uid)) e.dup = true; else seen.add(e.uid); } });
     parsed.todos.forEach((t) => { if (t.uid) { if (seen.has(t.uid)) t.dup = true; else seen.add(t.uid); } });
+    /* one classification per object, several reasons allowed (R42): duplicate,
+       unsupported rule, unsupported zone, unsupported reminder, parse problem */
+    const reasonsOf = (o) => {
+      const out = [];
+      if (o.dup) out.push('UID 已存在');
+      if (o.repeat && o.repeat.unsupported && o.repeat.unsupported.length) out.push('不支持的重复规则：' + o.repeat.unsupported.join('、'));
+      if (o.repeat && !o.repeat.freq && o.repeat.unsupported && o.repeat.unsupported.length === 0) out.push('无法识别的重复规则');
+      if (o.tz === 'TZID') out.push('不支持的时区（TZID）');
+      if (o.reminderUnsupported) out.push('不支持的提醒触发方式');
+      return out;
+    };
+    parsed.events.concat(parsed.todos).forEach((o) => { o.reasons = reasonsOf(o); });
     const dup = parsed.events.filter((e) => e.dup).length + parsed.todos.filter((t) => t.dup).length;
-    const unsupported = parsed.events.filter((e) => !e.dup && e.repeat && e.repeat.unsupported.length).length +
-      parsed.todos.filter((t) => !t.dup && t.repeat && t.repeat.unsupported.length).length +
-      parsed.events.filter((e) => !e.dup && e.tz === 'TZID').length;
-    const cleanE = parsed.events.filter((e) => !e.dup && !(e.repeat && e.repeat.unsupported.length) && e.tz !== 'TZID');
-    const cleanT = parsed.todos.filter((t) => !t.dup && !(t.repeat && t.repeat.unsupported.length));
+    const failed = parsed.events.concat(parsed.todos).filter((o) => !o.dup && o.reasons.length);
+    const unsupported = failed.length;
+    const cleanE = parsed.events.filter((e) => !e.dup && !e.reasons.length);
+    const cleanT = parsed.todos.filter((t) => !t.dup && !t.reasons.length);
     const total = parsed.events.length + parsed.todos.length;
-    const fail = parsed.problems.length + unsupported;
+    const fail = failed.length + parsed.problems.length;
 
     const paint = () => DS.dialog({
       title: '导入 ICS', width: 464,
@@ -224,24 +258,25 @@
         '<div class="stat warn"><b>' + dup + '</b><span>重复</span></div><div class="stat bad"><b>' + fail + '</b><span>失败/跳过</span></div></div>' +
         (dup ? '<div class="ok-note">' + dup + ' 个对象的 UID 已存在，会被跳过，不会生成副本。</div>' : '') +
         (unsupported ? '<div class="ok-note warn">' + unsupported + ' 个对象含原型不支持的重复规则或时区，列为失败，不会静默改义。</div>' : '') +
-        (parsed.problems.length ? '<div class="preview-issues"><div class="h"><b>问题明细</b><span>' + parsed.problems.length + '</span></div>' +
-          parsed.problems.map((p) => '<div class="issue"><b>' + esc(p.name || '对象') + '</b><span>' + esc(p.msg) + (p.line ? ' · 第 ' + p.line + ' 行' : '') + '</span></div>').join('') + '</div>' : ''),
+        (parsed.problems.length || failed.length ? '<div class="preview-issues"><div class="h"><b>问题明细</b><span>' + (parsed.problems.length + failed.length) + '</span></div>' +
+          parsed.problems.map((p) => '<div class="issue"><b>' + esc(p.name || '对象') + '</b><span>' + esc(p.msg) + (p.line ? ' · 第 ' + p.line + ' 行' : '') + '</span></div>').join('') +
+          failed.map((o) => '<div class="issue"><b>' + esc(o.summary || '未命名') + '</b><span>' + esc(o.reasons.join('；')) + '</span></div>').join('') + '</div>' : ''),
       foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div>' +
         '<button class="btn primary" type="button" data-ok' + (cleanE.length + cleanT.length ? '' : ' disabled') + '>导入 ' + (cleanE.length + cleanT.length) + ' 个</button>',
       onMount: (root, close) => {
         root.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { target = b.dataset.t; paint(); });
         root.querySelector('[data-c]').onclick = () => close(true);
-        root.querySelector('[data-ok]').onclick = () => { close(); runImport(name, cleanE, cleanT, target, dup, parsed.problems, total, unsupported); };
+        root.querySelector('[data-ok]').onclick = () => { close(); runImport(name, cleanE, cleanT, target, dup, parsed.problems, total, unsupported, failed); };
       },
     });
     paint();
   }
 
-  function runImport(name, evs, tds, target, dup, problems, total, unsupported) {
+  function runImport(name, evs, tds, target, dup, problems, total, unsupported, failed) {
     const added = [];
     evs.forEach((p) => {
       /* UTC values must be shown in local time, not stored as if they were local (I02) */
-      const shift = p.start.utc || (p.end && p.end.utc) ? localShift() : 0;
+      const shift = p.start.utc || (p.end && p.end.utc) ? localShift(p.start.date) : 0;
       let startIso = p.start.date + (p.start.time ? 'T' + p.start.time : 'T00:00');
       const allDay = !p.start.hasTime;
       let endIso;
@@ -257,8 +292,8 @@
       const e = {
         id: DS.uid('e'), title: p.summary || '未命名日程', notes: p.desc || '', loc: p.loc || '', cal: target, tags: [],
         start: startIso, end: endIso, allDay,
-        repeat: p.repeat ? { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: p.repeat.byWeekday || [], until: p.repeat.until || null } : null,
-        reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: U.stampAddMin(startIso, -(r.minsBefore || 0) || 0) })),
+        repeat: p.repeat && p.repeat.freq ? { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: p.repeat.byWeekday || [], until: p.repeat.until || null, count: p.repeat.count || null } : null,
+        reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: U.stampAddMin(startIso, (r.minsBefore || 0)) })),
         exdates: p.exdates || [], attach: [], icsUid: p.uid,
       };
       if (e.repeat) e.occStart = p.start.date;
@@ -266,13 +301,22 @@
       added.push({ kind: 'event', obj: e, uid: p.uid });
     });
     tds.forEach((p) => {
-      const src = p.due || p.start;
-      const due = src ? { hasTime: !!src.hasTime, date: src.date, time: src.hasTime ? src.time : null } : { hasTime: false, date: null, time: null };
-      const base = src ? U.stamp(src.date, src.hasTime ? src.time : '09:00') : (U.TODAY + 'T09:00');
+      /* R40: only DUE is a deadline; DTSTART alone leaves the todo without one */
+      const src = p.due || null;
+      const shiftT = src && (src.utc) ? localShift(src.date) : 0; /* R41 */
+      let due = src ? { hasTime: !!src.hasTime, date: src.date, time: src.hasTime ? src.time : null } : { hasTime: false, date: null, time: null };
+      let base = src ? U.stamp(src.date, src.hasTime ? src.time : '09:00') : null;
+      if (shiftT && base) {
+        const b2 = U.stampAddMin(base, shiftT);
+        due = { hasTime: !!(src && src.hasTime), date: b2.slice(0, 10), time: src && src.hasTime ? b2.slice(11, 16) : null };
+        base = b2;
+      }
+      if (!base && p.start) base = U.stamp(p.start.date, p.start.time || '09:00');
+      if (!base) base = U.TODAY + 'T09:00';
       const t = {
         id: DS.uid('t'), title: p.summary || '未命名待办', notes: p.desc || '', cal: target, priority: 0, tags: [],
-        due, repeat: p.repeat ? { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: p.repeat.byWeekday || [], until: p.repeat.until || null } : null,
-        allocs: [], reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: U.stampAddMin(base, -(r.minsBefore || 0)) })),
+        due, repeat: p.repeat && p.repeat.freq ? { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: p.repeat.byWeekday || [], until: p.repeat.until || null, count: p.repeat.count || null } : null,
+        allocs: [], reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: U.stampAddMin(base, (r.minsBefore || 0)) })),
         subtasks: [], attach: [], done: p.status === 'COMPLETED', doneAt: p.status === 'COMPLETED' ? U.TODAY : null, icsUid: p.uid,
       };
       if (t.repeat) { t.occStart = due.date || U.TODAY; t.occDone = {}; }
@@ -282,10 +326,11 @@
     /* record only the UIDs actually written; skipped duplicates/unsupported rows never enter */
     DS.D.importedUIDs = Array.from(new Set([].concat(DS.D.importedUIDs || [], added.map((a) => a.uid).filter(Boolean))));
     DS.persist(); DS.render();
-    resultImport(name, added, dup, problems, total, unsupported);
+    resultImport(name, added, dup, problems, total, unsupported, failed);
   }
 
-  function resultImport(name, added, dup, problems, total, unsupported) {
+  function resultImport(name, added, dup, problems, total, unsupported, failed) {
+    failed = failed || [];
     const nE = added.filter((a) => a.kind === 'event').length;
     const nT = added.filter((a) => a.kind === 'todo').length;
     const fail = problems.length + (unsupported || 0);
@@ -295,8 +340,9 @@
         '<div class="imp-stats"><div class="stat ok"><b>' + (nE + nT) + '</b><span>已导入</span></div>' +
         '<div class="stat warn"><b>' + dup + '</b><span>跳过重复</span></div>' +
         '<div class="stat bad"><b>' + fail + '</b><span>失败</span></div></div>' +
-        (problems.length ? '<div class="preview-issues"><div class="h"><b>失败明细</b><span>' + problems.length + '</span></div>' +
-          problems.map((p) => '<div class="issue"><b>' + esc(p.name || '对象') + '</b><span>' + esc(p.msg) + '</span></div>').join('') + '</div>' :
+        ((problems.length || unsupported) ? '<div class="preview-issues"><div class="h"><b>失败明细</b><span>' + fail + '</span></div>' +
+          problems.map((p) => '<div class="issue"><b>' + esc(p.name || '对象') + '</b><span>' + esc(p.msg) + '</span></div>').join('') +
+          failed.map((o) => '<div class="issue"><b>' + esc(o.summary || '未命名') + '</b><span>' + esc((o.reasons || []).join('；')) + '</span></div>').join('') + '</div>' :
           '<div class="ok-note ok">全部可处理对象都已导入，没有失败项。</div>') +
         '<div class="ok-note">重复判定按稳定 UID；同一文件再次导入不会生成第二份。</div>',
       foot: '<div class="sp"></div><button class="btn primary" type="button" data-ok>完成</button>',
@@ -369,6 +415,28 @@
       if (!Array.isArray(d.calendars) || !d.calendars.length) errs.push('缺少 calendars');
       if (!Array.isArray(d.tags)) errs.push('缺少 tags');
       if (!d.defaultCal) errs.push('缺少 defaultCal');
+      if (Array.isArray(d.calendars) && d.calendars.length) {
+        /* B10a: the default must point at a real calendar, ids must be unique, and
+           parent / tag references must resolve — otherwise the file is rejected
+           before anything is written */
+        if (!d.calendars.some((c) => c.id === d.defaultCal)) errs.push('defaultCal 不是有效日历');
+        const ids = [];
+        (d.todos || []).forEach((t) => ids.push({ id: t.id, kind: '待办' }));
+        (d.events || []).forEach((e) => ids.push({ id: e.id, kind: '日程' }));
+        const seenId = {};
+        ids.forEach((x) => { if (!x.id) errs.push(x.kind + '缺少 id'); else if (seenId[x.id]) errs.push('重复的对象 id：' + x.id); else seenId[x.id] = 1; });
+        const calIds = new Set(d.calendars.map((c) => c.id));
+        (d.todos || []).forEach((t) => {
+          if (t.cal && !calIds.has(t.cal)) errs.push('待办「' + (t.title || t.id) + '」引用了不存在的日历');
+          if (t.parentId && !(d.todos || []).some((p) => p.id === t.parentId)) errs.push('子任务「' + (t.title || t.id) + '」的父对象不存在');
+        });
+        (d.events || []).forEach((e) => { if (e.cal && !calIds.has(e.cal)) errs.push('日程「' + (e.title || e.id) + '」引用了不存在的日历'); });
+        const tagIds = new Set((d.tags || []).map((g) => g.id));
+        (d.todos || []).concat(d.events || []).forEach((o) => {
+          (o.tags || []).forEach((g) => { if (!tagIds.has(g)) errs.push('「' + (o.title || o.id) + '」引用了不存在的标签'); });
+        });
+        (d.trash || []).forEach((x) => { const o = x.todo || x.event; if (o && o.cal && !calIds.has(o.cal)) errs.push('回收站对象引用了不存在的日历（恢复时会要求重新选择）'); });
+      }
     }
     if (errs.length) {
       DS.dialog({
@@ -406,9 +474,22 @@
           close();
           DS.confirmAction('确认替换全部数据？', '当前 ' + DS.D.todos.filter((t) => !t.parentId).length + ' 条待办与 ' + DS.D.events.length + ' 个日程会被这份备份覆盖。', '替换', () => {
             const before = DS.snapshot();
-            DS.applyData(JSON.parse(JSON.stringify(d)));
+            const ok = DS.applyData(JSON.parse(JSON.stringify(d)));
+            if (!ok) {
+              /* the in-memory data was replaced but nothing was stored: say that plainly
+                 instead of reporting a successful restore (G/B10a) */
+              DS.applyData(before);
+              DS.render();
+              DS.toast('本地存储写入失败：备份没有写入，当前数据保持在恢复前的状态。请检查浏览器存储权限或空间后重试。', null, null, { ttl: 8000 });
+              return;
+            }
             DS.render();
-            DS.toast('已恢复备份', '撤销本次恢复', () => { DS.applyData(before); DS.render(); DS.toast('已回到恢复前的数据'); });
+            DS.toast('已恢复备份', '撤销本次恢复', () => {
+              const backOk = DS.applyData(before);
+              DS.render();
+              if (!backOk) DS.toast('撤销写入失败：页面已回到恢复前的数据，但本地存储未更新', null, null, { ttl: 7000 });
+              else DS.toast('已回到恢复前的数据');
+            });
           });
         };
       },

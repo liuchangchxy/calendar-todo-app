@@ -135,22 +135,30 @@
       start: opts.start || '', end: opts.end || '',
       cursor: base.slice(0, 7), view: 'grid', which: 'start',
     };
+    /* the end is a full stamp: a 23:00 start defaults to next-day 00:00 rather than
+       a 24:00 clock on the same day (R30) */
+    const endDefault = () => {
+      if (st.end) return { endDate: st.endDate, end: st.end };
+      const e0 = U.stampAddMin(U.stamp(st.date, st.start || '09:00'), 60);
+      return { endDate: e0.slice(0, 10), end: e0.slice(11, 16) };
+    };
     const startStamp = () => U.stamp(st.date, st.start || '09:00');
-    const endStamp = () => U.stamp(st.endDate, st.end || U.clock(U.mins(st.start || '09:00') + 60));
+    const endStamp = () => { const e = endDefault(); return U.stamp(e.endDate, e.end); };
     const paint = (err) => {
       const busy = busyList(st.date);
-      const cross = st.endDate !== st.date;
-      const d = U.durMin(startStamp(), endStamp());
+      const endD = endDefault();
+      const cross = endD.endDate !== st.date;
+      const d = U.durMin(startStamp(), U.stamp(endD.endDate, endD.end));
       const dur = d > 0 ? (Math.floor(d / 60) ? Math.floor(d / 60) + ' 小时' : '') + (d % 60 ? (Math.floor(d / 60) ? ' ' : '') + d % 60 + ' 分钟' : '') : '';
       const dateBtn = (which, label, value) => '<button type="button" class="datechip' + (st.which === which ? ' on' : '') + '" data-which="' + which + '"><span class="k">' + label + '</span><span class="v">' + esc(U.md(value)) + ' · 周' + U.wd(value) + '</span></button>';
       DS.dialog({
         title: '计划执行时间',
         width: 400,
-        body: '<div class="qtop">' + dateBtn('start', '开始', st.date) + dateBtn('end', '结束', st.endDate) + '</div>' +
+        body: '<div class="qtop">' + dateBtn('start', '开始', st.date) + dateBtn('end', '结束', endD.endDate) + '</div>' +
           monthBody({ view: st.view, cursor: st.cursor, sel: st.which === 'start' ? st.date : st.endDate }) +
           '<div class="time-row"><label>时刻</label>' +
-            '<input class="tinput" type="time" data-s value="' + (st.start || '09:00') + '">' +
-            '<span class="muted-sm">至</span><input class="tinput" type="time" data-e value="' + (st.end || U.clock(U.mins(st.start || '09:00') + 60)) + '">' +
+            '<input class="tinput" type="time" data-s value="' + st.start + '" aria-label="开始时刻">' +
+            '<span class="muted-sm">至</span><input class="tinput" type="time" data-e value="' + endDefault().end + '">' +
             (dur ? '<span class="badge plan">' + dur + (cross ? ' · 跨日' : '') + '</span>' : '') + '</div>' +
           '<div class="quick">' + [['30 分钟', 30], ['1 小时', 60], ['2 小时', 120], ['4 小时', 240]].map(([l, n]) =>
             '<button type="button" data-len="' + n + '">' + l + '</button>').join('') + '</div>' +
@@ -173,25 +181,29 @@
           const s = root.querySelector('[data-s]'), e = root.querySelector('[data-e]');
           if (s) s.onchange = () => {
             st.start = s.value; st.which = 'start';
-            if (!st.end) st.end = U.clock(U.mins(st.start) + 60);
             const a = U.stamp(st.date, st.start), b = U.stamp(st.endDate, st.end);
-            if (U.durMin(a, b) <= 0) { st.endDate = st.date; st.end = U.clock(U.mins(st.start) + 60); }
+            if (U.durMin(a, b) <= 0) {
+              const e0 = U.stampAddMin(a, 60);
+              st.endDate = e0.slice(0, 10); st.end = e0.slice(11, 16);
+            }
             paint();
           };
           if (e) e.onchange = () => {
             st.end = e.value; st.which = 'end';
             const a = U.stamp(st.date, st.start || '09:00'), b = U.stamp(st.endDate, st.end);
+            if (!st.start) { paint(); return; }
             if (U.durMin(a, b) <= 0) { st.endDate = st.date; paint('结束需要晚于开始；同一天可跨到次日。'); return; }
             paint();
           };
           root.querySelectorAll('[data-len]').forEach((b) => b.onclick = () => {
-            const n = +b.dataset.len; const base2 = U.stamp(st.date, st.start || '09:00');
+            const n = +b.dataset.len; if (!st.start) { paint('先选开始时刻，再选时长。'); return; } const base2 = U.stamp(st.date, st.start);
             const ends = U.stampAddMin(base2, n);
             st.endDate = ends.slice(0, 10); st.end = ends.slice(11, 16); paint();
           });
           root.querySelector('[data-c]').onclick = () => close(true);
           root.querySelector('[data-ok]').onclick = () => {
-            const a = U.stamp(st.date, st.start || '09:00'), b = U.stamp(st.endDate, st.end || U.clock(U.mins(st.start || '09:00') + 60));
+            if (!st.start) { paint('先选一个开始时刻：计划需要明确的时间。'); return; }
+            const a = U.stamp(st.date, st.start), b = U.stamp(endDefault().endDate, endDefault().end);
             if (U.durMin(a, b) <= 0) { paint('结束需要晚于开始；可以选次日。'); return; }
             close();
             apply({ date: a.slice(0, 10), start: a.slice(11, 16), endDate: b.slice(0, 10), end: b.slice(11, 16) });
@@ -241,8 +253,10 @@
           root.querySelectorAll('[data-ad]').forEach((b) => b.onclick = () => {
             const ad = b.dataset.ad === '1';
             if (ad !== st.allDay) {
-              if (ad) { st.endDate = st.date; }
-              else { if (st.endDate === st.date) { st.end = U.clock(U.mins(st.start) + 60); } }
+              /* R29: switching a multi-day timed range to all-day keeps both ends;
+                 only a same-day range stays same-day */
+              if (ad) { if (st.endDate < st.date) st.endDate = st.date; }
+              else if (st.endDate === st.date) { st.end = U.clock(U.mins(st.start) + 60); }
             }
             st.allDay = ad; paint();
           });
@@ -289,24 +303,26 @@
     const baseDate = opts.baseDate || U.TODAY;
     const seedWeekday = U.weekDayIdx(baseDate);
     const st = current
-      ? { freq: current.freq, interval: current.interval || 1, byWeekday: (current.byWeekday || []).slice(), until: current.until || null }
-      : { freq: 'none', interval: 1, byWeekday: [seedWeekday], until: null };
+      ? { freq: current.freq, interval: current.interval || 1, byWeekday: (current.byWeekday || []).slice(), until: current.until || null, count: current.count || null }
+      : { freq: 'none', interval: 1, byWeekday: [seedWeekday], until: null, count: null };
     const paint = () => {
       const wk = st.byWeekday.length ? st.byWeekday : [seedWeekday];
       const body =
         '<div class="rep-list">' + FREQ.map(([k, l]) =>
           '<button type="button" data-r="' + k + '" class="rep-row' + (st.freq === k ? ' on' : '') + '"><span>' + l + '</span>' +
           (st.freq === k ? '<span class="tick">' + I('check', 12) + '</span>' : '') + '</button>').join('') + '</div>' +
-        (st.freq !== 'none' && st.freq !== 'yearly' ?
+        (st.freq !== 'none' ?
           '<div class="rep-row-lite"><label>每</label><input class="tinput num" type="number" min="1" max="30" value="' + st.interval + '" data-int><label>' +
-          ({ daily: '天', weekly: '周', monthly: '个月' }[st.freq]) + '一次</label></div>' : '') +
+          ({ daily: '天', weekly: '周', monthly: '个月', yearly: '年' }[st.freq]) + '一次</label></div>' : '') +
         (st.freq === 'weekly' ? '<div class="section-h" style="margin-top:12px"><b>在这些天</b></div><div class="wd-pick">' +
           [1, 2, 3, 4, 5, 6, 7].map((n) => '<button type="button" data-wd="' + n + '" class="' + (wk.includes(n) ? 'on' : '') + '">' + '周' + WD_LABEL[(n + 6) % 7] + '</button>').join('') + '</div>' : '') +
         (st.freq !== 'none' ? '<div class="section-h" style="margin-top:12px"><b>结束</b></div>' +
-          '<div class="rep-end"><button type="button" data-end="0" class="' + (!st.until ? 'on' : '') + '">永不结束</button>' +
+          '<div class="rep-end"><button type="button" data-end="0" class="' + (!st.until && !st.count ? 'on' : '') + '">永不结束</button>' +
           '<button type="button" data-end="1" class="' + (st.until ? 'on' : '') + '">指定日期</button>' +
+          '<button type="button" data-end="2" class="' + (st.count ? 'on' : '') + '">指定次数</button>' +
           (st.until ? '<span class="until">至 ' + esc(U.md(st.until)) + '</span>' : '') + '</div>' +
-          (st.until ? '<div style="margin-top:8px"><input type="date" class="tinput" data-until value="' + st.until + '" min="' + U.TODAY + '"></div>' : '') : '') +
+          (st.until ? '<div style="margin-top:8px"><input type="date" class="tinput" data-until value="' + st.until + '" min="' + U.TODAY + '"></div>' : '') +
+          (st.count ? '<div class="rep-row-lite" style="margin-top:8px"><label>共</label><input class="tinput num" type="number" min="1" max="999" value="' + st.count + '" data-count><label>次</label></div>' : '') : '') +
         '<div class="ok-note">重复的标题、日历、优先级、标签属于整个系列；完成某一次只影响那一次。</div>';
       DS.dialog({
         title: '重复',
@@ -329,15 +345,21 @@
             paint();
           });
           root.querySelectorAll('[data-end]').forEach((b) => b.onclick = () => {
-            st.until = b.dataset.end === '1' ? (st.until || U.addD(baseDate, 30)) : null; paint();
+            const mode = b.dataset.end;
+            if (mode === '1') { st.until = st.until || U.addD(baseDate, 30); st.count = null; }
+            else if (mode === '2') { st.count = st.count || 10; st.until = null; }
+            else { st.until = null; st.count = null; }
+            paint();
           });
           const un = root.querySelector('[data-until]');
           if (un) un.onchange = () => { st.until = un.value || null; paint(); };
+          const cn = root.querySelector('[data-count]');
+          if (cn) cn.onchange = () => { st.count = Math.max(1, Math.min(999, +cn.value || 1)); paint(); };
           root.querySelector('[data-c]').onclick = () => close(true);
           root.querySelector('[data-ok]').onclick = () => {
             close();
             if (st.freq === 'none') { apply(null); return; }
-            apply({ freq: st.freq, interval: Math.max(1, st.interval || 1), byWeekday: st.freq === 'weekly' ? st.byWeekday.slice() : [], until: st.until || null });
+            apply({ freq: st.freq, interval: Math.max(1, st.interval || 1), byWeekday: st.freq === 'weekly' ? st.byWeekday.slice() : [], until: st.until || null, count: st.count || null });
           };
         },
       });
@@ -350,7 +372,10 @@
   /* anchorStamp: the moment the reminder offsets from (due or event start) */
   DS.reminderEditor = function (anchorStamp, currentList, apply) {
     let list = (currentList || []).map((r) => ({ id: r.id || DS.uid('r'), at: r.at })).filter((r) => r.at);
-    const base = anchorStamp || (U.TODAY + 'T09:00');
+    /* no invented 09:00 anchor: absolute reminders work without a due; relative
+       presets only appear when a real timed anchor exists (F补) */
+    const base = anchorStamp || null;
+    const fallbackBase = base || (U.TODAY + 'T' + U.clock(U.nowMin() + 60));
     const paint = () => {
       DS.dialog({
         title: '提醒',
@@ -362,10 +387,10 @@
             '<button class="iconbtn sm" type="button" data-edit="' + i + '" aria-label="修改提醒">' + I('edit', 13) + '</button>' +
             '<button class="iconbtn sm" type="button" data-del="' + i + '" aria-label="删除提醒">' + I('trash', 13) + '</button></div>').join('') :
             '<div class="ok-note ok">还没有提醒。提醒是绝对时间，可以有多个。</div>') +
-          '<div class="section-h" style="margin-top:14px"><b>添加</b><span class="ct">相对 ' + esc(U.md(base.slice(0, 10))) + ' ' + base.slice(11, 16) + '</span></div>' +
-          '<div class="quick wrap">' + PRESETS.map(([n, l]) => '<button type="button" data-add="' + n + '">' + l + '</button>').join('') + '</div>' +
-          '<div class="rem-custom"><label>自定义绝对时间</label><input type="date" class="tinput" data-ad-date value="' + base.slice(0, 10) + '">' +
-          '<input type="time" class="tinput" data-ad-time value="' + base.slice(11, 16) + '"><button class="btn sm" type="button" data-addabs>添加</button></div>' +
+          '<div class="section-h" style="margin-top:14px"><b>添加</b>' + (base ? '<span class="ct">相对 ' + esc(U.md(base.slice(0, 10))) + ' ' + base.slice(11, 16) + '</span>' : '<span class="ct">绝对时间</span>') + '</div>' +
+          (base ? '<div class="quick wrap">' + PRESETS.map(([n, l]) => '<button type="button" data-add="' + n + '">' + l + '</button>').join('') + '</div>' : '<div class="ok-note">这个对象没有定时截止或开始时间，因此只提供绝对提醒；不会伪造相对锚点。</div>') +
+          '<div class="rem-custom"><label>自定义绝对时间</label><input type="date" class="tinput" data-ad-date value="' + fallbackBase.slice(0, 10) + '">' +
+          '<input type="time" class="tinput" data-ad-time value="' + fallbackBase.slice(11, 16) + '"><button class="btn sm" type="button" data-addabs>添加</button></div>' +
           '<div class="ok-note">修改截止或日程时间不会自动改已有提醒；提醒需要你确认。</div>',
         foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>应用</button>',
         onMount: (root, close) => {
@@ -379,16 +404,23 @@
                 '<input type="time" class="tinput" data-e-time value="' + r.at.slice(11, 16) + '"></div>',
               foot: '<button class="btn" type="button" data-ec>取消</button><div class="sp"></div><button class="btn primary" type="button" data-eo>保存</button>',
               onMount: (r2, c2) => {
-                r2.querySelector('[data-ec]').onclick = () => { c2(true); setTimeout(paint, 0); };
+                /* Esc / scrim on this nested editor returns to the reminder list with
+                   the other pending edits intact; only cancelling the outer editor
+                   discards them (R49) */
+                /* Esc, scrim, × and Cancel all land in onClose below: reopen the list
+                   with the other pending edits intact instead of ending the editor */
+                r2.querySelector('[data-ec]').onclick = () => c2(true);
                 r2.querySelector('[data-eo]').onclick = () => {
                   const dd = r2.querySelector('[data-e-date]').value, tt = r2.querySelector('[data-e-time]').value;
                   if (!dd || !tt) return;
                   list[i].at = dd + 'T' + tt; c2(); setTimeout(paint, 0);
                 };
               },
+              onClose: (cancel) => { if (cancel) setTimeout(() => { if (!S.overlay) paint(); }, 0); },
             });
           });
           root.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => {
+            if (!base) return;
             const at = U.stampAddMin(base, -(+b.dataset.add));
             list.push({ id: DS.uid('r'), at });
             paint();

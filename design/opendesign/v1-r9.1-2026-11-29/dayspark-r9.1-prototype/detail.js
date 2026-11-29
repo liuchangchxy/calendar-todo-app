@@ -16,8 +16,8 @@
     const txt = d.hasTime ? U.md(d.date) + ' ' + d.time : U.md(d.date) + ' · 仅日期';
     return '<span class="' + (over ? 'tx-err' : 'tx-warn') + '">' + esc(txt) + '</span>' + (over ? '<span class="tx-err tagtext">已逾期</span>' : '');
   }
-  function allocLines(t) {
-    const list = (t.allocs || []).slice().sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  function allocLines(t, only) {
+    const list = (only || t.allocs || []).slice().sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
     return list;
   }
   function attachList(list, opts) {
@@ -65,13 +65,14 @@
       '<div class="sub-add"><input data-subnew placeholder="添加子任务，回车创建" aria-label="新子任务标题"><button class="btn sm" type="button" data-subadd>添加</button></div>' +
       '<div class="ok-note">子任务是独立的待办；继承父待办的日历，不继承截止、安排、优先级、提醒。</div></div>';
 
-    const allocRow = '<div class="section"><div class="section-h"><b>计划执行</b><button type="button" data-f="alloc">' + ((t.allocs || []).length ? '新增' : '+ 安排时间') + '</button></div>' +
-      ((t.allocs || []).length
-        ? '<div class="alloc-list">' + allocLines(t).map((a) =>
-          '<div class="alloc-row"><button class="t" type="button" data-alloc="' + a.id + '"><b>' + esc(U.md(a.date)) + '</b><span>' + a.start + '–' + a.end + (a.endDate && a.endDate !== a.date ? ' · 次日 ' + esc(U.mdShort(a.endDate)) : '') + '</span></button>' +
+    const plans = scopeThis ? DS.plansFor(t, occDate) : (t.allocs || []);
+    const allocRow = '<div class="section"><div class="section-h"><b>计划执行</b>' + (scopeThis ? '<span class="ct">仅 ' + esc(U.mdShort(occDate)) + ' 这一次</span>' : '') + '<button type="button" data-f="alloc">' + (plans.length ? '新增' : '+ 安排时间') + '</button></div>' +
+      (plans.length
+        ? '<div class="alloc-list">' + allocLines(t, plans).map((a) =>
+          '<div class="alloc-row' + (S.detail && S.detail.allocId === a.id ? ' focus' : '') + '"><button class="t" type="button" data-alloc="' + a.id + '"><b>' + esc(U.md(a.date)) + '</b><span>' + a.start + '–' + a.end + (a.endDate && a.endDate !== a.date ? ' · 次日 ' + esc(U.mdShort(a.endDate)) : '') + '</span></button>' +
           '<span class="dur">' + U.durTxt(a.start, a.end) + (a.endDate && a.endDate !== a.date ? ' · 跨日' : '') + '</span>' +
           '<button class="iconbtn sm" type="button" data-allocrm="' + a.id + '" aria-label="取消这段计划">' + I('x', 13) + '</button></div>').join('') + '</div>'
-        : '<div class="ok-note">还没有计划执行时间。安排只影响「什么时候做」，不改截止。</div>') + '</div>';
+        : '<div class="ok-note">' + (scopeThis ? '这一次还没有计划执行时间。' : '还没有计划执行时间。') + '安排只影响「什么时候做」，不改截止。</div>') + '</div>';
 
     const body = '<div class="dp-body">' +
       '<div class="dp-title' + (mobile ? ' padl0' : '') + '"><textarea rows="1" data-title aria-label="待办标题">' + esc(t.title) + '</textarea></div>' +
@@ -133,7 +134,9 @@
     if (notes) notes.onchange = () => { t.notes = notes.value; DS.persist(); };
 
     root.querySelectorAll('[data-done]').forEach((b) => b.onclick = () => {
-      if (t.repeat && occDate) completionWithRelease(t, occDate); else DS.completeTodo(t.id, occDate);
+      /* a series opened from its list entry asks which occurrence; a known instance completes directly */
+      if (t.repeat && !occDate) DS.pickOccurrence(t, { title: '完成哪一次？', from: U.TODAY }, (d) => DS.completeTodo(t.id, d));
+      else DS.completeTodo(t.id, occDate || null);
     });
     root.querySelectorAll('[data-prio]').forEach((b) => b.onclick = () => {
       t.priority = +b.dataset.prio; DS.persist(); DS.render();
@@ -144,28 +147,37 @@
         if (occDate) { DS.toast('截止属于整个系列；本次只能在系列设置里修改'); return; }
         DS.duePicker(t.due, (v) => { t.due = v; DS.persist(); DS.render(); });
       } else if (f === 'alloc') {
-        const base = occDate || (t.due && t.due.date) || S.browse;
-        const pre = occDate ? { date: occDate } : {};
-        DS.schedulePicker(pre, (v) => {
-          DS.addAlloc(t, { date: v.date, start: v.start, end: v.end, endDate: v.endDate, occDate: occDate || null });
-          DS.render();
-          DS.toast('已安排 ' + U.mdShort(v.date) + ' ' + v.start + '–' + v.end + '（截止未改）', '撤销', () => {
-            const last = t.allocs[t.allocs.length - 1];
-            if (last) DS.removeAlloc(t, last.id); DS.render();
-          });
-        });
-        void base;
+        /* one plan, written through the shared path; Undo removes the id we created */
+        DS.arrangeViaUI(t, occDate, { date: occDate || (t.due && t.due.date) || S.browse });
       } else if (f === 'repeat') {
         if (occDate) { DS.toast('重复规则属于整个系列；请在系列设置里修改'); return; }
         DS.repeatPicker(t.repeat, (rep) => {
-          t.repeat = rep;
-          if (rep) { t.occStart = t.occStart || (t.due && t.due.date) || U.TODAY; t.occDone = t.occDone || {}; }
-          else { delete t.occDone; delete t.occStart; }
-          DS.persist(); DS.render();
+          const wasSeries = !!t.repeat;
+          const history = t.occDone || {};
+          const hadHistory = Object.keys(history).length > 0;
+          const write = () => {
+            t.repeat = rep;
+            if (rep) {
+              t.occStart = t.occStart || (t.due && t.due.date) || U.TODAY;
+              /* re-enabling restores the archived completion history instead of losing it */
+              t.occDone = t.occDone || t.archivedOccDone || {};
+              delete t.archivedOccDone;
+            } else if (wasSeries) {
+              /* R11: turning a series off must not silently discard the completion history.
+                 It is archived (and restored by Undo / by re-enabling the series). */
+              if (hadHistory) t.archivedOccDone = history;
+              delete t.occDone; delete t.occStart;
+            }
+            DS.persist(); DS.render();
+          };
+          if (wasSeries && !rep && hadHistory) {
+            DS.confirmAction('关闭重复？', '这个系列有 ' + Object.keys(history).length + ' 条实例完成记录。关闭重复后它们会从列表里收起；撤销或在系列设置里恢复重复时会重新出现。', '关闭重复', write, { danger: true });
+          } else write();
         }, { baseDate: (t.due && t.due.date) || U.TODAY });
       } else if (f === 'remind') {
-        const anchor = t.due && t.due.date ? U.stamp(t.due.date, t.due.hasTime ? t.due.time : '09:00') : null;
-        if (!anchor) { DS.toast('先给待办设置截止，再添加提醒'); return; }
+        /* absolute reminders are legal without a due; a relative anchor exists only
+           when the due carries a real clock (F补) */
+        const anchor = t.due && t.due.date && t.due.hasTime ? U.stamp(t.due.date, t.due.time) : null;
         DS.reminderEditor(anchor, t.reminders, (list) => { t.reminders = list; DS.persist(); DS.render(); });
       } else if (f === 'cal') {
         if (occDate) { DS.toast('日历属于整个系列；请在系列设置里修改'); return; }
@@ -202,38 +214,9 @@
       const removed = DS.removeAlloc(t, b.dataset.allocrm); DS.render();
       if (removed) DS.toast('已取消这段计划，截止未改', '撤销', () => { DS.restoreAlloc(t, removed.alloc, idx); DS.render(); });
     });
-    /* a repeating todo allocates per occurrence: pick a real occurrence date instead of
-       silently attaching the plan to the series start (D02/E06) */
-    if (t.repeat) {
-      root.querySelectorAll('[data-f="alloc"]').forEach((b) => b.onclick = () => {
-        const base = occDate || (t.due && t.due.date) || S.browse || U.TODAY;
-        const from = base > U.TODAY ? base : U.TODAY;
-        const occs = DS.todoOccDates(t, from, U.addD(from, 90));
-        DS.dialog({
-          title: '这次安排到哪天？', width: 380,
-          body: '<div class="ok-note">重复待办的计划执行按实例记录；选择具体的这一次。</div>' +
-            '<div class="pick-list">' + (occs.length ? occs.slice(0, 14).map((d) =>
-              '<button class="pick-row" type="button" data-occpick="' + d + '"><span class="t">' + U.md(d) + ' · 周' + U.wd(d) + '</span><span class="m">' + (t.occDone && t.occDone[d] ? '已完成这次' : '未完成') + '</span></button>').join('') :
-              '<div class="ok-note">这个系列在 90 天内没有可安排的实例。</div>') + '</div>',
-          foot: '<div class="sp"></div><button class="btn" type="button" data-c>关闭</button>',
-          onMount: (r2, close) => {
-            r2.querySelectorAll('[data-occpick]').forEach((btn) => btn.onclick = () => {
-              const d = btn.dataset.occpick; close();
-              DS.schedulePicker({ date: d }, (v) => {
-                DS.addAlloc(t, { date: v.date, start: v.start, end: v.end, endDate: v.endDate, occDate: d });
-                DS.render();
-                DS.toast('已安排 ' + U.mdShort(d) + ' 这一次', '撤销', () => { const last = t.allocs[t.allocs.length - 1]; if (last) DS.removeAlloc(t, last.id); DS.render(); });
-              });
-            });
-            r2.querySelector('[data-c]').onclick = () => close(true);
-          },
-        });
-      });
-    }
-
     /* subtasks */
-    const subck = (id) => { const c = DS.todo(id); if (!c) return; c.done = !c.done; c.doneAt = c.done ? U.TODAY : null; DS.persist(); DS.render(); };
-    root.querySelectorAll('[data-subck]').forEach((b) => b.onclick = () => subck(b.dataset.subck));
+    /* subtask rows use the same completion writer and Undo as every other row (R05) */
+    root.querySelectorAll('[data-subck]').forEach((b) => b.onclick = () => DS.completeTodo(b.dataset.subck, null));
     root.querySelectorAll('[data-subopen]').forEach((b) => b.onclick = () => DS.openDetail('todo', b.dataset.subopen));
     const newSub = () => {
       const inp = root.querySelector('[data-subnew]'); if (!inp || !inp.value.trim()) return;
@@ -277,16 +260,21 @@
     const scopeThis = !!(isSeries && opts.date); /* opened from a specific occurrence */
     const mobile = !!opts.mobile;
     const readOnlyThis = scopeThis; /* occurrence: title/time/loc read-only per spec */
-    const t0 = e.allDay ? null : e.start.slice(11, 16), t1 = e.allDay ? null : e.end.slice(11, 16);
-    const endDiff = (e.end.slice(0, 10) !== e.start.slice(0, 10));
+    /* the occurrence shows its real instance start/end, never the series anchor (R09) */
+    const inst = isSeries && scopeThis ? DS.evInstance(e, occDate) : null;
+    const viewStart = inst ? inst.startStamp : e.start;
+    const viewEnd = inst ? inst.endStamp : e.end;
+    const t0 = e.allDay ? null : viewStart.slice(11, 16), t1 = e.allDay ? null : viewEnd.slice(11, 16);
+    const endDiff = (viewEnd.slice(0, 10) !== viewStart.slice(0, 10));
+    const durTxtEv = e.allDay ? '全天' : U.durStampTxt(viewStart, viewEnd);
 
     const head = '<div class="dp-head"><span class="kind">日程</span>' + (isSeries ? scopeBadge('event', true, scopeThis ? occDate : null) : '') +
       '<span class="sp"></span>' + (mobile ? '' : '<button class="iconbtn" type="button" aria-label="更多动作" data-menu>' + I('dots', 15) + '</button>' +
       '<button class="iconbtn" type="button" aria-label="关闭详情" data-close>' + I('x', 15) + '</button>') + '</div>';
 
     const timeTxt = e.allDay
-      ? U.md(e.start.slice(0, 10)) + (endDiff ? ' – ' + U.md(e.end.slice(0, 10)) : '') + ' · 全天'
-      : U.md(e.start.slice(0, 10)) + ' ' + t0 + '–' + (endDiff ? U.mdShort(e.end.slice(0, 10)) + ' ' : '') + t1;
+      ? U.md(viewStart.slice(0, 10)) + (endDiff ? ' – ' + U.md(viewEnd.slice(0, 10)) : '') + ' · 全天'
+      : U.md(viewStart.slice(0, 10)) + ' ' + t0 + '–' + (endDiff ? U.mdShort(viewEnd.slice(0, 10)) + ' ' : '') + t1;
 
     const tagRow = '<div class="section-h" style="margin-top:12px"><b>标签</b><button type="button" data-f="tags"' + (readOnlyThis ? ' disabled' : '') + '>' + ((e.tags || []).length ? '编辑' : '+ 添加标签') + '</button></div>' +
       '<div class="tagrow" style="padding-top:2px">' + ((e.tags || []).length ? e.tags.map((n) =>
@@ -296,11 +284,11 @@
     const body = '<div class="dp-body">' +
       '<div class="dp-title' + (mobile ? ' padl0' : '') + '"><textarea rows="1" data-title aria-label="日程标题"' + (readOnlyThis ? ' readonly' : '') + '>' + esc(e.title) + '</textarea>' +
         (readOnlyThis ? '<span class="lockhint">' + I('lock', 11) + '本次只读</span>' : '') + '</div>' +
-      '<div class="dp-sub' + (mobile ? ' padl0' : '') + '"><span>' + esc(U.rel(occDate)) + ' · ' + esc(U.durTxt(t0 || '00:00', t1 || '23:59')) + '</span></div>' +
+      '<div class="dp-sub' + (mobile ? ' padl0' : '') + '"><span>' + esc(U.rel(occDate)) + ' · ' + esc(durTxtEv) + '</span></div>' +
       '<div class="section"><div class="section-h"><b>时间</b></div>' +
         (isSeries ? '<div class="scopeline"><span class="badge series">' + I('repeat', 10) + esc(DS.repLabel(e.repeat)) + '</span>' + (scopeThis ? '<span>本次日期 ' + esc(U.md(occDate)) + '</span>' : '') + '</div>' : '') +
-        '<button class="field" type="button" data-f="time"' + (readOnlyThis ? ' disabled' : '') + '><span class="fk">' + I('calendar', 12) + '开始</span><span class="fv">' + (e.allDay ? U.md(e.start.slice(0, 10)) : U.md(e.start.slice(0, 10)) + ' ' + t0) + (!readOnlyThis ? I('chevR', 11) : '') + '</span></button>' +
-        '<button class="field" type="button" data-f="time"' + (readOnlyThis ? ' disabled' : '') + '><span class="fk">' + I('calendar', 12) + '结束</span><span class="fv">' + (e.allDay ? U.md(e.end.slice(0, 10)) : U.md(e.end.slice(0, 10)) + ' ' + t1) + (!readOnlyThis ? I('chevR', 11) : '') + '</span></button>' +
+        '<button class="field" type="button" data-f="time"' + (readOnlyThis ? ' disabled' : '') + '><span class="fk">' + I('calendar', 12) + '开始</span><span class="fv">' + (e.allDay ? U.md(viewStart.slice(0, 10)) : U.md(viewStart.slice(0, 10)) + ' ' + t0) + (!readOnlyThis ? I('chevR', 11) : '') + '</span></button>' +
+        '<button class="field" type="button" data-f="time"' + (readOnlyThis ? ' disabled' : '') + '><span class="fk">' + I('calendar', 12) + '结束</span><span class="fv">' + (e.allDay ? U.md(viewEnd.slice(0, 10)) : U.md(viewEnd.slice(0, 10)) + ' ' + t1) + (!readOnlyThis ? I('chevR', 11) : '') + '</span></button>' +
         '<div class="field"><span class="fk">' + I('sun', 12) + '全天</span><span class="fv"><button class="sw' + (e.allDay ? ' on' : '') + '" type="button" data-allday role="switch" aria-checked="' + e.allDay + '" aria-label="全天"' + (readOnlyThis ? ' disabled' : '') + '></button></span></div>' +
         '<button class="field" type="button" data-f="repeat"' + (readOnlyThis ? ' disabled' : '') + '><span class="fk">' + I('repeat', 12) + '重复</span><span class="fv">' + esc(DS.repLabel(e.repeat)) + (!readOnlyThis ? I('chevR', 11) : '') + '</span></button>' +
         '<button class="field" type="button" data-f="remind"><span class="fk">' + I('bell', 12) + '提醒</span><span class="fv">' + ((e.reminders || []).length ? e.reminders.length + ' 条 · ' + esc(U.rel(e.reminders[0].at.slice(0, 10))) + ' ' + e.reminders[0].at.slice(11, 16) : '<span class="mut">未设置</span>') + I('chevR', 11) + '</span></button>' +
@@ -314,7 +302,7 @@
         '<textarea class="notes" data-notes placeholder="写点什么…">' + esc(e.notes || '') + '</textarea>' +
       '</div>' +
       '<div class="section"><div class="section-h"><b>附件</b><button type="button" data-f="attach"' + (readOnlyThis ? ' disabled' : '') + '>' + I('plus', 11) + '添加</button></div>' +
-        ((e.attach || []).length ? attachList(e.attach, { remove: true }) : '<div class="ok-note">还没有附件。</div>') + '</div>' +
+        ((e.attach || []).length ? attachList(e.attach, { remove: !readOnlyThis }) : '<div class="ok-note">还没有附件。</div>') + '</div>' +
       '</div>';
 
     const note = isSeries ? '<div class="dp-note">' + I('repeat', 11) + (scopeThis
@@ -348,25 +336,51 @@
       }
     }
     const notes = root.querySelector('[data-notes]');
-    if (notes) notes.onchange = () => { e.notes = notes.value; DS.persist(); };
+    if (notes && !readOnly) notes.onchange = () => { e.notes = notes.value; DS.persist(); };
+    if (notes && readOnly) {
+      /* R08: an occurrence can never write series attributes through this pane */
+      notes.readOnly = true;
+      notes.onclick = () => { DS.toast('备注属于整个系列；本次只读，请切到系列设置修改'); };
+    }
+    if (notes && readOnly) {
+      notes.readOnly = true;
+      notes.onclick = () => { DS.toast('备注属于整个系列；本次只读，请切到系列设置修改'); };
+    }
+    /* a structural field: staged through the same Event Time picker, so Apply writes
+       and Cancel changes nothing (F) */
     const ad = root.querySelector('[data-allday]');
     if (ad) ad.onclick = () => {
       if (readOnly) return;
-      e.allDay = !e.allDay;
-      if (e.allDay) { e.start = e.start.slice(0, 10) + 'T00:00'; e.end = e.end.slice(0, 10) + 'T23:59'; }
-      else { const sd = e.start.slice(0, 10), ed = e.end.slice(0, 10); e.start = sd + 'T09:00'; e.end = (ed < sd ? sd : ed) + 'T10:00'; }
-      DS.persist(); DS.render();
+      const sd = e.start.slice(0, 10), ed = e.end.slice(0, 10);
+      const next = !e.allDay;
+      DS.eventTimePicker({ allDay: next, start: sd + (next ? 'T00:00' : 'T09:00'), end: (ed < sd ? sd : ed) + (next ? 'T23:59' : 'T10:00') }, (v) => {
+        const prev = { start: e.start, end: e.end, allDay: e.allDay };
+        e.start = v.start; e.end = v.end; e.allDay = v.allDay;
+        DS.persist(); DS.render();
+        DS.toast('日程时间已更新', '撤销', () => { e.start = prev.start; e.end = prev.end; e.allDay = prev.allDay; DS.persist(); DS.render(); });
+      });
     };
     root.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => {
       if (b.disabled) return;
       const f = b.dataset.f;
       if (f === 'time') {
         DS.eventTimePicker({ allDay: e.allDay, start: e.start, end: e.end }, (v) => {
+          const applyEv = () => {
+            const prevStart = e.start;
+            e.start = v.start; e.end = v.end; e.allDay = v.allDay;
+            /* the series anchor follows the edited start date, so the rule and the
+               time stay in sync (R10); an explicitly kept until/count still applies */
+            if (e.repeat) {
+              const oldD = prevStart.slice(0, 10), newD = v.start.slice(0, 10);
+              if (e.occStart === oldD || !e.occStart) e.occStart = newD;
+              if (e.repeat.freq === 'weekly' && !e.repeat.byWeekday.length) e.repeat.byWeekday = [U.weekDayIdx(newD)];
+            }
+            if (DS.DetailOnScopeChange) DS.DetailOnScopeChange(e);
+            DS.persist(); DS.render();
+          };
           if (scopeThis) {
-            DS.confirmAction('修改整个系列？', '这是重复日程。改时间会应用到整个系列，并非只改 ' + U.md(occDate) + ' 这一次。', '修改整个系列', () => {
-              e.start = v.start; e.end = v.end; e.allDay = v.allDay; DS.persist(); DS.render();
-            }, { danger: false });
-          } else { e.start = v.start; e.end = v.end; e.allDay = v.allDay; DS.persist(); DS.render(); }
+            DS.confirmAction('修改整个系列？', '这是重复日程。改时间会应用到整个系列，并非只改 ' + U.md(occDate) + ' 这一次。', '修改整个系列', applyEv, { danger: false });
+          } else applyEv();
         });
       } else if (f === 'repeat') {
         DS.repeatPicker(e.repeat, (rep) => {
@@ -393,6 +407,7 @@
     });
     root.querySelectorAll('[data-openfile]').forEach((b) => b.onclick = () => DS.openAttachment(b.dataset.openfile, e.attach || []));
     root.querySelectorAll('[data-rmfile]').forEach((b) => b.onclick = () => {
+      if (readOnly) { DS.toast('附件属于整个系列；本次只读，请切到系列设置修改'); return; }
       const id = b.dataset.rmfile; const f = (e.attach || []).find((x) => x.id === id); const before = (e.attach || []).slice();
       e.attach = (e.attach || []).filter((x) => x.id !== id); DS.persist(); DS.render();
       if (f) DS.toast('已移除附件「' + f.name + '」', '撤销', () => { e.attach = before; DS.persist(); DS.render(); });
@@ -413,10 +428,13 @@
     }
     const ser = root.querySelector('[data-series]');
     if (ser) ser.onclick = () => {
+      /* remember the viewed instance instead of re-deriving it from the series start (B15) */
+      const keep = scopeThis ? occDate : (S._lastOcc || occDate);
+      if (scopeThis) S._lastOcc = occDate;
       if (DS.isMobile()) {
         const top = S.mobStack[S.mobStack.length - 1];
-        if (top && top.kind === 'event-detail') top.date = scopeThis ? null : occDate;
-      } else if (S.detail) S.detail.date = scopeThis ? null : occDate;
+        if (top && top.kind === 'event-detail') top.date = scopeThis ? null : keep;
+      } else if (S.detail) S.detail.date = scopeThis ? null : keep;
       DS.render();
     };
     const menu = root.querySelector('[data-menu]');
@@ -429,98 +447,34 @@
   DS.mountEvent = mountEvent;
 
   /* ---------------- lifecycle: open / close (desktop pane vs mobile page) ---------------- */
-  DS.openTodoDetail = (id, date) => {
+  /* allocId: the exact plan segment the user clicked — the detail highlights it (B14) */
+  DS.openTodoDetail = (id, date, allocId) => {
     if (!DS.todo(id)) { DS.toast('这条待办已不存在'); return; }
-    DS.openDetail('todo', id, date || null);
+    DS.openDetail('todo', id, date || null, allocId || null);
   };
   DS.openEventDetail = (id, date) => {
     if (!DS.ev(id)) { DS.toast('这个日程已不存在'); return; }
     DS.openDetail('event', id, date || null);
   };
 
-  /* ---------------- completion with precise undo ---------------- */
-  /* completion for repeating occurrences: only the plans attached to that date are released */
-  function completionWithRelease(t, date) {
-    const d = date || U.TODAY;
-    const was = !!(t.occDone && t.occDone[d]);
-    if (was) {
-      delete t.occDone[d];
-      DS.persist(); DS.render();
-      DS.toast('已取消 ' + U.mdShort(d) + ' 的完成');
-      return;
-    }
-    const released = [];
-    (t.allocs || []).slice().forEach((a) => {
-      const belongs = (a.occDate || a.date) === d;
-      if (!belongs) return;
-      if (a.date < d && !a.occDate) return;
-      const index = t.allocs.findIndex((x) => x.id === a.id);
-      if (index >= 0) { released.push({ alloc: { ...a }, index }); t.allocs.splice(index, 1); }
-    });
-    t.occDone = t.occDone || {}; t.occDone[d] = true;
-    DS.markRecentDone(t.id, d, DS.groupOf(t, d));
-    DS.persist(); DS.render();
-    DS.toast('已完成 ' + U.mdShort(d) + ' 这一次' + (released.length ? '，并释放 ' + released.length + ' 段计划' : ''), '撤销', () => {
-      delete t.occDone[d];
-      released.slice().sort((a, b) => a.index - b.index).forEach((r) => { t.allocs = t.allocs || []; t.allocs.splice(Math.min(r.index, t.allocs.length), 0, r.alloc); });
-      DS.persist(); DS.render();
-    });
-  }
+  /* completion and arranging live in core.js: every entry calls the same writer */
 
-  DS.completeTodo = function (id, occDate) {
-    if (typeof occDate === 'boolean') occDate = null; /* legacy (id, false, date) callers */
-    const t = DS.todo(id); if (!t) return;
-    const date = occDate || U.TODAY;
-    if (t.repeat) {
-      t.occDone = t.occDone || {};
-      const was = !!t.occDone[date];
-      if (!was) DS.markRecentDone(id, date, DS.groupOf(t, date));
-      t.occDone[date] = !was;
-      DS.persist(); DS.render();
-      if (!was) DS.toast('已完成 ' + U.mdShort(date) + ' 这一次', '撤销', () => { delete t.occDone[date]; DS.persist(); DS.render(); });
-      else DS.toast('已取消 ' + U.mdShort(date) + ' 的完成', '撤销', () => { t.occDone[date] = true; DS.persist(); DS.render(); });
-      return;
-    }
-    if (t.done) {
-      t.done = false; delete t.doneAt;
-      DS.persist(); DS.render();
-      DS.toast('已取消完成「' + t.title + '」');
-      return;
-    }
-    t.done = true; t.doneAt = U.TODAY;
-    /* §8.4: the row stays in place for ~5s, then regroups */
-    DS.markRecentDone(id, null, DS.groupOf(t, U.TODAY));
-    /* completion releases future allocations; the undo restores exactly those */
-    const released = [];
-    (t.allocs || []).slice().forEach((a) => {
-      if (a.date < U.TODAY) return;
-      const index = t.allocs.findIndex((x) => x.id === a.id);
-      if (index >= 0) { released.push({ alloc: { ...a }, index }); t.allocs.splice(index, 1); }
-    });
-    DS.persist(); DS.render();
-    DS.toast('已完成「' + t.title + '」' + (released.length ? '，并释放 ' + released.length + ' 段未来计划' : ''), '撤销', () => {
-      t.done = false; delete t.doneAt;
-      released.slice().sort((a, b) => a.index - b.index).forEach((r) => {
-        t.allocs = t.allocs || [];
-        t.allocs.splice(Math.min(r.index, t.allocs.length), 0, r.alloc);
-      });
-      DS.persist(); DS.render();
-    });
-  };
-
-  /* ---------------- trash ---------------- */
+  /* ---------------- trash ----------------
+     A parent todo and its subtree leave and return together; no orphan child is
+     ever left behind (R03). Undo restores by identity. */
   DS.trashTodo = (id) => {
     const t = DS.todo(id); if (!t) return;
-    const item = { id: DS.uid('tr'), kind: 'todo', at: U.TODAY, todo: JSON.parse(JSON.stringify(t)) };
-    DS.D.todos = DS.D.todos.filter((x) => x.id !== id);
-    DS.D.trash.unshift(item);
-    if (S.detail && S.detail.kind === 'todo' && S.detail.id === id) S.detail = null;
-    const stack = S.mobStack.filter((p) => !(p.kind === 'todo-detail' && p.id === id));
-    S.mobStack = stack;
+    const tree = DS.subtree(t);
+    const item = DS.trashTodoTree(id);
+    if (!item) return;
+    if (S.detail && S.detail.kind === 'todo' && tree.some((x) => x.id === S.detail.id)) S.detail = null;
+    S.mobStack = S.mobStack.filter((p) => !(p.kind === 'todo-detail' && tree.some((x) => x.id === p.id)));
     DS.persist(); DS.render();
-    DS.toast('已移到回收站「' + t.title + '」', '撤销', () => {
+    DS.toast('已移到回收站「' + t.title + '」' + (tree.length > 1 ? '（含 ' + (tree.length - 1) + ' 个子任务）' : ''), '撤销', () => {
+      const n = DS.restoreTodoTree(item);
       DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id);
-      DS.D.todos.unshift(t); DS.persist(); DS.render();
+      DS.persist(); DS.render();
+      if (n > 1) DS.toast('已恢复「' + t.title + '」及其子任务');
     });
   };
   DS.trashEvent = (id) => {
@@ -533,7 +487,8 @@
     DS.persist(); DS.render();
     DS.toast('已移到回收站「' + e.title + '」', '撤销', () => {
       DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id);
-      DS.D.events.unshift(e); DS.persist(); DS.render();
+      if (!DS.ev(e.id)) DS.D.events.unshift(e);
+      DS.persist(); DS.render();
     });
   };
 
