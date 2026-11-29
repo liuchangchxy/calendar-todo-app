@@ -82,8 +82,25 @@
   }
   DS.parseNLP = parseNLP;
 
-  /* ---------- draft rendering ---------- */
-  function chip(label, icon, on, attrs) {
+  /* S30: shift a full interval onto another day, preserving its real length and
+     whether it crossed midnight. Returns full stamps, never a spliced pair. */
+  function shiftRange(ev, day, slot) {
+    if (!day && !slot) return { start: ev.start, end: ev.end };
+    const from = ev.start.slice(0, 10);
+    const len = Math.max(1, U.durMin(ev.start, ev.end));
+    if (slot) {
+      const st = slot.start || '09:00';
+      const start = U.stamp(day || from, st);
+      return { start, end: U.stampAddMin(start, slot.end && slot.end !== '24:00' ? Math.max(1, U.mins(slot.end) - U.mins(st)) : 60) };
+    }
+    /* keep the same clock and duration on the new day; if it originally crossed
+       midnight, the shifted interval still ends on the next day */
+    const start = U.stamp(day, ev.start.slice(11, 16));
+    return { start, end: U.stampAddMin(start, len) };
+  }
+  DS.shiftRange = shiftRange;
+
+  /* ---------- draft rendering ---------- */  function chip(label, icon, on, attrs) {
     return '<button class="chip' + (on ? ' soft' : ' add') + '" type="button" ' + (attrs || '') + '>' + (icon ? I(icon, 11) : '') + label + '</button>';
   }
   function dueLabel(d) {
@@ -160,16 +177,24 @@
   function suggestionsFor(c) {
     const nlp = parseNLP(c.title, c.type === 'event' ? 'event' : null);
     if (!nlp) { c.nlp = null; return; }
+    nlp.source = c.title; /* S31: chips belong to the text that produced them */
+    /* S31: a suggestion must never silently replace a field the user set by hand.
+       Every chip that would overwrite a manual field is offered as an explicit
+       "replace" action, and only that confirmation writes. */
+    const m = c.manual || {};
     if (c.type === 'event') {
+      const conflicts = !!(m.time || m.date || m.allDay);
       c.nlp = { data: nlp, chips: [
-        { key: 'event-time', label: '设为日程时间 ' + (nlp.date ? U.rel(nlp.date) : '') + (nlp.start ? ' ' + nlp.start : ''), act: 'time' },
+        { key: 'event-time', label: (conflicts ? '替换为 ' : '设为日程时间 ') + (nlp.date ? U.rel(nlp.date) : '') + (nlp.start ? ' ' + nlp.start : ''), act: 'time', replace: conflicts },
         { key: 'ignore', label: '忽略', act: 'ignore' },
       ] };
       return;
     }
+    const dn = !!m.due;
+    const an = !!(m.alloc || c.todo.alloc);
     c.nlp = { data: nlp, chips: [
-      { key: 'due', label: '设为截止 ' + nlp.label, act: 'due' },
-      { key: 'alloc', label: '安排时间 ' + nlp.label, act: 'alloc' },
+      { key: 'due', label: (dn ? '替换截止为 ' : '设为截止 ') + nlp.label, act: 'due', replace: dn },
+      { key: 'alloc', label: (an ? '替换安排为 ' : '安排时间 ') + nlp.label, act: 'alloc', replace: an },
       { key: 'ignore', label: '忽略', act: 'ignore' },
     ] };
   }
@@ -205,9 +230,10 @@
       if (type && existing.type !== type && !existing.title && !DS.hasDraft()) existing.type = type;
       if (opts.title && !existing.title) existing.title = opts.title;
       if (opts.date && existing.type === 'event' && !existing.manual.date) {
-        /* a workspace date hint must not overwrite a hand-edited range */
-        existing.event.start = U.stamp(opts.date, existing.event.start.slice(11, 16));
-        existing.event.end = U.stamp(opts.date, existing.event.end.slice(11, 16));
+        /* a workspace date hint must not overwrite a hand-edited range, and must keep
+           the real duration across midnight (S30) */
+        const sh = shiftRange(existing.event, opts.date, null);
+        existing.event.start = sh.start; existing.event.end = sh.end;
       }
       if (DS.isMobile()) {
         if (S.mobStack.length) S.mobStack = [];
@@ -218,13 +244,20 @@
         DS.render();
       }
       if (opts.slot) {
-        /* a tapped blank hour applies to the visible draft too */
+        /* the bar/dot continues an existing draft: only a draft that is still empty
+           takes the tapped slot. An existing draft's own interval is never
+           overwritten by a second write (S26/S29). */
         const day = opts.date || S.browse || U.TODAY;
         const st = opts.slot.start || '09:00', en = opts.slot.end || U.clock(U.mins(st) + 60);
-        existing.event.start = U.stamp(day, st);
-        existing.event.end = en === '24:00' ? U.stamp(U.addD(day, 1), '00:00') : U.stamp(day, en);
-        existing.todo.alloc = { id: DS.uid('a'), date: day, start: st, end: en === '24:00' ? '00:00' : en };
-        existing.manual.time = true;
+        const endStamp = en === '24:00' ? U.stamp(U.addD(day, 1), '00:00') : U.stamp(day, en);
+        if (DS.hasDraft(existing)) {
+          DS.toast('已保留现有草稿；这段时间没有写入草稿。需要新对象请从「新建」或空槽重新开始。');
+        } else {
+          existing.event.start = U.stamp(day, st);
+          existing.event.end = endStamp;
+          existing.todo.alloc = { id: DS.uid('a'), date: day, start: st, end: en === '24:00' ? '00:00' : en, endDate: en === '24:00' ? U.addD(day, 1) : null };
+          existing.manual.time = true;
+        }
         if (DS.isMobile()) DS.openMobileComposer(existing); else DS.render();
       }
       return;
@@ -235,14 +268,21 @@
     }
     /* §6.1: Today/Todo entries default to Todo, Calendar defaults to Event */
     const d = DS.newDraft(type || (origin === 'calendar' ? 'event' : 'todo'), origin, opts);
-    if (opts.date) { d.event.start = U.stamp(opts.date, d.event.start.slice(11, 16)); d.event.end = U.stamp(opts.date, d.event.end.slice(11, 16)); }
+    /* S30: move the whole interval, keep its real duration and its cross-midnight
+       relation — never re-splice two clocks onto the start's day */
+    if (opts.date) {
+      const sh = shiftRange(d.event, opts.date, null);
+      d.event.start = sh.start; d.event.end = sh.end;
+    }
     /* a tapped blank hour prefills both ends, so "新建" starts on that slot */
     if (opts.slot) {
       const day = opts.date || S.browse || U.TODAY;
       const st = opts.slot.start || '09:00', en = opts.slot.end || U.clock(U.mins(st) + 60);
+      /* S27: an end at 00:00 on the last slot is stored as the NEXT day's 00:00,
+         and the plan keeps its real endDate — never a silent half interval */
       d.event.start = U.stamp(day, st);
       d.event.end = en === '24:00' ? U.stamp(U.addD(day, 1), '00:00') : U.stamp(day, en);
-      d.todo.alloc = { id: DS.uid('a'), date: day, start: st, end: en === '24:00' ? '00:00' : en };
+      d.todo.alloc = { id: DS.uid('a'), date: day, start: st, end: en === '24:00' ? '00:00' : en, endDate: en === '24:00' ? U.addD(day, 1) : null };
     }
     if (opts.due) d.todo.due = opts.due;
     if (opts.title) d.title = opts.title;
@@ -271,19 +311,38 @@
     S.composer = null;
     const l = document.getElementById('layer');
     if (l && l.querySelector('.mob, .mdialog')) l.innerHTML = '';
+    const wasSearch = !!(S.search && S.search.return);
     DS.render();
+    if (wasSearch) { DS.closeComposer({ silent: true }); }
     if (!silent) DS.toast('草稿已放弃');
   };
 
   DS.closeComposer = (opts) => {
     opts = opts || {};
-    if (!S.composer) { if (DS.isMobile() && DS.clearMobileSheet) DS.clearMobileSheet(); return; }
+    const back = () => {
+      /* S35: closing a draft that Search opened returns to the real Search state
+         (query, selection, scroll, source workspace), keeping the draft */
+      if (S.search && S.search.return && !(S.composer && S.composer.editing)) {
+        const r = S.search.return;
+        S.search.return = null; S.searchReturn = null;
+        S.search.q = r.q; S.search.sel = r.sel; S.search.shown = r.shown;
+        S.search.pendingScroll = r.scroll;
+        S.view = r.origin === 'todo' || r.origin === 'calendar' ? r.origin : S.view;
+        if (DS.isMobile()) S.mobTab = r.origin;
+        S.search.open = true;
+        DS.render();
+        return true;
+      }
+      return false;
+    };
+    if (!S.composer) { if (DS.isMobile() && DS.clearMobileSheet) DS.clearMobileSheet(); back(); return; }
     if (S.composer.editing) { S.composer = null; if (DS.isMobile() && DS.clearMobileSheet) DS.clearMobileSheet(); DS.render(); return; }
     S.composer.open = false;
     /* the mobile sheet lives in the layer, not in the page tree: clear it explicitly
        so closing never leaves a ghost sheet over the workspace (C07) — the draft
        itself is kept for reopening */
     if (DS.isMobile() && DS.clearMobileSheet) DS.clearMobileSheet();
+    if (back()) return;
     DS.render();
     if (!opts.silent && !DS.hasDraft()) { /* nothing typed: let it go quietly */ S.composer = null; DS.render(); }
   };
@@ -308,10 +367,13 @@
         reminders: (c.reminders || []).slice(), subtasks: [], attach: (c.attachments || []).slice(), done: false,
       };
       if (t.repeat) { t.occStart = t.due.date || U.TODAY; t.occDone = {}; }
-      /* the created object carries the whole plan interval, endDate included (B07) */
+      /* the created object carries the whole plan interval, endDate included (B07).
+         S/T03: when the todo is a series, the plan must name the real occurrence it
+         serves — its own date if that is an instance, otherwise the series anchor. */
       if (c.todo.alloc && DS.allocValid(c.todo.alloc)) {
         const a = { id: DS.uid('a'), date: c.todo.alloc.date, start: c.todo.alloc.start, end: c.todo.alloc.end };
         if (c.todo.alloc.endDate && c.todo.alloc.endDate !== a.date) a.endDate = c.todo.alloc.endDate;
+        if (t.repeat) a.occDate = DS.repMatch(t.repeat, t.occStart, a.date) ? a.date : t.occStart;
         t.allocs.push(a);
       }
       DS.D.todos.unshift(t);
@@ -395,29 +457,45 @@
 
     root.querySelectorAll('[data-sug-act]').forEach((b) => b.onclick = () => {
       const key = b.dataset.sugAct;
+      /* S31/S32: a suggestion acts on the text it was computed from. If the title
+         changed since that chip was painted, recompute first — never apply a stale
+         parse (or replace a manual field the newer text already describes). */
+      /* the chip is only meaningful for the text that produced it */
+      if (!c.nlp || !c.nlp.data) return;
       const nlp = c.nlp && c.nlp.data;
       if (!nlp) return;
       if (key === 'ignore') { c.nlp = null; DS.paintDraft(root, c); return; }
-      if (key === 'due') {
-        c.todo.due = { hasTime: !!nlp.start, date: nlp.date, time: nlp.start || null };
-        c.manual.due = true;
-      }
-      if (key === 'alloc') {
-        /* a recognised date is a hint, not a time: open the picker for the real slot (R50) */
-        DS.schedulePicker({ date: nlp.date || S.browse, start: nlp.start || '', end: '' }, (v) => {
-          c.todo.alloc = { id: DS.uid('a'), date: v.date, start: v.start, end: v.end, endDate: v.endDate };
-          c.manual.alloc = true; DS.paintDraft(root, c);
-        });
+      const chip = (c.nlp.chips || []).find((x) => x.key === key) || {};
+      const apply = () => {
+        if (key === 'due') {
+          c.todo.due = { hasTime: !!nlp.start, date: nlp.date, time: nlp.start || null };
+          c.manual.due = true;
+        }
+        if (key === 'alloc') {
+          /* a recognised date is a hint, not a time: open the picker for the real slot (R50) */
+          DS.schedulePicker({ date: nlp.date || S.browse, start: nlp.start || '', end: '' }, (v) => {
+            c.todo.alloc = { id: DS.uid('a'), date: v.date, start: v.start, end: v.end, endDate: v.endDate };
+            c.manual.alloc = true; DS.paintDraft(root, c);
+          });
+          c.nlp = null; DS.paintDraft(root, c);
+          return;
+        }
+        if (key === 'time' || key === 'event-time') {
+          /* the event chip's own key is 'event-time'; both must reach this write */
+          const start = nlp.start || '09:00';
+          /* S32: the end is a full stamp, never clock(23:30+60) → "24:00" on the same day */
+          c.event.start = U.stamp(nlp.date, start);
+          c.event.end = U.stampAddMin(c.event.start, 60);
+          c.event.allDay = false;
+          c.manual.time = true;
+        }
         c.nlp = null; DS.paintDraft(root, c);
+      };
+      if (chip.replace) {
+        DS.confirmAction('替换手动设置？', '「' + b.textContent + '」会覆盖你已经手动设置的时间/截止。', '替换', apply, { danger: false });
         return;
       }
-      if (key === 'time') {
-        const start = nlp.start || '09:00';
-        c.event.start = U.stamp(nlp.date, start);
-        c.event.end = U.stamp(nlp.date, U.clock(U.mins(start) + 60));
-        c.event.allDay = false;
-      }
-      c.nlp = null; DS.paintDraft(root, c);
+      apply();
     });
 
     root.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => {
@@ -511,8 +589,11 @@
 
   DS.bindComposerBar = function (root) {
     root.querySelectorAll('[data-compose]').forEach((b) => {
-      b.onclick = () => { DS.openComposer(null, b.dataset.compose); };
-      b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); DS.openComposer(null, b.dataset.compose); } };
+      /* the bar's draft dot already announces a live draft; tapping it continues
+         that draft instead of asking whether to throw it away (S26) */
+      const continueDraft = !!S.composer && DS.hasDraft();
+      b.onclick = () => { if (continueDraft) DS.reopenComposer(); else DS.openComposer(null, b.dataset.compose); };
+      b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (continueDraft) DS.reopenComposer(); else DS.openComposer(null, b.dataset.compose); } };
     });
     const draftEl = root.querySelector('.cdraft, .m-cdraft, [data-draft]');
     if (draftEl && S.composer) { S.composer.open = true; bindDraft(draftEl.parentNode, S.composer); }

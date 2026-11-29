@@ -235,13 +235,11 @@
         root.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
           const a = b.dataset.a; close();
           if (a === 'event') {
-            DS.openComposer('event', 'calendar', { date: d });
-            setTimeout(() => {
-              const c = S.composer;
-              if (c) { c.event.start = U.stamp(d, st); c.event.end = h + 1 >= 24 ? U.stamp(U.addD(d, 1), '00:00') : U.stamp(d, endT); DS.render(); }
-            }, 0);
+            /* S26/S29: one explicit creation, slot prefill applied at creation time.
+               No delayed second write that can overwrite a kept draft. */
+            DS.openComposer('event', 'calendar', { date: d, create: true, slot: { start: st, end: endT } });
           } else if (a === 'todo') {
-            DS.openComposer('todo', 'calendar', { date: d, slot: { start: st, end: endT } });
+            DS.openComposer('todo', 'calendar', { date: d, create: true, slot: { start: st, end: endT } });
           } else openPlanOverlay({ date: d, start: st, end: endT });
         });
       },
@@ -266,9 +264,15 @@
           root.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => {
             close();
             const t = DS.todo(b.dataset.pick); if (!t) return;
-            /* keep the tapped slot: pre-fill it, then write only this plan (B05) */
-            if (slot.date) DS.arrangeTodo(t, { date: slot.date, start: slot.start || '09:00', end: slot.end || U.clock(U.mins(slot.start || '09:00') + 60), endDate: slot.end === '24:00' ? U.addD(slot.date, 1) : null, ask: false });
-            else DS.arrangeViaUI(t, null);
+            /* S49: a repeating todo must pick its real occurrence BEFORE the slot
+               write, preserving the tapped slot date and clock — never a plan with
+               no instance. */
+            const writeSlot = (occ) => {
+              if (slot.date) DS.arrangeTodo(t, { occDate: occ, date: slot.date, start: slot.start || '09:00', end: slot.end || U.clock(U.mins(slot.start || '09:00') + 60), endDate: slot.end === '24:00' ? U.addD(slot.date, 1) : null, ask: false });
+              else DS.arrangeViaUI(t, occ);
+            };
+            if (t.repeat) DS.pickOccurrence(t, { title: '安排哪一次？', from: slot.date || U.TODAY }, writeSlot);
+            else writeSlot(null);
           });
         },
       });
@@ -316,7 +320,10 @@
 
     /* plan rows */
     root.querySelectorAll('[data-arrange]').forEach((b) => b.onclick = (e) => {
-      e.stopPropagation(); const t = DS.todo(b.dataset.arrange); if (t) DS.arrangeViaUI(t, null);
+      e.stopPropagation(); const t = DS.todo(b.dataset.arrange);
+      /* S50: Planning's context is the Browse Date, never the todo's due. The picker
+         must open on that date with no guessed start. */
+      if (t) DS.arrangeViaUI(t, null, { date: S.browse });
     });
     const pq = root.querySelector('[data-plan-q]');
     if (pq) {
@@ -361,6 +368,9 @@
         const d = col.dataset.gday;
         if (raw.indexOf('plan:') === 0) {
           const t = DS.todo(raw.slice(5)); if (!t) return;
+          /* S50: a drop carries the explicit slot date/time; a plain Planning drag
+             over a day column with no slot is still this column's day at the drop
+             minute. Nothing here falls back to a guessed due date. */
           const ends = U.stampAddMin(U.stamp(d, U.clock(minAt)), 60);
           /* a repeating todo must pick its real occurrence before the drop is written (B04) */
           const write = (occ) => DS.arrangeTodo(t, { occDate: occ, date: d, start: U.clock(minAt), end: ends.slice(11, 16), endDate: ends.slice(0, 10) !== d ? ends.slice(0, 10) : null });
@@ -369,13 +379,22 @@
         } else if (raw.indexOf('alloc:') === 0) {
           const [tid, aid] = raw.slice(6).split(':');
           const t = DS.todo(tid); const a = (t && t.allocs || []).find((x) => x.id === aid); if (!a) return;
-          const prev = { ...a };
-          const len = Math.max(15, U.durMin(U.stamp(prev.date, prev.start), U.stamp(prev.endDate || prev.date, prev.end)));
+          /* S51: a later segment of a cross-day plan cannot be dragged independently.
+             Moving the visible segment must not relocate the whole start, so say so. */
+          const fromDate = col.dataset.gday;
+          if (fromDate && fromDate !== a.date) {
+            DS.toast('跨日计划的后半段不能单独拖动；请拖动开始那天的分段，或在详情里改时间');
+            return;
+          }
+          /* S52: go through the shared writer — full interval, validation, persist result */
+          const len = Math.max(15, U.durMin(U.stamp(a.date, a.start), U.stamp(a.endDate || a.date, a.end)));
           const startS = U.stamp(d, U.clock(minAt));
           const endS = U.stampAddMin(startS, len);
-          a.date = d; a.start = U.clock(minAt); a.end = endS.slice(11, 16); a.endDate = endS.slice(0, 10) !== d ? endS.slice(0, 10) : null;
-          DS.persist(); DS.render();
-          DS.toast('计划已移动', '撤销', () => { Object.assign(a, prev); DS.persist(); DS.render(); });
+          const prev = { date: a.date, start: a.start, end: a.end, endDate: a.endDate || null };
+          const r = DS.updateAlloc(t, a.id, { date: d, start: U.clock(minAt), end: endS.slice(11, 16), endDate: endS.slice(0, 10) !== d ? endS.slice(0, 10) : null });
+          DS.render();
+          if (!r) { DS.toast('这段计划的时间无效，未移动'); return; }
+          DS.toast('计划已移动', '撤销', () => { DS.updateAlloc(t, a.id, prev); DS.render(); });
         }
       };
     });

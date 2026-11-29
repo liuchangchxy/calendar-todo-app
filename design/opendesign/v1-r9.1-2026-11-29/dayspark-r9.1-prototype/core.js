@@ -350,13 +350,18 @@
   load();
   D = normalize(D);
 
-  /* ---------------- persistence ---------------- */
+  /* ---------------- persistence ----------------
+     persist() reports the truth: true only when the whole data set really landed
+     in localStorage. Every shared writer checks it and rolls back on failure (T04). */
   let lastFail = 0;
   function persist() {
     try {
       const prefs = { theme: S.theme, accent: S.accent, lang: S.lang, startup: S.startup, aiOn: S.aiOn, showDone: S.showDone, todoPref: S.todoPref, railStart: S.railStart, exp: S.exp };
       localStorage.setItem(LS, JSON.stringify({ prefs, data: D, aiLog: S.aiLog.slice(-6) }));
       S.storFail = false;
+      /* S66/S67: every real write advances the dataset revision, so an Undo created
+         against an earlier dataset can prove it is no longer safe to run */
+      S.dataRev = (S.dataRev || 0) + 1;
       return true;
     } catch (e) {
       S.storFail = true;
@@ -375,7 +380,6 @@
     pad, isoOf, parseISO, addD, diffD, wd, md, mdShort, ymd, rel, weekStart, mins, clock, durTxt, nowMin,
     nearest30up, mondayIndex, weekDayIdx, stamp, stampDate, stampTime, stampMin, stampAddMin, durMin,
     durStampTxt, absMin, fromAbs, daySpan,
-    railWindow: null, TODAY: null,
   };
   Object.defineProperty(U, 'TODAY', { get: todayISO, configurable: true, enumerable: true });
   DS.U = U;
@@ -442,19 +446,22 @@
     D.todos = D.todos.filter((y) => !tree.some((x) => x.id === y.id));
     return item;
   };
-  /* restore a subtree item; identity-checked so nothing is duplicated */
+  /* restore a subtree item; identity-checked so nothing is duplicated.
+     Returns the ids that were really inserted, so an Undo removes exactly those
+     and never a child that already existed before the restore (S09). */
   DS.restoreTodoTree = (item, calId) => {
-    const all = [item.todo].concat(item.children || []);
+    const inserted = [];
     const parentsFirst = [];
     const walk = (node) => { parentsFirst.push(node); (item.children || []).filter((c) => c.parentId === node.id).forEach(walk); };
     walk(item.todo);
-    let rootCal = calId || item.todo.cal;
+    const rootCal = calId || item.todo.cal;
     parentsFirst.forEach((o) => {
       if (DS.todo(o.id)) return;
       o.cal = DS.cal(o.cal) ? o.cal : rootCal;
       D.todos.unshift(o);
+      inserted.push(o.id);
     });
-    return all.length;
+    return inserted;
   };
   /* does the trash item still match a live object? never restore a duplicate */
   DS.trashIdentityOk = (item) => {
@@ -463,45 +470,142 @@
     return !(item.todo ? DS.todo(o.id) : DS.ev(o.id));
   };
 
-  /* ---------------- recurrence ---------------- */
+  /* ---------------- recurrence ----------------
+     One occurrence model. A series has a real anchor (occStart) and a rule; the
+     instances are exactly the dates the rule produces. Two consequences matter
+     for this prototype:
+       · a month without the anchor's day (31 Jan → no 31 Feb) and a non-leap
+         29 Feb are skipped without consuming COUNT (S01–S03);
+       · within the anchor's own week, weekdays earlier than the anchor are not
+          occurrences and are never counted (S01).
+     Periods are walked, never days, so long histories stay cheap (S04). */
   function weekSerial(date) { return Math.floor(diffD(weekStart(date), '1970-01-05') / 7); }
   function monthSerial(date) { const p = parseISO(date); return p.getFullYear() * 12 + p.getMonth(); }
-  /* 0-based occurrence ordinal of `date` in the series, or -1 when it is not one.
-     Used both to match and to honour an explicit occurrence count (R12). */
-  DS.occIndex = function (rep, start, date) {
-    if (!rep || !start || date < start) return -1;
-    if (rep.until && date > rep.until) return -1;
+  function ruleWeekdays(rep, start) {
+    const list = (rep && rep.byWeekday && rep.byWeekday.length) ? rep.byWeekday.slice() : [weekDayIdx(start)];
+    return list.map(Number).filter((n) => n >= 1 && n <= 7).sort((a, b) => a - b);
+  }
+  function monthHasDay(y, m, day) { return day <= new Date(y, m, 0).getDate(); }
+
+  /* Does `date` fail the rule structurally (ignoring COUNT)? Cheap and exact. */
+  function ruleCovers(rep, start, date) {
+    if (!rep || !start || !date || date < start) return false;
+    if (rep.until && date > rep.until) return false;
     const iv = Math.max(1, rep.interval || 1);
-    if (rep.freq === 'daily') {
-      const n = diffD(date, start);
-      return n % iv === 0 ? n / iv : -1;
-    }
+    if (rep.freq === 'daily') return diffD(date, start) % iv === 0;
     if (rep.freq === 'weekly') {
       const w = weekSerial(date) - weekSerial(start);
-      if (w < 0 || w % iv !== 0) return -1;
-      const wk = (rep.byWeekday && rep.byWeekday.length ? rep.byWeekday : [weekDayIdx(start)]).slice().sort((a, b) => a - b);
-      if (!wk.includes(weekDayIdx(date))) return -1;
-      const before = wk.filter((n) => n < weekDayIdx(date)).length;
-      return (w / iv) * wk.length + before;
+      return w >= 0 && w % iv === 0 && ruleWeekdays(rep, start).includes(weekDayIdx(date));
     }
     if (rep.freq === 'monthly') {
       const m = monthSerial(date) - monthSerial(start);
-      if (m < 0 || m % iv !== 0) return -1;
-      return parseISO(date).getDate() === parseISO(start).getDate() ? m / iv : -1;
+      return m >= 0 && m % iv === 0 && parseISO(date).getDate() === parseISO(start).getDate();
     }
     if (rep.freq === 'yearly') {
       const p = parseISO(date), q = parseISO(start);
       const y = p.getFullYear() - q.getFullYear();
-      return y >= 0 && y % iv === 0 && p.getMonth() === q.getMonth() && p.getDate() === q.getDate() ? y / iv : -1;
+      return y >= 0 && y % iv === 0 && p.getMonth() === q.getMonth() && p.getDate() === q.getDate();
     }
-    return -1;
+    return false;
+  }
+
+  /* Walk the rule's periods from the anchor up to `to`, visiting each real
+     occurrence. `visit(date, ordinal)` returns false to stop. COUNT is applied
+     against real occurrences, never against periods. */
+  function walkOcc(rep, start, to, visit) {
+    if (!rep || !start) return;
+    const toD = to || null;
+    if (toD && toD < start) return;
+    const iv = Math.max(1, rep.interval || 1);
+    const until = rep.until || null;
+    const count = rep.count ? +rep.count : null;
+    const toMonth = toD ? monthSerial(toD) : Infinity;
+    const toYear = toD ? parseISO(toD).getFullYear() : Infinity;
+    let ord = 0;
+    const emit = (d) => {
+      if (d < start) return true;
+      if (toD && d > toD) return false;
+      if (until && d > until) return false;
+      if (count && ord >= count) return false;
+      ord += 1;
+      return visit(d, ord - 1) !== false;
+    };
+    if (rep.freq === 'daily') {
+      let d = start;
+      for (let g = 0; g < 40000; g++) {
+        if (!emit(d)) return;
+        d = addD(d, iv);
+        if (toD && d > toD) return;
+      }
+      return;
+    }
+    if (rep.freq === 'weekly') {
+      const wk = ruleWeekdays(rep, start);
+      const base0 = weekStart(start);
+      for (let w = 0; w < 8000; w++) {
+        const weekBase = addD(base0, w * iv * 7);
+        if (toD && weekBase > toD) return;
+        for (let i = 0; i < wk.length; i++) {
+          const d = addD(weekBase, wk[i] - 1);
+          if (!emit(d)) return;
+        }
+      }
+      return;
+    }
+    if (rep.freq === 'monthly') {
+      const p = parseISO(start);
+      for (let j = 0; j < 4000; j++) {
+        const k = j * iv;
+        const mi = p.getMonth() + k; /* 0-based month index */
+        const y = p.getFullYear() + Math.floor(mi / 12);
+        const monthIdx = ((mi % 12) + 12) % 12;
+        const m = monthIdx + 1;
+        if (y * 12 + monthIdx > toMonth) return;
+        /* a month without the anchor's day is skipped, not counted */
+        if (!monthHasDay(y, m, p.getDate())) continue;
+        const d = isoOf(new Date(y, m - 1, p.getDate()));
+        if (toD && d > toD) return;
+        if (!emit(d)) return;
+      }
+      return;
+    }
+    if (rep.freq === 'yearly') {
+      const q = parseISO(start);
+      for (let j = 0; j < 1000; j++) {
+        const y = q.getFullYear() + j * iv;
+        if (y > toYear) return;
+        const dd = new Date(y, q.getMonth(), q.getDate());
+        /* 29 Feb in a non-leap year has no instance and must not consume COUNT */
+        if (dd.getMonth() !== q.getMonth() || dd.getDate() !== q.getDate()) continue;
+        const d = isoOf(dd);
+        if (toD && d > toD) return;
+        if (!emit(d)) return;
+      }
+    }
+  }
+  DS.walkOccurrences = walkOcc;
+
+  /* 0-based real occurrence ordinal, or -1 when `date` is not an instance.
+     COUNT-limited walks stop as soon as they pass the count, so this is cheap. */
+  DS.occIndex = function (rep, start, date) {
+    if (!ruleCovers(rep, start, date)) return -1;
+    let found = -1;
+    walkOcc(rep, start, date, (d, i) => {
+      if (d === date) { found = i; return false; }
+      return true;
+    });
+    return found;
   };
   function repMatch(rep, start, date) {
     if (!rep) return date === start;
-    const idx = DS.occIndex(rep, start, date);
-    if (idx < 0) return false;
-    if (rep.count && idx >= +rep.count) return false;
-    return true;
+    if (!ruleCovers(rep, start, date)) return false;
+    if (!rep.count) return true;
+    let found = -1;
+    walkOcc(rep, start, date, (d, i) => {
+      if (d === date) { found = i; return false; }
+      return true;
+    });
+    return found >= 0 && found < +rep.count;
   }
   DS.repMatch = repMatch;
   DS.repLabel = (rep) => {
@@ -520,18 +624,26 @@
   };
   DS.repUntilLabel = (rep) => (rep && rep.until ? '至 ' + rel(rep.until) : '');
 
-  /* recurring todo occurrences between dates (inclusive) */
+  /* recurring todo occurrences inside [from, to]; walks periods, never every day,
+     so a centuries-long window costs nothing (S04) and nothing is truncated */
   DS.todoOccDates = (t, from, to) => {
     const out = [];
-    if (!t.repeat) return out;
-    let d = t.occStart || todayISO();
-    if (to < d) return out;
-    if (from > d) d = from;
-    for (; d <= to; d = addD(d, 1)) {
-      if (repMatch(t.repeat, t.occStart, d)) out.push(d);
-      if (out.length > 400) break;
-    }
+    if (!t || !t.repeat) return out;
+    const anchor = t.occStart || todayISO();
+    const end = to || addD(anchor, 36500);
+    if (end < anchor) return out;
+    walkOcc(t.repeat, anchor, end, (d) => {
+      if (d >= from) out.push(d);
+      return true;
+    });
     return out;
+  };
+  /* how many real occurrences sit before `date` (used for "遗漏 N 次") */
+  DS.occCountBefore = (t, date, from) => {
+    if (!t || !t.repeat) return 0;
+    let n = 0;
+    walkOcc(t.repeat, t.occStart || date, date, (d) => { if (d < date && (!from || d >= from)) n += 1; return true; });
+    return n;
   };
   DS.todoOn = (t, date) => (t.repeat ? repMatch(t.repeat, t.occStart, date) : (t.due.date === date) || (!!t.allocs && t.allocs.some((a) => a.date === date)));
 
@@ -541,17 +653,25 @@
     if (t.repeat) return !!(t.occDone && t.occDone[date || todayISO()]);
     return !!t.done;
   };
-  /* a plan counts as long as it is still in the future (or running); a plan that
-     started yesterday but ends today is still active, and a hidden calendar is a
-     display filter only, never a business rule (B12) */
-  DS.allocActive = (a, date) => {
-    const d = date || todayISO();
-    const endD = a.endDate || a.date;
-    return endD >= d; /* half-open end: ending today still covers today */
+  /* A plan is valid (Active TaskAllocation) while it still has any time left —
+     judged on the complete end stamp, not just the end date: a plan that ended
+     this morning is finished, a plan still running or starting later is not (S10).
+     A plan that visibly serves a *later* series occurrence stays active even after
+     its own clock passed, so arranging Monday's occurrence on Tuesday is not
+     immediately "unscheduled" again (B14). Hidden calendars are a display filter
+     only, never a business rule (B12). */
+  DS.allocLive = (a, nowStamp) => {
+    const now = nowStamp || DS.nowStamp();
+    const endStamp = DS.allocEndStamp(a);
+    if (absMin(endStamp) > absMin(now)) return true;
+    /* a plan explicitly tied to a later occurrence: keep it while that occurrence is ahead */
+    if (a.occDate && a.occDate > now.slice(0, 10)) return true;
+    return false;
   };
-  DS.activeAllocs = (t, date) => (t.allocs || []).filter((a) => DS.allocActive(a, date));
+  DS.allocActive = (a, date) => DS.allocDates(a).indexOf(date || todayISO()) >= 0;
+  DS.activeAllocs = (t, date) => (t.allocs || []).filter((a) => (date ? DS.allocActive(a, date) : DS.allocLive(a)));
   DS.dueDate = (t) => (t.due && t.due.date ? t.due.date : null);
-  DS.unscheduled = () => D.todos.filter((t) => !t.parentId && !DS.isDone(t) && DS.dueVisible(t) && DS.activeAllocs(t).length === 0);
+  DS.unscheduled = () => D.todos.filter((t) => !t.parentId && !DS.isDone(t) && DS.dueVisible(t) && DS.activeAllocs(t, null).length === 0);
   DS.dueVisible = (t) => (t.repeat ? true : true);
   DS.dueIso = (t, date) => (t.due && t.due.date ? stamp(date || t.due.date, t.due.hasTime ? (t.due.time || '23:59') : '23:59') : null);
   /* (isOverdue is defined above, together with isDueToday, so the two groups
@@ -627,19 +747,25 @@
     if (inst.allDay) return date >= inst.startStamp.slice(0, 10) && date <= inst.endStamp.slice(0, 10);
     return absMin(inst.startStamp) < absMin(date + 'T24:00') && absMin(inst.endStamp) > absMin(date + 'T00:00');
   }
-  /* the real instance that covers `date`, or null */
+  /* the real instance that covers `date`, or null.
+     The EXDATE check is per occurrence start date — a cross-midnight instance
+     covers two days but is one instance, so deleting "this one" removes all of
+     its segments and leaves every other occurrence alone (T01). */
   DS.evInstance = (e, date) => {
-    if (e.exdates && e.exdates.includes(date)) return null;
     if (!e.repeat) {
       const inst = instanceOf(e, null);
       return instCovers(inst, date) ? inst : null;
     }
     const base = e.occStart || e.start.slice(0, 10);
     const span = e.allDay ? daySpan(e.start.slice(0, 10), e.end.slice(0, 10)) : Math.max(0, diffD(timedLastDate(e.start, e.end), e.start.slice(0, 10)));
-    for (let i = 0; i <= Math.min(span + 1, 400); i++) {
+    /* candidate starts: at most (span+1) days back — a long multi-day instance must
+       still be found when its later segment is opened */
+    for (let i = 0; i <= span + 1; i++) {
       const d = addD(date, -i);
       if (d < base) break;
+      if (!ruleCovers(e.repeat, base, d)) continue;
       if (!repMatch(e.repeat, base, d)) continue;
+      if ((e.exdates || []).includes(d)) continue; /* this occurrence itself is excluded */
       const inst = instanceOf(e, d);
       if (instCovers(inst, date)) return inst;
     }
@@ -661,21 +787,49 @@
     .sort((a, b) => (a.allDay === b.allDay ? a.start.localeCompare(b.start) : a.allDay ? -1 : 1));
   DS.allDayOn = (date) => D.events.filter((e) => DS.calVisible(e.cal) && e.allDay && DS.eventSegment(e, date));
   DS.timedOn = (date) => D.events.filter((e) => DS.calVisible(e.cal) && !e.allDay && DS.eventSegment(e, date));
-  /* a plan covers every date of its real interval, middle days included (B16) */
+  /* How much of a plan is visible on `date`, as the real clipped segment:
+     23:00–次日 01:00 shows 23:00–24:00 on the first day and 00:00–01:00 on the
+     next; a three-day plan shows full day / full day / its tail. The stored
+     interval is untouched — this only shapes what that day shows (S11/S59). */
+  DS.allocSeg = (a, date) => {
+    const startAbs = absMin(DS.allocStartStamp(a));
+    const endAbs = absMin(DS.allocEndStamp(a));
+    const dayStart = absMin(date + 'T00:00');
+    const dayEnd = dayStart + 1440;
+    const from = Math.max(startAbs, dayStart);
+    const to = Math.min(endAbs, dayEnd);
+    if (to <= from) return null;
+    const totalDates = DS.allocDates(a).length;
+    const dayIdx = diffD(date, a.date);
+    const lastIdx = totalDates - 1;
+    return {
+      date, sMin: from - dayStart, eMin: to - dayStart,
+      start: clock(from - dayStart), end: to >= dayEnd ? '24:00' : clock(to - dayStart),
+      crossStart: dayIdx > 0, crossEnd: dayIdx < lastIdx,
+      endDate: DS.allocEndStamp(a).slice(0, 10),
+      occDate: a.occDate || null,
+      dayIdx, days: totalDates,
+    };
+  };
   DS.allocDates = (a) => {
     const endD = a.endDate || a.date;
-    const endStamp = stamp(endD, a.end || '00:00');
+    /* half-open end: an end at exactly 00:00 belongs to the previous day */
     const last = (mins(a.end || '00:00') === 0 && endD > a.date) ? addD(endD, -1) : endD;
     const out = [];
-    for (let d = a.date; d <= last && out.length < 400; d = addD(d, 1)) out.push(d);
+    for (let d = a.date; d <= last; d = addD(d, 1)) out.push(d);
     return out;
   };
+  /* A plan is displayed only when its calendar is visible. Validity stays a
+     business fact (B12); this is the display filter every Calendar page obeys (T02). */
   DS.allocsOn = (date) => {
     const out = [];
     D.todos.forEach((t) => {
+      if (!DS.calVisible(t.cal)) return;
       (t.allocs || []).forEach((a) => {
-        if (!DS.allocDates(a).includes(date)) return;
-        /* a handle for the agenda; visibility is a display filter only (B12) */
+        const dates = DS.allocDates(a);
+        if (dates.indexOf(date) < 0) return;
+        /* the plan stays valid regardless of the display filter (B12); the visible
+           date list is clipped to the day in the display layer */
         const endD = a.endDate || a.date;
         if (date === a.date) out.push({ alloc: a, todo: t, crossEnd: endD > a.date });
         else if (date === endD && endD > a.date) out.push({ alloc: a, todo: t, crossStart: true });
@@ -689,14 +843,15 @@
     DS.timedOn(date).forEach((e) => {
       const seg = DS.eventSegment(e, date);
       if (!seg) return;
-      out.push({ type: 'event', ref: e, start: clock(seg.startMin), end: clock(seg.endMin), sMin: seg.startMin, eMin: seg.endMin, cal: e.cal, title: e.title, date, occStart: seg.occStart });
+      out.push({ type: 'event', ref: e, start: clock(seg.startMin), end: clock(seg.endMin < 1440 ? seg.endMin : 1440), sMin: seg.startMin, eMin: seg.endMin, cal: e.cal, title: e.title, date, occStart: seg.occStart });
     });
-    DS.allocsOn(date).forEach(({ alloc, todo, crossStart, crossEnd }) => {
-      const sMin = crossStart ? 0 : mins(alloc.start);
-      const eMin = crossEnd ? 1440 : (mins(alloc.end) <= mins(alloc.start) ? 1440 : mins(alloc.end));
+    DS.allocsOn(date).forEach(({ alloc, todo }) => {
+      const seg = DS.allocSeg(alloc, date);
+      if (!seg) return;
       out.push({
-        type: 'alloc', ref: todo, alloc, start: crossStart ? '00:00' : alloc.start, end: crossEnd ? '24:00' : alloc.end,
-        sMin, eMin, crossStart: !!crossStart, crossEnd: !!crossEnd,
+        type: 'alloc', ref: todo, alloc, start: seg.start, end: seg.end,
+        sMin: seg.sMin, eMin: seg.eMin,
+        crossStart: seg.crossStart, crossEnd: seg.crossEnd,
         cal: todo.cal, title: todo.title, date,
       });
     });
@@ -705,6 +860,7 @@
   DS.dueMarkers = (date) => {
     const out = [];
     D.todos.forEach((t) => {
+      if (!DS.calVisible(t.cal)) return; /* T02: a hidden calendar hides its due marks too */
       if (!t.due || !t.due.date || !t.due.hasTime) return;
       const on = t.repeat ? repMatch(t.repeat, t.occStart, date) : t.due.date === date;
       if (!on || t.parentId) return;
@@ -713,15 +869,22 @@
     return out;
   };
 
-  /* sorted agenda items for a date */
+  /* sorted agenda items for a date.
+     An occurrence covering several days is listed once per day (its real clipped
+     segment), so "delete this occurrence" and "open this segment" always refer
+     to the instance that is actually on screen (T01). */
   DS.agenda = (date) => {
     const items = [];
-    DS.allDayOn(date).forEach((e) => items.push({ kind: 'event', ev: e, allDay: true, at: '00:00', occDate: DS.evInstance(e, date).occStart }));
+    DS.allDayOn(date).forEach((e) => items.push({ kind: 'event', ev: e, allDay: true, at: '00:00', seg: { occStart: DS.evInstance(e, date).occStart, startMin: 0, endMin: 1440 }, occDate: DS.evInstance(e, date).occStart }));
     DS.timedOn(date).forEach((e) => {
       const seg = DS.eventSegment(e, date);
       if (seg) items.push({ kind: 'event', ev: e, allDay: false, at: clock(seg.startMin), seg, occDate: seg.occStart });
     });
-    DS.allocsOn(date).forEach(({ alloc, todo, crossStart }) => items.push({ kind: 'alloc', todo, alloc, crossStart: !!crossStart, at: crossStart ? '00:00' : alloc.start, occDate: alloc.occDate || null }));
+    DS.allocsOn(date).forEach(({ alloc, todo }) => {
+      const seg = DS.allocSeg(alloc, date);
+      if (!seg) return;
+      items.push({ kind: 'alloc', todo, alloc, seg, crossStart: seg.crossStart, at: seg.start, occDate: alloc.occDate || null });
+    });
     DS.dueMarkers(date).forEach(({ todo, time }) => items.push({ kind: 'due', todo, at: time }));
     return items.sort((a, b) => {
       if (!!a.allDay !== !!b.allDay) return a.allDay ? -1 : 1;
@@ -735,10 +898,13 @@
     const out = [];
     D.todos.forEach((t) => {
       if (!t.repeat || t.parentId) return;
-      /* real history from the series anchor, never a hidden 14-day window (B17) */
+      /* real history from the series anchor; every open occurrence is one row,
+         newest first, so a long series never collapses into a single aggregate (S04) */
       const from = t.occStart || (t.due && t.due.date) || addD(todayISO(), -30);
       const dates = DS.todoOccDates(t, from, addD(todayISO(), -1)).filter((d) => !DS.isDone(t, d));
-      if (dates.length) out.push({ todo: t, date: dates[dates.length - 1], missed: dates.length, dates });
+      dates.slice(-160).reverse().forEach((d) => {
+        out.push({ todo: t, date: d, missed: dates.length, dates });
+      });
     });
     return out.sort((a, b) => b.date.localeCompare(a.date));
   };
@@ -747,7 +913,6 @@
     return !!t.done && t.doneAt === date;
   };
   DS.todayGroups = () => {
-    const recent = DS.recentDone() || [];
     const dueToday = D.todos.filter((t) => !t.parentId && DS.isDueToday(t) && !DS.isDone(t))
       .sort((a, b) => {
         const at = a.due.hasTime ? a.due.time : '23:59', bt = b.due.hasTime ? b.due.time : '23:59';
@@ -762,10 +927,28 @@
       return DS.isOverdue(t);
     }).sort((a, b) => ((a.repeat ? todayISO() : a.due.date) || '').localeCompare((b.repeat ? todayISO() : b.due.date) || ''));
     const done = D.todos.filter((t) => !t.parentId && DS.todoDoneOn(t, todayISO()));
+    /* a row completed from Today keeps its place for the window (S14) */
+    const recent = (S.recentDone || []).filter((r) => Date.now() - r.at < DS.RECENT_MS && DS.todo(r.id))
+      .map((r) => ({ r, t: DS.todo(r.id) }));
     return { dueToday, missed, overdue, done, recent };
   };
   DS.todayDue = () => D.todos.filter((t) => !t.parentId && DS.isDueToday(t));
 
+  /* A shared helper for every Now/timeline card: the item's real clipped segment
+     on `date`, not its raw stored clock. Returns null when it does not touch the
+     day. This is what keeps 23:00–次日 01:00 from showing "正在进行" all day
+     after it has ended (S11). */
+  DS.itemSeg = (a, date) => {
+    if (!a) return null;
+    if (a.kind === 'event') {
+      const seg = a.seg || DS.eventSegment(a.ev, date);
+      if (!seg) return null;
+      return { sMin: seg.startMin, eMin: seg.endMin, at: clock(seg.startMin), endTxt: seg.endMin >= 1440 ? '24:00' : clock(seg.endMin) };
+    }
+    if (a.kind === 'alloc') return DS.allocSeg(a.alloc, date);
+    if (a.kind === 'due') { const m = mins(a.at); return { sMin: m, eMin: m, at: a.at, endTxt: a.at }; }
+    return null;
+  };
   /* ---------------- completed-in-place window ----------------
      §8.4 / G03: a completed row stays where it was for ~5s with Undo before
      regrouping. Records are session-scoped and swept on every render. */
@@ -773,15 +956,59 @@
   DS.recentDone = (date) => {
     const now = Date.now();
     S.recentDone = (S.recentDone || []).filter((r) => now - r.at < DS.RECENT_MS && DS.todo(r.id));
-    return S.recentDone.filter((r) => (r.occ || null) === (date || null) || r.occ === date);
+    /* no date → the whole list (used by Todo 全部); a date → only that day's rows.
+       S14: a plain todo completed from Today has no occurrence, but it was completed
+       on this day and must stay in place on today's surface too. */
+    if (date == null) return S.recentDone.slice();
+    const today = todayISO();
+    return S.recentDone.filter((r) => (r.occ || null) === date || (r.occ == null && date === today));
   };
+  /* rows completed from one surface: keep them in that surface's own place for
+     the window, with the group they came from, so Done rows do not vanish (S14) */
+  DS.recentIn = (date, group) => DS.recentDone(date).filter((r) => (group ? r.group === group : true));
   DS.markRecentDone = (id, occ, group) => {
     /* keyed by todo + occurrence so two occurrences both keep their in-place row (R22) */
     S.recentDone = (S.recentDone || []).filter((r) => !(r.id === id && (r.occ || null) === (occ || null)));
     S.recentDone.push({ id, occ: occ || null, at: Date.now(), group: group || 'none' });
-    if (!DS._recentTimer) {
-      DS._recentTimer = setTimeout(() => { DS._recentTimer = null; DS.render(); }, DS.RECENT_MS + 60);
-    }
+    /* one session-scoped sweep: after the window, re-render so the row rejoins
+       its real group. Idempotent — a later completion just refreshes it. */
+    clearTimeout(DS._recentTimer);
+    DS._recentTimer = setTimeout(() => {
+      DS._recentTimer = null;
+      S.recentDone = (S.recentDone || []).filter((r) => Date.now() - r.at < DS.RECENT_MS);
+      DS.render();
+    }, DS.RECENT_MS + 60);
+  };
+  /* undo key: only the specific association removed comes back (S23/S24) */
+  DS.removeTagOnce = (obj, tagId) => {
+    if (!obj || !(obj.tags || []).includes(tagId)) return null;
+    const before = obj.tags.slice();
+    obj.tags = obj.tags.filter((x) => x !== tagId);
+    DS.persist(); DS.render();
+    return { before };
+  };
+  DS.restoreTagOnce = (obj, tagId) => {
+    if (!obj) return;
+    obj.tags = obj.tags || [];
+    if (!obj.tags.includes(tagId)) { obj.tags.push(tagId); DS.persist(); }
+  };
+  /* attachments: remove one by id, restore only that id (S24) */
+  DS.removeAttachOnce = (obj, fileId) => {
+    if (!obj) return null;
+    const list = obj.attach || [];
+    const idx = list.findIndex((f) => f.id === fileId);
+    if (idx < 0) return null;
+    const file = { ...list[idx] };
+    obj.attach = list.filter((f) => f.id !== fileId);
+    DS.persist(); DS.render();
+    return { file, index: idx };
+  };
+  DS.restoreAttachOnce = (obj, rec) => {
+    if (!obj || !rec) return;
+    obj.attach = obj.attach || [];
+    if (obj.attach.some((f) => f.id === rec.file.id)) return;
+    obj.attach.splice(Math.min(rec.index, obj.attach.length), 0, rec.file);
+    DS.persist();
   };
   DS.groupOf = (t, date) => {
     if (t.repeat) return 'missed';
@@ -882,27 +1109,60 @@
   };
   DS.occValid = (t, d) => !!t && !!d && (t.repeat ? repMatch(t.repeat, t.occStart, d) : (t.due.date === d || (t.allocs || []).some((a) => (a.occDate || a.date) === d)));
   DS.occDone = (t, d) => (t && t.repeat ? !!(t.occDone && t.occDone[d]) : !!t.done);
-  /* series entry: choose the real occurrence, never guess today (B06/R07) */
+  /* series entry: choose the real occurrence, never guess today (B06/R07).
+     Every actionable instance is reachable — newer missed ones first, then the
+     ones ahead — with paging and a far jump, never a silent 40-row cap (T05). */
   DS.pickOccurrence = function (t, opts, cb) {
     opts = opts || {};
+    DS.occurrencePicker(t, opts, cb);
+  };
+
+  DS.occurrencePicker = function (t, opts, cb) {
+    opts = opts || {};
     const from = opts.from || (t.due && t.due.date) || todayISO();
-    const dates = DS.occChoices(t, from, opts.days || 120);
-    const rows = dates.slice(0, 40);
-    DS.dialog({
-      title: opts.title || '选择哪一次？', width: 392,
-      body: '<div class="ok-note">重复待办的完成与安排按实例记录；选择具体的这一次。</div>' +
-        '<div class="pick-list">' + (rows.length ? rows.map((d) => {
-          const done = DS.occDone(t, d);
-          const plans = DS.plansFor(t, d).length;
-          return '<button class="pick-row" type="button" data-occpick="' + d + '"><span class="t">' + U.md(d) + ' · 周' + U.wd(d) + '</span>' +
-            '<span class="m">' + (done ? '已完成这次' : '未完成') + (plans ? ' · ' + plans + ' 段计划' : '') + '</span></button>';
-        }).join('') : '<div class="ok-note">这个系列在接下来没有可选的实例。</div>') + '</div>',
-      foot: '<div class="sp"></div><button class="btn" type="button" data-c>关闭</button>',
-      onMount: (root, close) => {
-        root.querySelectorAll('[data-occpick]').forEach((b) => b.onclick = () => { close(); cb(b.dataset.occpick); });
-        root.querySelector('[data-c]').onclick = () => close(true);
-      },
-    });
+    const dates = DS.occChoices(t, from, opts.days || 730);
+    const PAGE = 12;
+    let page = 0;
+    let jump = '';
+    const paint = () => {
+      const total = dates.length;
+      const pages = Math.max(1, Math.ceil(total / PAGE));
+      if (page > pages - 1) page = pages - 1;
+      if (page < 0) page = 0;
+      const slice = dates.slice(page * PAGE, page * PAGE + PAGE);
+      const head = total ? '第 ' + (page + 1) + '/' + pages + ' 页 · 共 ' + total + ' 个可操作实例' : '';
+      DS.dialog({
+        title: opts.title || '选择哪一次？', width: 420,
+        body: '<div class="ok-note">重复待办的完成与安排按实例记录；选择具体的这一次。</div>' +
+          (total ? '<div class="occ-head"><span class="k">' + head + '</span>' +
+            '<label class="occ-jump"><span>跳到</span><input type="date" data-jump value="' + jump + '" aria-label="跳到某个日期"></label></div>' : '') +
+          '<div class="pick-list">' + (slice.length ? slice.map((d) => {
+            const done = DS.occDone(t, d);
+            const plans = DS.plansFor(t, d).length;
+            const state = d < from ? '遗漏' : d === todayISO() ? '今天' : '未来';
+            return '<button class="pick-row" type="button" data-occpick="' + d + '"><span class="t">' + U.md(d) + ' · 周' + U.wd(d) + '</span>' +
+              '<span class="m">' + state + ' · ' + (done ? '已完成这次' : '未完成') + (plans ? ' · ' + plans + ' 段计划' : '') + '</span></button>';
+          }).join('') : '<div class="ok-note">这个系列在接下来没有可选的实例。</div>') + '</div>' +
+          (pages > 1 ? '<div class="occ-nav"><button class="btn sm" type="button" data-pg="-1"' + (page === 0 ? ' disabled' : '') + '>← 更早</button>' +
+            '<span class="hint">' + U.mdShort(dates[page * PAGE]) + ' – ' + U.mdShort(dates[Math.min(total - 1, page * PAGE + PAGE - 1)]) + '</span>' +
+            '<button class="btn sm" type="button" data-pg="1"' + (page >= pages - 1 ? ' disabled' : '') + '>更晚 →</button></div>' : ''),
+        foot: '<div class="sp"></div><button class="btn" type="button" data-c>关闭</button>',
+        onMount: (root, close) => {
+          root.querySelectorAll('[data-occpick]').forEach((b) => b.onclick = () => { close(); cb(b.dataset.occpick); });
+          root.querySelectorAll('[data-pg]').forEach((b) => b.onclick = () => { page += +b.dataset.pg; paint(); });
+          const j = root.querySelector('[data-jump]');
+          if (j) j.onchange = () => {
+            jump = j.value;
+            if (!jump) { paint(); return; }
+            const idx = dates.findIndex((d) => d >= jump);
+            page = idx < 0 ? Math.max(0, Math.ceil(dates.length / PAGE) - 1) : Math.floor(idx / PAGE);
+            paint();
+          };
+          root.querySelector('[data-c]').onclick = () => close(true);
+        },
+      });
+    };
+    paint();
   };
 
   /* ---------------- completion: one path for every entry ---------------- */
@@ -940,13 +1200,21 @@
       if (was) {
         delete t.occDone[d];
         DS.persist(); DS.render();
+        DS.markRecentDone(t.id, d, 'done');
         DS.toast('已取消 ' + U.mdShort(d) + ' 的完成', '撤销', () => { t.occDone[d] = true; DS.persist(); DS.render(); });
         return true;
       }
       const released = releaseFuturePlans(t, d);
       t.occDone[d] = true;
       DS.markRecentDone(t.id, d, DS.groupOf(t, d));
-      DS.persist(); DS.render();
+      const ok = DS.persist(); DS.render();
+      if (!ok) {
+        delete t.occDone[d]; restorePlans(t, released);
+        S.recentDone = (S.recentDone || []).filter((r) => !(r.id === t.id && r.occ === d));
+        DS.render();
+        DS.toast('本地存储写入失败：没有保存这次完成，实例保持未完成。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
+        return false;
+      }
       DS.toast('已完成 ' + U.mdShort(d) + ' 这一次' + (released.length ? '，并释放 ' + released.length + ' 段计划' : ''), '撤销', () => {
         delete t.occDone[d];
         restorePlans(t, released);
@@ -958,13 +1226,27 @@
       const wasDone = t.doneAt;
       t.done = false; delete t.doneAt;
       DS.persist(); DS.render();
+      /* cancelling a completion puts the row back where it was */
+      DS.markRecentDone(id, null, 'done');
       DS.toast('已取消完成「' + t.title + '」', '撤销', () => { t.done = true; if (wasDone) t.doneAt = wasDone; DS.persist(); DS.render(); });
       return true;
     }
     const released = releaseFuturePlans(t, null);
+    /* S14: capture the row's real group BEFORE marking it done — groupOf of a
+       finished plain todo no longer says "today", so the pinned row would land in
+       the wrong group instead of staying where the user completed it. */
+    const fromGroup = DS.groupOf(t, today);
     t.done = true; t.doneAt = today;
-    DS.markRecentDone(id, null, DS.groupOf(t, today));
-    DS.persist(); DS.render();
+    DS.markRecentDone(id, null, fromGroup);
+    /* one write, not two: group the notification around the real persist result */
+    const ok = DS.persist(); DS.render();
+    if (!ok) {
+      t.done = false; delete t.doneAt; restorePlans(t, released);
+      S.recentDone = (S.recentDone || []).filter((r) => !(r.id === id && !r.occ));
+      DS.render();
+      DS.toast('本地存储写入失败：没有保存完成状态，待办保持未完成。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
+      return false;
+    }
     DS.toast('已完成「' + t.title + '」' + (released.length ? '，并释放 ' + released.length + ' 段未来计划' : ''), '撤销', () => {
       t.done = false; delete t.doneAt;
       restorePlans(t, released);
@@ -982,15 +1264,31 @@
 
   /* ---------------- arranging: one path for every entry ---------------- */
   /* opts: {occDate, date, start, end, endDate, slot, ask}
-     `ask` opens the schedule picker; otherwise the given interval is written. */
+     `ask` opens the schedule picker; otherwise the given interval is written.
+     A completed object — a finished occurrence, or a finished plain todo — may
+     not gain a new plan; this is checked here so every entry agrees (S16/S45). */
+  DS.canArrange = (t, occ) => {
+    if (!t) return { ok: false, why: '对象已不存在' };
+    if (t.repeat) { if (occ && DS.occDone(t, occ)) return { ok: false, why: '这次已经完成，不能再安排' }; }
+    else if (t.done) return { ok: false, why: '这条待办已完成，不能再安排' };
+    return { ok: true };
+  };
   DS.arrangeTodo = function (t, opts) {
     opts = opts || {};
     if (!t) return;
     const occ = opts.occDate || null;
-    if (t.repeat && occ && DS.occDone(t, occ)) { DS.toast('这次已经完成，不能再安排'); return; }
+    const gate = DS.canArrange(t, occ);
+    if (!gate.ok) { DS.toast(gate.why); return; }
     const write = (v) => {
       const a = DS.addAlloc(t, { date: v.date, start: v.start, end: v.end, endDate: v.endDate, occDate: occ });
       if (!a) { DS.toast('这段计划的时间无效，未写入'); return; }
+      const ok = DS.persist();
+      if (!ok) {
+        DS.removeAlloc(t, a.id); /* a failed write must not linger as an in-memory plan */
+        DS.render();
+        DS.toast('本地存储写入失败：这段计划没有保存。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
+        return;
+      }
       DS.render();
       DS.toast('已为「' + t.title + '」安排 ' + U.mdShort(a.date) + ' ' + a.start + '–' + (a.endDate && a.endDate !== a.date ? U.mdShort(a.endDate) + ' ' : '') + a.end + '（截止未改）', '撤销', () => {
         DS.removeAlloc(t, a.id); DS.render();
@@ -1007,6 +1305,8 @@
   DS.arrangeViaUI = function (t, occDate, opts) {
     opts = opts || {};
     if (!t) return;
+    const gate = DS.canArrange(t, t.repeat ? occDate : null);
+    if (!gate.ok) { DS.toast(gate.why); return; }
     if (t.repeat && !occDate) { DS.pickOccurrence(t, { title: '安排哪一次？', from: todayISO() }, (d) => DS.arrangeTodo(t, { ...opts, occDate: d, ask: true })); return; }
     DS.arrangeTodo(t, { ...opts, occDate: occDate || null, ask: true });
   };
@@ -1066,6 +1366,30 @@
   };
   DS.dropDraft = () => { S.composer = null; };
 
+  /* S68: a live draft must never keep pointing at a deleted calendar or tag. Called
+     after every delete of those; the draft is repaired in place and the user is told
+     which reference was replaced — nothing invalid is written silently. */
+  DS.reconcileDraft = (what, removedId) => {
+    const c = S.composer;
+    if (!c) return;
+    if (what === 'cal') {
+      if (!DS.cal(c.cal)) {
+        const nd = DS.defaultCal().id;
+        c.cal = nd;
+        DS.toast('草稿里的日历已被删除，已改为默认日历「' + DS.calName(nd) + '」');
+      }
+      if (c.todo && c.todo.alloc && c.todo.alloc.cal && !DS.cal(c.todo.alloc.cal)) delete c.todo.alloc.cal;
+    }
+    if (what === 'tag') {
+      const had = (c.tags || []).filter((id) => DS.tag(id));
+      if (had.length !== (c.tags || []).length) {
+        c.tags = had;
+        DS.toast('草稿里的标签已被删除，已从草稿移除');
+      }
+    }
+    DS.render();
+  };
+
   /* ---------------- navigation ----------------
      Each source layer keeps its own scroll snapshot, so opening a detail from
      Search and then a child from that detail does not overwrite the outer layer's
@@ -1109,28 +1433,36 @@
     if (!obj) { DS.toast('这个对象已不存在'); return; }
     if (DS.isMobile()) {
       if (!S.mobStack.length) S.mobStack.push({ kind: 'root', tab: S.mobTab });
-      /* remember what the previous mobile page was showing, so a child detail can
-         return to its parent detail instead of the root (R17) */
+      /* the whole back chain is kept, so a child opened from a child returns to
+         its real parent, not just one level (S61) */
       const prev = S.mobStack[S.mobStack.length - 1];
-      S.mobStack.push({ kind: kind + '-detail', id, date: date || null, allocId: allocId || null, from: prev && prev.kind !== 'root' ? { kind: prev.kind, id: prev.id, date: prev.date || null } : null });
+      S.mobStack.push({ kind: kind + '-detail', id, date: date || null, allocId: allocId || null, from: prev });
       DS.render(); return;
     }
-    DS.captureScroll(S.detail ? 'detail' : 'root');
-    S.detail = { kind, id, date: date || null, allocId: allocId || null, from: { view: S.view, browse: S.browse, todoMode: S.todoMode, parent: S.detail ? { kind: S.detail.kind, id: S.detail.id, date: S.detail.date } : null } };
+    const prevDetail = S.detail;
+    DS.captureScroll(prevDetail ? 'detail' : 'root');
+    S.detail = {
+      kind, id, date: date || null, allocId: allocId || null,
+      /* a real chain of parents, not a single slot: level 3 → level 2 → level 1 → root */
+      trail: (prevDetail ? (prevDetail.trail || []).concat([{ kind: prevDetail.kind, id: prevDetail.id, date: prevDetail.date || null }]) : []),
+      from: { view: S.view, browse: S.browse, todoMode: S.todoMode },
+    };
     S.aux = null; S.settings.open = false; S.aiOpen = false; S.accountOpen = false;
     DS.render();
   };
   DS.closeDetail = () => {
     if (DS.isMobile()) { DS.popMobile(); return; }
-    const back = S.detail && S.detail.from;
-    /* a detail opened from another detail returns to that parent, with its own scroll (R17) */
-    if (back && back.parent) {
-      S.detail = back.parent;
+    const d = S.detail;
+    const trail = (d && d.trail) || [];
+    if (trail.length) {
+      /* back one level on the real chain, keeping that level's own instance */
+      const parent = trail[trail.length - 1];
+      S.detail = { kind: parent.kind, id: parent.id, date: parent.date || null, allocId: null, trail: trail.slice(0, -1), from: d.from };
       S.pendingScroll = DS.popScroll('detail') || null;
       DS.render(); return;
     }
     S.detail = null;
-    if (back) { S.view = back.view; S.todoMode = back.todoMode || S.todoMode; }
+    if (d && d.from) { S.view = d.from.view; S.todoMode = d.from.todoMode || S.todoMode; }
     S.pendingScroll = DS.popScroll('root') || null;
     if (S.search.return) { DS.returnFromSearch(); return; }
     DS.render();
@@ -1151,15 +1483,9 @@
   DS.stackPush = (page) => { if (!S.mobStack.length) S.mobStack.push({ kind: 'root', tab: S.mobTab }); S.mobStack.push(page); DS.render(); };
   DS.popMobile = () => {
     const popped = S.mobStack.length ? S.mobStack.pop() : null;
-    const next = S.mobStack[S.mobStack.length - 1];
-    /* a child detail returns to its parent detail, not to the root page */
-    if (popped && popped.from && next && next.kind === 'root' && (popped.from.kind === 'todo-detail' || popped.from.kind === 'event-detail')) {
-      S.mobStack.push({ kind: popped.from.kind, id: popped.from.id, date: popped.from.date || null, from: null });
-      DS.render();
-      return;
-    }
     S.detail = null;
-    /* leaving a detail that was opened from Search returns to Search with its state */
+    /* the previous page on the stack is whatever it was — a parent detail of any
+       depth, a settings page or the root. Returning is just leaving the top. */
     if (!S.mobStack.length && S.search.return) { DS.returnFromSearch(); return; }
     DS.restoreScroll(S.scroll);
     DS.render();
@@ -1174,9 +1500,66 @@
 
   /* ---------------- stats ---------------- */
   DS.snapshot = () => clone(D);
-  DS.applyData = (d) => { D = normalize(d); DS.D = D; return persist(); };
+  /* A whole-dataset swap. The caller gets back the exact data set that was live
+     before, so an Undo can restore it; dataRev makes clear that any callback
+     created before the swap belongs to a dataset that no longer exists.
+     The caller keeps owning `DS.D` after the swap: normalize() mutates the very
+     object it is given, so the same reference stays live for every UI closure. */
+  DS.applyData = (d) => {
+    const prev = D;
+    const ok = persistWith(d);
+    if (ok) {
+      D = normalize(d);
+      DS.D = D;
+      DS.bumpRev();
+      DS.invalidateUi();
+    }
+    return { ok: ok, prev: prev, next: D };
+  };
+  function persistWith(next) {
+    try {
+      const prefs = { theme: S.theme, accent: S.accent, lang: S.lang, startup: S.startup, aiOn: S.aiOn, showDone: S.showDone, todoPref: S.todoPref, railStart: S.railStart, exp: S.exp };
+      localStorage.setItem(LS, JSON.stringify({ prefs, data: next, aiLog: S.aiLog.slice(-6) }));
+      S.storFail = false;
+      return true;
+    } catch (e) {
+      S.storFail = true;
+      if (Date.now() - lastFail > 4000 && DS.onStorageError) { lastFail = Date.now(); DS.onStorageError(e); }
+      return false;
+    }
+  }
   DS.resetData = () => { D = seed(); D = normalize(D); DS.D = D; persist(); };
 
   DS.getS = () => S;
   DS.state = S;
+
+  /* ---------------- dataset identity ----------------
+     A whole-dataset replacement (restore backup) is a real boundary: pending
+     Undo callbacks, open details and drafts that point at the old objects must
+     stop being actionable, and a later Undo of the restore must never overwrite
+     writes made after it (S66/S67). Every write bumps `dataRev`; a restore
+     remembers the revision it landed on, and its own Undo is only valid while
+     nothing else has been written since. */
+  S.dataRev = 0;
+  DS.dataRev = () => S.dataRev;
+  DS.bumpRev = () => { S.dataRev = (S.dataRev || 0) + 1; };
+  DS.invalidateUi = () => {
+    if (S.detail && !(S.detail.kind === 'todo' ? DS.todo(S.detail.id) : DS.ev(S.detail.id))) S.detail = null;
+    S.mobStack = (S.mobStack || []).filter((p) => {
+      if (!p || p.kind === 'root') return true;
+      const isT = /todo-detail$/.test(p.kind || ''), isE = /event-detail$/.test(p.kind || '');
+      if (isT) return !!DS.todo(p.id);
+      if (isE) return !!DS.ev(p.id);
+      return true;
+    });
+    if (S.search && S.search.open) { S.search.q = S.search.q || ''; }
+    return true;
+  };
+  /* a write that must be refused when it would silently overwrite newer work */
+  DS.revisionGuard = (rev, explain) => {
+    if (rev == null) return true;
+    if (S.dataRev === rev) return true;
+    if (explain) DS.toast(explain, null, null, { ttl: 6000 });
+    return false;
+  };
 })();

@@ -1,0 +1,942 @@
+{
+  "app": "DaySpark",
+  "version": "R9.1",
+  "exportedAt": "2026-11-30T01:44",
+  "data": {
+    "todos": [
+      {
+        "id": "t-mx24p6x3-2",
+        "title": "每周瑜伽",
+        "notes": "",
+        "cal": "personal",
+        "priority": 0,
+        "tags": [],
+        "due": {
+          "hasTime": true,
+          "date": "2026-11-30",
+          "time": "19:00"
+        },
+        "repeat": {
+          "freq": "weekly",
+          "interval": 1,
+          "byWeekday": [
+            1
+          ],
+          "until": null,
+          "count": null
+        },
+        "allocs": [
+          {
+            "id": "a-mx24p7hz-4",
+            "date": "2026-12-03",
+            "start": "10:00",
+            "end": "11:00",
+            "occDate": "2026-11-30"
+          }
+        ],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false,
+        "occStart": "2026-11-30",
+        "occDone": {
+          "2026-11-24": true
+        }
+      },
+      {
+        "id": "t1",
+        "title": "写论文第三章",
+        "notes": "先写方法部分的图表说明，再补讨论。",
+        "cal": "study",
+        "priority": 3,
+        "tags": [
+          "tg1",
+          "tg2"
+        ],
+        "due": {
+          "hasTime": true,
+          "date": "2026-11-30",
+          "time": "17:00"
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [
+          {
+            "id": "r1",
+            "at": "2026-11-30T16:45"
+          }
+        ],
+        "subtasks": [],
+        "attach": [
+          {
+            "id": "f1",
+            "name": "实验记录.csv",
+            "size": 2400,
+            "remote": true
+          }
+        ],
+        "done": false
+      },
+      {
+        "id": "t2",
+        "title": "提交报告",
+        "notes": "",
+        "cal": "work",
+        "priority": 2,
+        "tags": [],
+        "due": {
+          "hasTime": true,
+          "date": "2026-11-30",
+          "time": "17:00"
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t3",
+        "title": "写 Q4 提案初稿",
+        "notes": "",
+        "cal": "work",
+        "priority": 1,
+        "tags": [
+          "tg5"
+        ],
+        "due": {
+          "hasTime": false,
+          "date": "2026-11-30",
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t4",
+        "title": "服药记录",
+        "notes": "",
+        "cal": "health",
+        "priority": 1,
+        "tags": [],
+        "due": {
+          "hasTime": true,
+          "date": "2026-11-29",
+          "time": "21:00"
+        },
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "byWeekday": [],
+          "until": null,
+          "count": null
+        },
+        "occDone": {
+          "2026-11-16": true,
+          "2026-11-17": true,
+          "2026-11-18": true,
+          "2026-11-19": true,
+          "2026-11-20": true,
+          "2026-11-21": true,
+          "2026-11-22": true,
+          "2026-11-23": true,
+          "2026-11-24": true,
+          "2026-11-25": true,
+          "2026-11-26": true,
+          "2026-11-27": true,
+          "2026-11-28": true
+        },
+        "occStart": "2026-11-16",
+        "allocs": [],
+        "reminders": [
+          {
+            "id": "r2",
+            "at": "2026-11-30T21:00"
+          }
+        ],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t5",
+        "title": "缴电费",
+        "notes": "",
+        "cal": "home",
+        "priority": 2,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": "2026-11-27",
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t6",
+        "title": "给房东转房租 ¥3,800",
+        "notes": "",
+        "cal": "home",
+        "priority": 2,
+        "tags": [
+          "tg6"
+        ],
+        "due": {
+          "hasTime": false,
+          "date": "2026-11-28",
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t7",
+        "title": "续签宽带合同",
+        "notes": "带上身份证复印件。",
+        "cal": "home",
+        "priority": 1,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": "2026-11-26",
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t8",
+        "title": "整理报销单",
+        "notes": "",
+        "cal": "work",
+        "priority": 0,
+        "tags": [
+          "tg7"
+        ],
+        "due": {
+          "hasTime": false,
+          "date": "2026-12-02",
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t9",
+        "title": "预约 12 月体检",
+        "notes": "",
+        "cal": "health",
+        "priority": 0,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": "2026-12-06",
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t10",
+        "title": "整理实验数据",
+        "notes": "",
+        "cal": "study",
+        "priority": 1,
+        "tags": [
+          "tg1"
+        ],
+        "due": {
+          "hasTime": false,
+          "date": null,
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t11",
+        "title": "回设计团队邮件",
+        "notes": "",
+        "cal": "work",
+        "priority": 1,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": null,
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t12",
+        "title": "给妈妈回电话",
+        "notes": "",
+        "cal": "life",
+        "priority": 0,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": null,
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t13",
+        "title": "读完《设计中的设计》",
+        "notes": "",
+        "cal": "study",
+        "priority": 0,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": null,
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t14",
+        "title": "更新简历",
+        "notes": "",
+        "cal": "work",
+        "priority": 1,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": null,
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t15",
+        "title": "整理书桌",
+        "notes": "",
+        "cal": "home",
+        "priority": 0,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": null,
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t16",
+        "title": "每周复盘",
+        "notes": "",
+        "cal": "work",
+        "priority": 1,
+        "tags": [
+          "tg8"
+        ],
+        "due": {
+          "hasTime": false,
+          "date": "2026-12-01",
+          "time": null
+        },
+        "repeat": {
+          "freq": "weekly",
+          "interval": 1,
+          "byWeekday": [
+            1
+          ],
+          "until": null,
+          "count": null
+        },
+        "occDone": {},
+        "occStart": "2026-11-09",
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t17",
+        "title": "季度复盘",
+        "notes": "",
+        "cal": "work",
+        "priority": 2,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": "2026-11-30",
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [
+          {
+            "id": "a2",
+            "date": "2026-11-30",
+            "start": "10:00",
+            "end": "11:00"
+          }
+        ],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t18",
+        "title": "整理会议纪要",
+        "notes": "",
+        "cal": "work",
+        "priority": 0,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": "2026-11-30",
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t19",
+        "title": "拟 Q4 复盘提纲",
+        "notes": "",
+        "cal": "work",
+        "priority": 0,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": "2026-11-30",
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t20",
+        "title": "打印合同",
+        "notes": "",
+        "cal": "home",
+        "priority": 0,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": "2026-11-30",
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      },
+      {
+        "id": "t21",
+        "title": "回复客户邮件",
+        "notes": "",
+        "cal": "work",
+        "priority": 1,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": "2026-11-30",
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": true,
+        "doneAt": "2026-11-30"
+      },
+      {
+        "id": "t22",
+        "title": "晨间拉伸",
+        "notes": "",
+        "cal": "health",
+        "priority": 0,
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": null,
+          "time": null
+        },
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "byWeekday": [],
+          "until": null,
+          "count": null
+        },
+        "occDone": {
+          "2026-11-30": true,
+          "2026-10-31": true,
+          "2026-11-01": true,
+          "2026-11-02": true,
+          "2026-11-03": true,
+          "2026-11-04": true,
+          "2026-11-05": true,
+          "2026-11-06": true,
+          "2026-11-07": true,
+          "2026-11-08": true,
+          "2026-11-09": true,
+          "2026-11-10": true,
+          "2026-11-11": true,
+          "2026-11-12": true,
+          "2026-11-13": true,
+          "2026-11-14": true,
+          "2026-11-15": true,
+          "2026-11-16": true,
+          "2026-11-17": true,
+          "2026-11-18": true,
+          "2026-11-19": true,
+          "2026-11-20": true,
+          "2026-11-21": true,
+          "2026-11-22": true,
+          "2026-11-23": true,
+          "2026-11-24": true,
+          "2026-11-25": true,
+          "2026-11-26": true,
+          "2026-11-27": true,
+          "2026-11-28": true,
+          "2026-11-29": true
+        },
+        "occStart": "2026-10-31",
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      }
+    ],
+    "events": [
+      {
+        "id": "e1",
+        "title": "设计冲刺",
+        "notes": "全天工作坊，带电脑。",
+        "loc": "会议室 A",
+        "cal": "work",
+        "tags": [
+          "tg3"
+        ],
+        "start": "2026-11-27T00:00",
+        "end": "2026-11-30T23:59",
+        "allDay": true,
+        "repeat": {
+          "freq": "daily",
+          "interval": 1,
+          "byWeekday": [],
+          "until": "2026-11-30",
+          "count": null
+        },
+        "occStart": "2026-11-27",
+        "reminders": [
+          {
+            "id": "er1",
+            "at": "2026-11-27T08:50"
+          }
+        ],
+        "exdates": [],
+        "attach": []
+      },
+      {
+        "id": "e2",
+        "title": "设计评审",
+        "notes": "评审 R9.1 原型三个主页面。",
+        "loc": "3F 会议室",
+        "cal": "work",
+        "tags": [
+          "tg4"
+        ],
+        "start": "2026-11-30T10:00",
+        "end": "2026-11-30T11:00",
+        "allDay": false,
+        "repeat": null,
+        "reminders": [
+          {
+            "id": "er2",
+            "at": "2026-11-30T09:45"
+          }
+        ],
+        "exdates": [],
+        "attach": []
+      },
+      {
+        "id": "e3",
+        "title": "牙医复诊",
+        "notes": "",
+        "loc": "口腔医院 2 楼",
+        "cal": "health",
+        "tags": [],
+        "start": "2026-11-30T14:30",
+        "end": "2026-11-30T15:15",
+        "allDay": false,
+        "repeat": null,
+        "reminders": [
+          {
+            "id": "er3",
+            "at": "2026-11-30T13:30"
+          }
+        ],
+        "exdates": [],
+        "attach": []
+      },
+      {
+        "id": "e4",
+        "title": "整理周会纪要",
+        "notes": "",
+        "loc": "",
+        "cal": "work",
+        "tags": [],
+        "start": "2026-11-30T16:00",
+        "end": "2026-11-30T17:00",
+        "allDay": false,
+        "repeat": null,
+        "reminders": [],
+        "exdates": [],
+        "attach": []
+      },
+      {
+        "id": "e5",
+        "title": "钢琴课",
+        "notes": "",
+        "loc": "琴房 5",
+        "cal": "life",
+        "tags": [],
+        "start": "2026-11-30T17:30",
+        "end": "2026-11-30T18:00",
+        "allDay": false,
+        "repeat": {
+          "freq": "weekly",
+          "interval": 1,
+          "byWeekday": [
+            1
+          ],
+          "until": null,
+          "count": null
+        },
+        "occStart": "2026-11-30",
+        "reminders": [
+          {
+            "id": "er4",
+            "at": "2026-11-30T17:00"
+          }
+        ],
+        "exdates": [],
+        "attach": []
+      },
+      {
+        "id": "e6",
+        "title": "和朋友吃饭",
+        "notes": "老地方。",
+        "loc": "南门小馆",
+        "cal": "life",
+        "tags": [],
+        "start": "2026-11-30T18:30",
+        "end": "2026-11-30T19:30",
+        "allDay": false,
+        "repeat": null,
+        "reminders": [],
+        "exdates": [],
+        "attach": []
+      },
+      {
+        "id": "e7",
+        "title": "朋友生日",
+        "notes": "",
+        "loc": "",
+        "cal": "life",
+        "tags": [],
+        "start": "2026-12-01T19:00",
+        "end": "2026-12-01T21:00",
+        "allDay": false,
+        "repeat": null,
+        "reminders": [
+          {
+            "id": "er5",
+            "at": "2026-11-30T19:00"
+          }
+        ],
+        "exdates": [],
+        "attach": []
+      },
+      {
+        "id": "e8",
+        "title": "午餐账单",
+        "notes": "和同事 AA。",
+        "loc": "公司食堂",
+        "cal": "life",
+        "tags": [],
+        "start": "2026-12-02T11:00",
+        "end": "2026-12-02T12:00",
+        "allDay": false,
+        "repeat": null,
+        "reminders": [],
+        "exdates": [],
+        "attach": []
+      },
+      {
+        "id": "e9",
+        "title": "电话客服",
+        "notes": "宽带续签咨询。",
+        "loc": "",
+        "cal": "home",
+        "tags": [],
+        "start": "2026-11-29T15:30",
+        "end": "2026-11-29T15:50",
+        "allDay": false,
+        "repeat": null,
+        "reminders": [],
+        "exdates": [],
+        "attach": []
+      },
+      {
+        "id": "e10",
+        "title": "团队团建",
+        "notes": "",
+        "loc": "西山步道",
+        "cal": "work",
+        "tags": [],
+        "start": "2026-12-03T00:00",
+        "end": "2026-12-03T23:59",
+        "allDay": true,
+        "repeat": null,
+        "reminders": [],
+        "exdates": [],
+        "attach": []
+      },
+      {
+        "id": "e11",
+        "title": "提交周报",
+        "notes": "",
+        "loc": "",
+        "cal": "work",
+        "tags": [],
+        "start": "2026-12-01T17:00",
+        "end": "2026-12-01T17:30",
+        "allDay": false,
+        "repeat": null,
+        "reminders": [],
+        "exdates": [],
+        "attach": []
+      }
+    ],
+    "calendars": [
+      {
+        "id": "personal",
+        "name": "个人",
+        "color": "#5F7183",
+        "dcolor": "#9DB6CB"
+      },
+      {
+        "id": "work",
+        "name": "工作",
+        "color": "#8A7B5F",
+        "dcolor": "#C9B48C"
+      },
+      {
+        "id": "home",
+        "name": "家事",
+        "color": "#A8481E",
+        "dcolor": "#DB8E6A"
+      },
+      {
+        "id": "health",
+        "name": "健康",
+        "color": "#5E7A64",
+        "dcolor": "#9CC0A3"
+      },
+      {
+        "id": "life",
+        "name": "生活",
+        "color": "#7D6E86",
+        "dcolor": "#B7A5C6"
+      },
+      {
+        "id": "study",
+        "name": "学习",
+        "color": "#7D5416",
+        "dcolor": "#D0A96C"
+      }
+    ],
+    "tags": [
+      {
+        "id": "tg1",
+        "name": "论文",
+        "color": "#7D5416"
+      },
+      {
+        "id": "tg2",
+        "name": "学校",
+        "color": "#5F7183"
+      },
+      {
+        "id": "tg3",
+        "name": "工作坊",
+        "color": "#5E7A64"
+      },
+      {
+        "id": "tg4",
+        "name": "评审",
+        "color": "#8A7B5F"
+      },
+      {
+        "id": "tg5",
+        "name": "提案",
+        "color": "#7D6E86"
+      },
+      {
+        "id": "tg6",
+        "name": "转账",
+        "color": "#A8481E"
+      },
+      {
+        "id": "tg7",
+        "name": "报销",
+        "color": "#7D5416"
+      },
+      {
+        "id": "tg8",
+        "name": "复盘",
+        "color": "#5F7183"
+      }
+    ],
+    "trash": [
+      {
+        "id": "tr-mx24pgg6-r",
+        "kind": "todo",
+        "at": "2026-11-30",
+        "todo": {
+          "id": "q-g1t",
+          "title": "备份里的回收站待办",
+          "notes": "",
+          "cal": "q-calG",
+          "priority": 0,
+          "tags": [],
+          "repeat": null,
+          "due": {
+            "hasTime": false,
+            "date": "2026-11-30",
+            "time": null
+          },
+          "allocs": [],
+          "occDone": {},
+          "reminders": [],
+          "done": false
+        },
+        "children": [],
+        "treeIds": [
+          "q-g1t"
+        ]
+      },
+      {
+        "id": "tr1",
+        "kind": "todo",
+        "at": "2026-11-29",
+        "todo": {
+          "id": "tx1",
+          "title": "整理旧照片",
+          "cal": "life",
+          "priority": 0,
+          "tags": [],
+          "due": {
+            "hasTime": false,
+            "date": null,
+            "time": null
+          },
+          "allocs": [],
+          "repeat": null,
+          "reminders": [],
+          "subtasks": [],
+          "attach": [],
+          "done": false
+        }
+      },
+      {
+        "id": "tr2",
+        "kind": "event",
+        "at": "2026-11-28",
+        "event": {
+          "id": "ex1",
+          "title": "旧版发布评审",
+          "cal": "legacy",
+          "tags": [],
+          "start": "2026-11-21T14:00",
+          "end": "2026-11-21T15:00",
+          "allDay": false,
+          "repeat": null,
+          "reminders": [],
+          "exdates": [],
+          "attach": [],
+          "notes": "",
+          "loc": "旧办公室"
+        }
+      }
+    ],
+    "defaultCal": "personal",
+    "importedUIDs": []
+  }
+}

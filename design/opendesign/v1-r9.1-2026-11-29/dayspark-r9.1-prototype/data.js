@@ -62,31 +62,32 @@
         if (t.due.hasTime) lines.push('DUE:' + icsStamp(t.due.date + 'T' + t.due.time) + '00');
         else lines.push('DUE;VALUE=DATE:' + icsDateOnly(t.due.date));
       }
-      if (t.repeat) lines.push('RRULE:' + rruleOf(t.repeat));
+      if (t.repeat) {
+        /* S39: a repeating todo's real anchor is its series start, not the (possibly
+           later) due. Export it so a round trip cannot re-anchor the rule. */
+        const anchor = t.occStart || (t.due && t.due.date) || U.TODAY;
+        lines.push('DTSTART;VALUE=DATE:' + icsDateOnly(anchor));
+        lines.push('RRULE:' + rruleOf(t.repeat));
+      }
       lines.push('SUMMARY:' + escICS(t.title));
       if (t.notes) lines.push('DESCRIPTION:' + escICS(t.notes));
       /* B10: NEEDS-ACTION is the legal "not done" status; OPEN is not */
       lines.push('STATUS:' + (t.done ? 'COMPLETED' : 'NEEDS-ACTION'));
       if (t.done && t.doneAt) lines.push('COMPLETED:' + icsStamp(t.doneAt + 'T12:00') + '00');
       (t.reminders || []).forEach((r) => {
-        /* a reminder on a repeating todo belongs to its first occurrence after now;
-           measuring it against a past due date would silently drop it */
-        let base = null;
-        if (t.due && t.due.date) {
-          base = U.stamp(t.due.date, t.due.hasTime ? t.due.time : '09:00');
-          if (t.repeat) {
-            /* ONLY resnap when the stored reminder actually belongs to a later occurrence;
-               an absolute reminder on the due date itself must be exported as-is */
-            const from = base.slice(0, 10) > U.TODAY ? base.slice(0, 10) : U.TODAY;
-            const occs = DS.todoOccDates(t, from, U.addD(from, 60));
-            const dueBase = U.stamp(t.due.date, t.due.hasTime ? t.due.time : '09:00');
-            const offsetFromDue = U.durMin(r.at, dueBase);
-            /* resnap only when the reminder sits after the due moment (a stale absolute reminder) */
-            if (occs.length && offsetFromDue < 0) base = U.stamp(occs[0], t.due.hasTime ? t.due.time : '09:00');
-          }
+        /* S43: a reminder is an absolute moment and must keep it. For a series the
+           anchor stays the real series start; the reminder's own offset from that
+           anchor is exported unchanged, so a round trip cannot silently resnap it to
+           "the next due". The anchor is only created when a real moment exists. */
+        const anchor = t.repeat && t.occStart ? U.stamp(t.occStart, '00:00')
+          : (t.due && t.due.date ? U.stamp(t.due.date, t.due.hasTime ? t.due.time : '00:00') : null);
+        /* S38: a todo without any due/anchor can still carry an ABSOLUTE reminder —
+           export it as an absolute DATE-TIME trigger rather than dropping it */
+        if (!anchor) {
+          lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER;VALUE=DATE-TIME:' + icsStamp(r.at) + '00Z', 'DESCRIPTION:' + escICS(t.title), 'END:VALARM');
+          return;
         }
-        if (!base) return;
-        const minsBefore = U.durMin(base, r.at);
+        const minsBefore = U.durMin(anchor, r.at);
         /* B18: absolute reminders (even days out, or after the anchor) are expressed;
            nothing is dropped without saying so */
         lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:' + triggerOf(minsBefore), 'DESCRIPTION:' + escICS(t.title), 'END:VALARM');
@@ -169,8 +170,16 @@
       const params = left.split(';').slice(1).join(';').toUpperCase();
       if (inAlarm) {
         if (key === 'TRIGGER') {
+          /* S42: a TRIGGER;RELATED=END is measured from the end of the object, which
+             this prototype's reminder model does not represent. It is a visible
+             per-object failure, never silently converted to a start-relative time. */
+          if (params.indexOf('RELATED=END') >= 0) { cur.reminderEnd = true; cur.reminderUnsupported = true; return; }
           const m = val.match(/([-+]?)P(?:([\d.]+)D)?(?:T(?:([\d.]+)H)?(?:([\d.]+)M)?)?/);
-          if (val.indexOf('PT0S') >= 0) cur.reminders.push({ minsBefore: 0 });
+          /* S38/S43: an absolute DATE-TIME trigger carries a real moment; keep it
+             as an absolute reminder instead of a made-up relative offset */
+          const abs = val.match(/^\s*(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/);
+          if (abs) { cur.reminders.push({ at: abs[1] + '-' + abs[2] + '-' + abs[3] + 'T' + abs[4] + ':' + abs[5] }); cur.tz = (params.indexOf('Z') >= 0 || val.slice(-1) === 'Z') ? 'UTC' : cur.tz; }
+          else if (val.indexOf('PT0S') >= 0) cur.reminders.push({ minsBefore: 0 });
           else if (m && (m[2] || m[3] || m[4])) {
             /* R38: keep the sign; a positive trigger is after the anchor, not "before" */
             let mins = (+(m[2] || 0)) * 1440 + (+(m[3] || 0)) * 60 + (+(m[4] || 0));
@@ -185,8 +194,8 @@
       else if (key === 'DESCRIPTION') cur.desc = unescICS(val);
       else if (key === 'LOCATION') cur.loc = unescICS(val);
       else if (key === 'DTSTART') { const p = parseDateVal(val); if (p) cur.start = p; if (p && p.utc) cur.tz = 'UTC'; if (params.indexOf('TZID=') >= 0) cur.tz = 'TZID'; }
-      else if (key === 'DTEND') { const p = parseDateVal(val); if (p) cur.end = p; }
-      else if (key === 'DUE') { const p = parseDateVal(val); if (p) cur.due = p; }
+      else if (key === 'DTEND') { const p = parseDateVal(val); if (p) cur.end = p; if (params.indexOf('TZID=') >= 0) cur.tz = 'TZID'; }
+      else if (key === 'DUE') { const p = parseDateVal(val); if (p) cur.due = p; if (params.indexOf('TZID=') >= 0) cur.tz = 'TZID'; }
       /* DTSTART is the todo's start, never a deadline (R40) */
       else if (key === 'RRULE') cur.repeat = parseRRule(val, cur.start ? cur.start.date : (cur.due ? cur.due.date : null));
       else if (key === 'EXDATE') { cur.exdates = (cur.exdates || []).concat(val.split(',').map((x) => parseDateVal(x)).filter(Boolean).map((p) => p.date)); }
@@ -293,10 +302,12 @@
         id: DS.uid('e'), title: p.summary || '未命名日程', notes: p.desc || '', loc: p.loc || '', cal: target, tags: [],
         start: startIso, end: endIso, allDay,
         repeat: p.repeat && p.repeat.freq ? { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: p.repeat.byWeekday || [], until: p.repeat.until || null, count: p.repeat.count || null } : null,
-        reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: U.stampAddMin(startIso, (r.minsBefore || 0)) })),
+        reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: r.at || U.stampAddMin(startIso, (r.minsBefore || 0)) })),
         exdates: p.exdates || [], attach: [], icsUid: p.uid,
       };
-      if (e.repeat) e.occStart = p.start.date;
+      /* S40: after the UTC→local shift, the series anchor is the converted local
+         start date, so occurrences and EXDATEs stay in local terms */
+      if (e.repeat) e.occStart = startIso.slice(0, 10);
       DS.D.events.push(e);
       added.push({ kind: 'event', obj: e, uid: p.uid });
     });
@@ -311,21 +322,40 @@
         due = { hasTime: !!(src && src.hasTime), date: b2.slice(0, 10), time: src && src.hasTime ? b2.slice(11, 16) : null };
         base = b2;
       }
-      if (!base && p.start) base = U.stamp(p.start.date, p.start.time || '09:00');
+      if (!base && p.start) { const s2 = p.start.utc ? U.stampAddMin(U.stamp(p.start.date, p.start.time || '00:00'), localShift(p.start.date)) : U.stamp(p.start.date, p.start.time || '00:00'); base = s2; }
       if (!base) base = U.TODAY + 'T09:00';
       const t = {
         id: DS.uid('t'), title: p.summary || '未命名待办', notes: p.desc || '', cal: target, priority: 0, tags: [],
         due, repeat: p.repeat && p.repeat.freq ? { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: p.repeat.byWeekday || [], until: p.repeat.until || null, count: p.repeat.count || null } : null,
-        allocs: [], reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: U.stampAddMin(base, (r.minsBefore || 0)) })),
+        allocs: [], reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: r.at || U.stampAddMin(base, (r.minsBefore || 0)) })),
         subtasks: [], attach: [], done: p.status === 'COMPLETED', doneAt: p.status === 'COMPLETED' ? U.TODAY : null, icsUid: p.uid,
       };
-      if (t.repeat) { t.occStart = due.date || U.TODAY; t.occDone = {}; }
+      if (t.repeat) {
+        /* S39: DTSTART is the rule anchor when the file supplies one; the due date is
+           only a fallback. A DTSTART that is not an instance is reported, not guessed. */
+        const anchor = p.start && p.start.date ? p.start.date : null;
+        t.occStart = anchor || due.date || U.TODAY;
+        t.occDone = {};
+        if (anchor && !DS.repMatch(t.repeat, anchor, anchor)) { t.anchorNotInstance = anchor; }
+      }
       DS.D.todos.push(t);
       added.push({ kind: 'todo', obj: t, uid: p.uid });
     });
     /* record only the UIDs actually written; skipped duplicates/unsupported rows never enter */
+    /* S48: the import result must follow the real write. On refusal no object and no
+       UID record stays behind, and the result says so instead of reporting success. */
+    if (!DS.persist()) {
+      added.slice().reverse().forEach((a) => {
+        if (a.kind === 'event') DS.D.events = DS.D.events.filter((x) => x.id !== a.obj.id);
+        else DS.D.todos = DS.D.todos.filter((x) => x.id !== a.obj.id);
+      });
+      DS.D.importedUIDs = Array.from(new Set((DS.D.importedUIDs || []).filter((u) => !added.some((a) => a.uid === u))));
+      DS.render();
+      DS.toast('本地存储写入失败：导入没有保存，' + added.length + ' 个对象已回滚。请检查浏览器存储权限后重试。', null, null, { ttl: 8000 });
+      return;
+    }
     DS.D.importedUIDs = Array.from(new Set([].concat(DS.D.importedUIDs || [], added.map((a) => a.uid).filter(Boolean))));
-    DS.persist(); DS.render();
+    DS.render();
     resultImport(name, added, dup, problems, total, unsupported, failed);
   }
 
@@ -435,7 +465,17 @@
         (d.todos || []).concat(d.events || []).forEach((o) => {
           (o.tags || []).forEach((g) => { if (!tagIds.has(g)) errs.push('「' + (o.title || o.id) + '」引用了不存在的标签'); });
         });
-        (d.trash || []).forEach((x) => { const o = x.todo || x.event; if (o && o.cal && !calIds.has(o.cal)) errs.push('回收站对象引用了不存在的日历（恢复时会要求重新选择）'); });
+        /* S08: a trashed object keeps its original calendar reference even after the
+           calendar is gone — that is a legal state the product itself produces, and
+           restore asks for a new calendar. It must not reject the backup. Live objects
+           still have to resolve, and every trash reference to an existing calendar is
+           also checked; only a missing calendar on a trash item is tolerated. */
+        (d.trash || []).forEach((x) => {
+          const o = x.todo || x.event; if (!o) return;
+          const kids = x.children || [];
+          const tagOf = [o].concat(kids);
+          tagOf.forEach((g) => (g.tags || []).forEach((gid) => { if (!tagIds.has(gid)) errs.push('回收站对象「' + (g.title || '未命名') + '」引用了不存在的标签'); }));
+        });
       }
     }
     if (errs.length) {
@@ -474,7 +514,8 @@
           close();
           DS.confirmAction('确认替换全部数据？', '当前 ' + DS.D.todos.filter((t) => !t.parentId).length + ' 条待办与 ' + DS.D.events.length + ' 个日程会被这份备份覆盖。', '替换', () => {
             const before = DS.snapshot();
-            const ok = DS.applyData(JSON.parse(JSON.stringify(d)));
+            const res = DS.applyData(JSON.parse(JSON.stringify(d)));
+            const ok = res && res.ok;
             if (!ok) {
               /* the in-memory data was replaced but nothing was stored: say that plainly
                  instead of reporting a successful restore (G/B10a) */
@@ -483,8 +524,15 @@
               DS.toast('本地存储写入失败：备份没有写入，当前数据保持在恢复前的状态。请检查浏览器存储权限或空间后重试。', null, null, { ttl: 8000 });
               return;
             }
+            /* S66/S67: this Undo belongs to the dataset it just replaced. It is only
+               valid while no later write happened; once anything was added, refused —
+               never silently overwritten. It also clears every older Undo/Detail that
+               pointed at the previous dataset. */
+            const revAtRestore = DS.dataRev();
+            DS.clearToasts(false); /* drop Undo callbacks bound to the old dataset (S66) */
             DS.render();
             DS.toast('已恢复备份', '撤销本次恢复', () => {
+              if (!DS.revisionGuard(revAtRestore, '恢复之后已经有了新的修改；撤销恢复会覆盖这些修改，因此不再可用')) return;
               const backOk = DS.applyData(before);
               DS.render();
               if (!backOk) DS.toast('撤销写入失败：页面已回到恢复前的数据，但本地存储未更新', null, null, { ttl: 7000 });

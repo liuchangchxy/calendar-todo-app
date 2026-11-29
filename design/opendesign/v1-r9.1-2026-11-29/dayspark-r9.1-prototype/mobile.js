@@ -54,11 +54,15 @@
   function nowNext() {
     const now = U.nowMin();
     const items = DS.agenda(U.TODAY).filter((a) => !a.allDay);
-    const cur = items.find((a) => {
-      const end = a.kind === 'event' ? ((a.seg && a.seg.endMin) || 1440) : a.kind === 'alloc' ? (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? 1440 : U.mins(a.alloc.end)) : U.mins(a.at);
-      return U.mins(a.at) <= now && now < end;
-    });
-    const next = items.find((a) => U.mins(a.at) > now);
+    /* S11: judge on the item's real clipped segment for TODAY, never its raw clock */
+    const segEnd = (a) => {
+      if (a.kind === 'event') return a.seg ? a.seg.endMin : 1440;
+      if (a.kind === 'alloc') return a.seg ? a.seg.eMin : (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? 1440 : U.mins(a.alloc.end));
+      return U.mins(a.at);
+    };
+    const startMin = (a) => (a.kind === 'alloc' && a.seg ? a.seg.sMin : U.mins(a.at));
+    const cur = items.find((a) => startMin(a) <= now && now < segEnd(a));
+    const next = items.find((a) => startMin(a) > now);
     return { cur, next };
   }
 
@@ -91,9 +95,11 @@
       const title = a.kind === 'event' ? a.ev.title : a.todo.title;
       const when = a.kind === 'event' ? a.at + '–' + (a.ev.allDay ? '全天' : a.ev.end.slice(11, 16))
         : a.kind === 'alloc' ? a.at + '–' + a.alloc.end + ' · 计划' : '截止 ' + a.at;
+      const nowOcc = a.kind === 'event' ? (a.occDate || '') : a.kind === 'alloc' ? (a.alloc.occDate || '') : U.TODAY;
+      const nowAlloc = a.kind === 'alloc' ? (a.alloc.id || '') : '';
       nowCard = '<div class="m-nowcard" style="' + DS.catVars(calId) + '">' +
         '<span class="k">' + I('clock', 11) + (cur ? '正在进行 · 现在 ' + U.clock(now) : '接下来 ' + a.at) + '</span>' +
-        '<button class="n" type="button" data-nowopen="' + (a.kind === 'event' ? 'event:' : 'todo:') + (a.kind === 'event' ? a.ev.id : a.todo.id) + '">' + esc(title) + '</button>' +
+        '<button class="n" type="button" data-nowopen="' + (a.kind === 'event' ? 'event:' : 'todo:') + (a.kind === 'event' ? a.ev.id : a.todo.id) + '" data-now-occ="' + nowOcc + '" data-now-alloc="' + nowAlloc + '">' + esc(title) + '</button>' +
         '<span class="m">' + when + ' · ' + esc(DS.calName(calId)) + '</span></div>';
     } else {
       nowCard = '<div class="m-nowcard plain"><span class="k">现在 ' + U.clock(now) + '</span><span class="n">今天没有进行中的日程</span><span class="m">空白也是今天的一部分。</span></div>';
@@ -151,7 +157,9 @@
     root.querySelectorAll('[data-mgo-todo]').forEach((b) => b.onclick = () => { DS.mobileSwitch('todo'); DS.render(); });
     root.querySelectorAll('[data-nowopen]').forEach((b) => b.onclick = () => {
       const [k, id] = b.dataset.nowopen.split(':');
-      if (k === 'event') DS.openEventDetail(id, U.TODAY); else DS.openTodoDetail(id);
+      const occ = b.dataset.nowOcc || null;
+      /* S12: the Now card opens the real occurrence and plan it names, not today's guess */
+      if (k === 'event') DS.openEventDetail(id, occ || U.TODAY); else DS.openTodoDetail(id, occ, b.dataset.nowAlloc || null);
     });
     root.querySelectorAll('[data-ev]').forEach((b) => b.onclick = () => DS.openEventDetail(b.dataset.ev, b.dataset.evdate));
     root.querySelectorAll('[data-td]').forEach((b) => b.onclick = () => DS.openTodoDetail(b.dataset.td, b.dataset.occ || b.dataset.tddate || null, b.dataset.alloc || null));
@@ -194,18 +202,28 @@
       return '<button class="m-grp" type="button" data-mtg="' + key + '" aria-expanded="' + on + '">' + I(on ? 'chevD' : 'chevR', 12) + '<span>' + label + '</span><span class="ct">' + list.length + '</span></button>' +
         (on ? list.map((t) => mRow(t, opts.date ? { date: opts.date } : {})).join('') : '');
     };
+    /* S15: rows just completed here keep their place for the window, drawn done,
+       with Undo — the same completion contract as Desktop, on one shared record. */
+    const recentAll = DS.recentDone(null);
+    const isRecent = (t) => recentAll.some((r) => r.id === t.id);
+    const pin = (key) => recentAll.filter((r) => r.group === key).map((r) => DS.todo(r.id)).filter((t) => t && pass(t));
+    /* a pinned row is drawn done and counts in its old group, exactly once */
+    const merged = (list, key) => {
+      const p = pin(key).filter((t) => !list.includes(t));
+      return p.concat(list);
+    };
     let out = '';
     if (S.todoMode === 'all') {
-      const active = DS.D.todos.filter((t) => !t.parentId && (t.repeat ? true : !t.done)).filter(pass);
+      const active = DS.D.todos.filter((t) => !t.parentId && (t.repeat ? true : (!t.done || isRecent(t)))).filter(pass);
       /* every item lands in exactly one group; a recurring series whose own due date
          is in the past still appears, instead of silently dropping out (R35) */
-      const dueToday = active.filter((t) => DS.isDueToday(t));
-      const overdue = active.filter((t) => !DS.isDueToday(t) && DS.isOverdue(t) && !(t.repeat && DS.isDueToday(t)));
-      const series = active.filter((t) => t.repeat && !DS.isDueToday(t) && !DS.isOverdue(t));
-      const later = active.filter((t) => !t.repeat && !DS.isDueToday(t) && !DS.isOverdue(t) && DS.dueDate(t) && DS.dueDate(t) > U.TODAY);
-      const none = active.filter((t) => !t.repeat && !DS.isDueToday(t) && !DS.isOverdue(t) && !DS.dueDate(t));
+      const dueToday = active.filter((t) => DS.isDueToday(t) || (pin('today').includes(t)));
+      const overdue = active.filter((t) => !dueToday.includes(t) && ((DS.isOverdue(t) && !(t.repeat && DS.isDueToday(t))) || pin('overdue').includes(t)));
+      const series = active.filter((t) => !dueToday.includes(t) && !overdue.includes(t) && t.repeat);
+      const later = active.filter((t) => !dueToday.includes(t) && !overdue.includes(t) && !t.repeat && DS.dueDate(t) && DS.dueDate(t) >= U.TODAY);
+      const none = active.filter((t) => !dueToday.includes(t) && !overdue.includes(t) && !later.includes(t) && !t.repeat && !DS.dueDate(t));
       out = grp('overdue', '逾期', overdue) + grp('today', '今天截止', dueToday) + grp('series', '重复系列', series) + grp('later', '之后', later) + grp('none', '无截止', none);
-      const done = DS.D.todos.filter((t) => !t.parentId && !t.repeat && t.done).filter(pass);
+      const done = DS.D.todos.filter((t) => !t.parentId && !t.repeat && t.done && !isRecent(t)).filter(pass);
       if (S.showDone && done.length) out += grp('done', '已完成', done, { open: false, done: true });
     } else if (S.todoMode === 'unscheduled') {
       const arr = DS.unscheduled().filter(pass);
@@ -214,8 +232,11 @@
     } else {
       const onDay = (t) => (t.repeat ? DS.repMatch(t.repeat, t.occStart, S.browse) : t.due.date === S.browse);
       const arr = DS.D.todos.filter((t) => !t.parentId && onDay(t) && !DS.isDone(t, S.browse)).filter(pass);
-      const done = DS.D.todos.filter((t) => !t.parentId && onDay(t) && DS.isDone(t, S.browse)).filter(pass);
-      out = arr.map((t) => mRow(t, t.repeat ? { date: S.browse } : {})).join('') + (done.length ? grp('done', '已完成', done, { open: false, done: true, date: S.browse }) : '');
+      const pinned = recentAll.filter((r) => r.occ === S.browse).map((r) => DS.todo(r.id)).filter((t) => t && onDay(t) && pass(t));
+      const done = DS.D.todos.filter((t) => !t.parentId && onDay(t) && DS.isDone(t, S.browse) && !pinned.includes(t)).filter(pass);
+      out = arr.map((t) => mRow(t, t.repeat ? { date: S.browse } : {})).join('') +
+        pinned.map((t) => mRow(t, { date: S.browse, done: true })).join('') +
+        (done.length ? grp('done', '已完成', done, { open: false, done: true, date: S.browse }) : '');
     }
     if (!out.trim()) out = '<div class="empty"><b>没有匹配的待办</b><p>' + (S.todoMode === 'due' ? U.md(S.browse) + ' 没有截止事项。可以在日历里换一天。' : '清除筛选，或从下方创建一条。') + '</p></div>';
     return out;
@@ -336,8 +357,8 @@
         onMount: (root2, close) => {
           root2.querySelectorAll('[data-a]').forEach((btn) => btn.onclick = () => {
             const a = btn.dataset.a; close();
-            if (a === 'event') DS.openComposer('event', 'calendar', { date: d, slot: { start: st, end: en } });
-            else if (a === 'todo') DS.openComposer('todo', 'calendar', { date: d, slot: { start: st, end: en } });
+            if (a === 'event') DS.openComposer('event', 'calendar', { date: d, slot: { start: st, end: en }, create: true });
+            else if (a === 'todo') DS.openComposer('todo', 'calendar', { date: d, slot: { start: st, end: en }, create: true });
             else DS.mobilePlanSheet({ date: d, start: st, end: en });
           });
         },
@@ -345,7 +366,7 @@
     });
     root.querySelectorAll('[data-ev]').forEach((b) => b.onclick = () => DS.openEventDetail(b.dataset.ev, b.dataset.evdate));
     root.querySelectorAll('[data-td]').forEach((b) => b.onclick = () => DS.openTodoDetail(b.dataset.td, b.dataset.occ || b.dataset.tddate || null, b.dataset.alloc || null));
-    root.querySelectorAll('[data-mfab]').forEach((b) => b.onclick = () => DS.openComposer('event', 'calendar', { date: S.browse }));
+    root.querySelectorAll('[data-mfab]').forEach((b) => b.onclick = () => DS.openComposer('event', 'calendar', { date: S.browse, create: true }));
     restoreScroll(root);
   };
 

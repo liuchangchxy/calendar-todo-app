@@ -62,12 +62,18 @@
     const origin = S.search.origin || (DS.isMobile() ? S.mobTab : S.view) || 'today';
     const ret = { q, sel: S.search.sel, shown: S.search.shown || 8, scroll: (document.getElementById('search-res') || {}).scrollTop || 0, origin };
     S.search.open = false;
+    /* S35: one return record, consumed by closeComposer / discardDraft, so
+       cancelling a search-created draft restores the query, selection, scroll
+       and source workspace it came from. */
+    S.search.return = ret;
     S.searchReturn = ret;
     const work = origin === 'todo' ? 'todo' : origin === 'calendar' ? 'calendar' : 'today';
     if (DS.isMobile()) S.mobTab = work; else S.view = work;
     /* the title is carried in; dates follow context (Calendar = Browse Date) */
     const ctx = kind === 'event' ? { date: origin === 'calendar' ? S.browse : U.TODAY } : {}; /* R15 */
-    DS.openComposer(kind, work, { ...ctx, title: q });
+    /* S36: creating from Search is an explicit new object; a live draft of another
+       type must go through the same keep/discard confirmation as every other entry */
+    DS.openComposer(kind, work, { ...ctx, title: q, create: true });
     setTimeout(() => {
       const el = document.querySelector('[data-draft] [data-title], .m-cdraft [data-title]');
       if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
@@ -90,11 +96,12 @@
     const query = String(q || '').trim();
     if (!query) return out;
     DS.D.todos.forEach((t) => {
-      if (t.parentId && !textHit(t.title, query)) return;
       const titleTier = hitTier(t.title, query);
       const tagHit = (t.tags || []).some((id) => textHit(DS.tagName(id), query));
       const calHit = textHit(DS.calName(t.cal), query);
       const noteHit = textHit(t.notes, query);
+      /* S37: sub-tasks are searchable by every frozen field — title, notes, tags,
+         calendar name — not by title alone */
       if (!titleTier && !tagHit && !calHit && !noteHit) return;
       const score = titleTier * 20 + (tagHit ? 8 : 0) + (calHit ? 7 : 0) + (noteHit ? 4 : 0) + (t.done ? -10 : 0);
       out.todos.push({ kind: 'todo', id: t.id, obj: t, score, rank: t.done ? 1 : 0, when: t.due && t.due.date ? U.stamp(t.due.date, '00:00') : '' });
@@ -182,6 +189,8 @@
       const tmp = document.createElement('div');
       tmp.innerHTML = q ? DS.searchResultsHTML(DS.searchAll(q), q) : DS.searchEmptyHTML();
       const fresh = tmp.firstElementChild;
+      /* the query these rows were actually painted for (S33/S34) */
+      DS.searchPaintedQ = q;
       if (old) c.replaceChild(fresh, old); else c.appendChild(fresh);
       c.querySelectorAll('.search-res').forEach((el, i) => { if (i > 0) el.remove(); });
       if (keepTop) fresh.scrollTop = keepTop;
@@ -199,9 +208,14 @@
 
     const bindResults = (scope) => {
       scope.querySelectorAll('[data-si]').forEach((b) => b.onclick = () => {
-        /* only act on the current query's results, never a stale list (H02) */
+        /* S33: only act on the current query's live results. A row clicked while a
+      new query is still inside its debounce belongs to the query it was drawn from;
+      verify both the query generation and the object identity before opening. */
+        const qNow = S.search.q.trim();
+        if (qNow !== (DS.searchPaintedQ == null ? qNow : DS.searchPaintedQ)) return;
         const it = (DS.searchFlat || [])[+b.dataset.si];
-        if (it) DS.openSearchItem(it);
+        if (!it || it.id !== b.dataset.id) return;
+        DS.openSearchItem(it);
       });
       scope.querySelectorAll('[data-new]').forEach((b) => b.onclick = () => DS.searchCreate(b.dataset.new, S.search.q.trim()));
     };
@@ -216,16 +230,24 @@
 
     inp.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); DS.closeSearch(); return; }
-      const flat = DS.searchFlat || [];
-      const shownMax = Math.min(flat.length, S.search.shown || 8) - 1;
-      if (e.key === 'ArrowDown') { e.preventDefault(); S.search.sel = Math.min(shownMax, S.search.sel + 1); paintSel(); }
-      if (e.key === 'ArrowUp') { e.preventDefault(); S.search.sel = Math.max(0, S.search.sel - 1); paintSel(); }
+      /* S34: keyboard actions only ever see the results of the CURRENT query. If
+         the text changed and the debounce has not painted yet, paint synchronously
+         first — never select from a stale flat list. */
+      const syncFlat = () => {
+        const q = S.search.q.trim();
+        if (DS.searchPaintedQ !== q) paint(true);
+      };
+      const shownMax = Math.min((DS.searchFlat || []).length, S.search.shown || 8) - 1;
+      if (e.key === 'ArrowDown') { e.preventDefault(); syncFlat(); S.search.sel = Math.min(Math.min((DS.searchFlat || []).length, S.search.shown || 8) - 1, S.search.sel + 1); paintSel(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); syncFlat(); S.search.sel = Math.max(0, S.search.sel - 1); paintSel(); }
       if (e.key === 'Enter') {
         e.preventDefault();
         clearTimeout(DS._searchTimer);
-        /* Enter during a pending debounce must not open a stale result */
+        /* Enter during a pending debounce must not open a stale result: paint the
+           current query first, then read from that list */
         const mySeq = ++DS._seq;
         paint();
+        const flat = DS.searchFlat || [];
         const it = flat[S.search.sel];
         if (it) DS.openSearchItem(it);
       }

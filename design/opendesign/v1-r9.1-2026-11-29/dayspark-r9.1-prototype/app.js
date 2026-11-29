@@ -186,6 +186,9 @@
       return;
     }
     if (typing || overlayOpen || S.search.open) return;
+    /* S65: shortcuts act only in a real workspace. Settings / Account / AI are
+       auxiliary surfaces — N/E there would create a draft nobody can see. */
+    if (S.settings.open || S.accountOpen || S.aiOpen || S.aux) return;
     if (e.key === 'n' || e.key === 'N') {
       const origin = S.view === 'calendar' ? 'calendar' : S.view === 'todo' ? 'todo' : 'today';
       if (DS.isMobile()) DS.openComposer(origin === 'calendar' ? 'event' : 'todo', origin);
@@ -208,11 +211,38 @@
   const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (S.theme === 'system') DS.render(); });
   let lastW = window.innerWidth;
+  /* S62: crossing the mobile boundary must carry the current workspace, the open
+     object/instance and the draft across, not jump to a default page. The mobile
+     stack is rebuilt from the desktop detail (and vice versa) so a resize keeps the
+     user exactly where they were. */
+  function syncDetailAcrossModes(wasMobile) {
+    const nowMobile = DS.isMobile();
+    if (wasMobile === nowMobile) return;
+    if (nowMobile) {
+      S.mobTab = S.view === 'todo' || S.view === 'calendar' ? S.view : (S.view || 'today');
+      S.mobStack = [];
+      if (S.detail) {
+        S.mobStack.push({ kind: 'root', tab: S.mobTab });
+        S.mobStack.push({ kind: S.detail.kind + '-detail', id: S.detail.id, date: S.detail.date || null, allocId: S.detail.allocId || null, trail: S.detail.trail || [] });
+      }
+    } else {
+      if (S.mobStack && S.mobStack.length) {
+        const top = S.mobStack[S.mobStack.length - 1];
+        if (top && /-detail$/.test(top.kind)) {
+          S.detail = { kind: top.kind.replace('-detail', ''), id: top.id, date: top.date || null, allocId: top.allocId || null, trail: top.trail || [], from: { view: S.view, browse: S.browse, todoMode: S.todoMode } };
+        }
+        S.view = (S.mobStack[0] && S.mobStack[0].tab) || S.view || 'today';
+      }
+      S.mobStack = [];
+    }
+  }
   window.addEventListener('resize', () => {
     const mode = DS.isMobile() ? 'm' : 'd';
     const w = window.innerWidth;
     if (DS._mode !== mode || Math.abs(w - lastW) > 1) {
+      const wasMobile = DS._mode === 'm';
       lastW = w; DS._mode = mode;
+      syncDetailAcrossModes(wasMobile);
       if (!S.search.open && !S.overlay) DS.render();
     }
   });

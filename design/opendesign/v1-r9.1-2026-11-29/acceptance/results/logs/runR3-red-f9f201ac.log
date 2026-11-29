@@ -1,0 +1,31 @@
+RED S01 weekly COUNT=3 counts only real occurrences :: ["2026-11-25","2026-11-30"]
+RED S02 monthly COUNT skips months without the anchor day :: ["2027-01-31","2027-03-31"]
+RED S03 yearly COUNT skips non-leap years :: ["2028-02-29"]
+GREEN S04 histories are not capped at 400
+GREEN S04 a long history is counted exactly, not truncated
+GREEN T01 EXDATE removes every segment of a cross-midnight instance
+RED S04 the occurrence picker pages instead of truncating at 40 :: {"rows":40,"pages":0}
+RED S05 a series stays in the inventory after one instance is done :: false
+GREEN S10 a plan that already ended is not active
+RED S11 a 23:00–01:00 plan has distinct day segments :: {"__err":"TypeError: DS.allocSeg is not a function\n    at <anonymous>:7:17\n    at <anonymous>:10:7"}
+RED S16/S45 the shared gate refuses a completed plain todo :: {"__err":"TypeError: DS.canArrange is not a function\n    at <anonymous>:1:63\n    at <anonymous>:1:113"}
+RED S19 turning repeat off offers a working Undo :: {"off":true,"back":{"rule":false,"hist":0}}
+RED S22 undoing one occurrence deletion keeps the other excluded :: {"after":[],"want":["2026-11-30"]}
+RED S23 undoing one tag removal keeps the other removed :: {"tags":["tg1","tg2"],"want":["tg1"]}
+RED S25 seven live Undos all survive :: 6
+RED S61 a three-level detail trail returns level by level :: ["z-c","z-b",null]
+GREEN S26 setup — an existing draft is opened
+RED S26 slot create does not overwrite an existing draft :: {"title":"保留草稿","start":"2026-12-01T00:00","allocs":3}
+GREEN S32 NLP 23:30 ends next day, never 24:00
+RED S37 a sub-task is searchable by notes, tag and calendar :: false
+RED T04 a failed completion rolls back and reports failure :: {"returned":true,"done":true}
+RED S66/S67 dataset swaps invalidate older Undos :: {"rev":"undefined","guard":"undefined"}
+RED S38 a no-due absolute reminder survives export/import :: 
+RED S39 a repeating todo exports its real anchor as DTSTART :: 
+RED S41 TZID on DTEND is noticed :: 
+RED S42 RELATED=END is reported, not silently converted :: false
+GREEN S44 a date-only due gets no invented relative reminder
+RED S53 undoing a new default calendar is refused when it became default :: false
+RED S69 tag-creation Undo is blocked while objects reference the tag :: false
+RED T06 deleting a calendar that only holds a cross-calendar child handles it :: {"asked":false,"bad":1,"childTrashed":false}
+SUMMARY-RED {"red":23,"green":7}

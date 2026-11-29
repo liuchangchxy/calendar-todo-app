@@ -16,11 +16,11 @@ R04 CONFIRM ok
 R04 CLEANED {"tag":false,"refs":[{"id":"evA2","tags":[],"kids":[]},{"id":"pB","tags":[],"kids":[{"id":"cB1","tags":[]}]},{"id":"tx1","tags":[],"kids":[]},{"id":"ex1","tags":[],"kids":[]}]}
 R04 RESTORED {"restored":"evA2","tags":[],"kidTags":[],"ghostChip":0}
 R04 UNDO undo
-R08 LAYOUT {"occDate":"2026-12-06","notesRO":true,"rmDisabled":null,"rmPresent":false,"titleRO":true}
+R08 LAYOUT {"occDate":"2026-12-07","notesRO":true,"rmDisabled":null,"rmPresent":false,"titleRO":true}
 R08 CLICK NOTES {"notes":"系列备注","toast":"备注属于整个系列；本次只读，请切到系列设置修改"}
 R08 ATTACH {"before":1,"after":1,"changed":false,"note":"no-remove-btn"}
 B15 SERIES {"scope":null}
-B15 BACK {"scope":"2026-12-06"}
+B15 BACK {"scope":"2026-12-07"}
 SERIES WRITE 改过的系列备注
 DEFAULT SETUP "clicked"
 DEFAULT ASK {"title":"新的默认日历","body":"新的默认日历\n\n「日历 C」是默认日历。删除前请选一个接替它的日历；新建对象会归到这里。\n\n个人\n工作\n家事\n健康\n生活\n学习\n日历 B\n日历 A\n取消","choices":["personal","work","home","health","life","study","calB","calA"]}

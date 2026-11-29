@@ -72,14 +72,20 @@
       const pinnedO = recentFor('overdue'), pinnedT = recentFor('today');
       const active = live.filter((t) => isActiveGroup(t) || pinnedO.some((r) => r.id === t.id) || pinnedT.some((r) => r.id === t.id) || isRecentDone(t)).filter(pass);
       const done = DS.D.todos.filter((t) => !t.parentId && (t.repeat ? false : t.done) && !isRecentDone(t)).filter(pass);
-      const liveActive = active.filter((t) => !isRecentDone(t));
+      /* S05: a just-completed plain row is pinned in place, but a SERIES is not
+         "done" as an object — completing one instance must never remove the series
+         from its group for the 5s window (or after it). */
+      const liveActive = active.filter((t) => !(isRecentDone(t) && !t.repeat));
       /* every live item is assigned to exactly one group; a recurring series is
-         never dropped just because its own due date is in the past (R35) */
-      const overdue = liveActive.filter((t) => pinnedO.some((r) => r.id === t.id) || (DS.isOverdue(t) && !DS.isDueToday(t) && !DS.isDone(t)));
-      const today = liveActive.filter((t) => !overdue.includes(t) && (pinnedT.some((r) => r.id === t.id) || (DS.isDueToday(t) && !DS.isDone(t))));
-      const series = liveActive.filter((t) => t.repeat && !overdue.includes(t) && !today.includes(t) && !DS.isDone(t));
-      const later = liveActive.filter((t) => !t.repeat && !overdue.includes(t) && !today.includes(t) && DS.dueDate(t) && DS.dueDate(t) > U.TODAY && !DS.isDone(t));
-      const none = liveActive.filter((t) => !t.repeat && !overdue.includes(t) && !today.includes(t) && !later.includes(t) && !DS.dueDate(t) && !DS.isDone(t));
+         never dropped just because its own due date is in the past (R35).
+         S05: completion belongs to an instance, never to the series — a series whose
+         today instance is done is still an active series and stays in 重复系列. */
+      const isDoneToday = (t) => (t.repeat ? DS.isDone(t, U.TODAY) : !!t.done);
+      const overdue = liveActive.filter((t) => pinnedO.some((r) => r.id === t.id) || (DS.isOverdue(t) && !DS.isDueToday(t) && !isDoneToday(t)));
+      const today = liveActive.filter((t) => !overdue.includes(t) && (pinnedT.some((r) => r.id === t.id) || (DS.isDueToday(t) && !isDoneToday(t))));
+      const series = liveActive.filter((t) => t.repeat && !overdue.includes(t) && !today.includes(t));
+      const later = liveActive.filter((t) => !t.repeat && !overdue.includes(t) && !today.includes(t) && DS.dueDate(t) && DS.dueDate(t) > U.TODAY && !t.done);
+      const none = liveActive.filter((t) => !t.repeat && !overdue.includes(t) && !today.includes(t) && !later.includes(t) && !DS.dueDate(t) && !t.done);
       /* pinned rows keep their original group, not just the two named above */
       const pinLater = recentFor('later').filter((t) => !overdue.includes(t) && !today.includes(t));
       const pinNone = recentFor('none').filter((t) => !overdue.includes(t) && !today.includes(t) && !pinLater.includes(t));
@@ -193,7 +199,7 @@
       S.exp[k] = !cur; DS.persist(); DS.render();
     });
     root.querySelectorAll('[data-empty-new]').forEach((b) => b.onclick = () => DS.openComposer('todo', 'todo'));
-    root.querySelectorAll('[data-new-due]').forEach((b) => b.onclick = () => DS.openComposer('todo', 'todo', { due: { hasTime: false, date: S.browse, time: null } }));
+    root.querySelectorAll('[data-new-due]').forEach((b) => b.onclick = () => DS.openComposer('todo', 'todo', { due: { hasTime: false, date: S.browse, time: null }, create: true }));
     root.querySelectorAll('[data-plan]').forEach((b) => b.onclick = () => {
       S.detail = null; S.view = 'calendar'; S.calView = 'week'; S.planOpen = true; DS.render();
     });

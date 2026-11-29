@@ -9,16 +9,43 @@
   const I = DS.icon, esc = DS.esc;
 
   /* ---------------- shared bits ---------------- */
+  /* S57: for a series opened on a specific occurrence, the due shown here is the
+     derived due of that instance (same clock, that day), not the series anchor's
+     original date. The rule itself stays in the series settings. */
+  function derivedDue(t, date) {
+    const d = t.due;
+    if (!d || !d.date) return null;
+    const day = t.repeat ? (date || null) : null;
+    if (!day) return null;
+    return { date: day, hasTime: d.hasTime, time: d.time };
+  }
   function dueLine(t, date) {
     const d = t.due;
     if (!d || !d.date) return '<span class="mut">没有截止</span>';
+    const derived = derivedDue(t, date);
+    const shown = derived || d;
     const over = DS.isOverdue(t, date) && !DS.isDone(t, date);
-    const txt = d.hasTime ? U.md(d.date) + ' ' + d.time : U.md(d.date) + ' · 仅日期';
-    return '<span class="' + (over ? 'tx-err' : 'tx-warn') + '">' + esc(txt) + '</span>' + (over ? '<span class="tx-err tagtext">已逾期</span>' : '');
+    const txt = shown.hasTime ? U.md(shown.date) + ' ' + shown.time : U.md(shown.date) + ' · 仅日期';
+    return '<span class="' + (over ? 'tx-err' : 'tx-warn') + '">' + esc(txt) + '</span>' + (derived ? '<span class="tagtext mut">本次派生</span>' : '') + (over ? '<span class="tx-err tagtext">已逾期</span>' : '');
   }
   function allocLines(t, only) {
     const list = (only || t.allocs || []).slice().sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
     return list;
+  }
+  /* S59: a plan ending on more than one day later is not "次日". Name the real
+     relation: 次日 only when the end date is exactly the start's next day. */
+  function endLabel(a) {
+    const days = DS.allocDates(a).length;
+    if (days <= 1) return '';
+    if (days === 2) return '次日';
+    return days + ' 天后（第 ' + days + ' 天）';
+  }
+  /* B14/S60: the plan segment the user actually clicked, whatever surface opened it:
+     desktop pane (S.detail.allocId) or the mobile page (mobStack top). */
+  function allocFocus(id) {
+    if (S.detail && S.detail.allocId === id) return true;
+    const top = (S.mobStack || [])[S.mobStack.length - 1];
+    return !!(top && top.allocId === id);
   }
   function attachList(list, opts) {
     opts = opts || {};
@@ -59,9 +86,13 @@
     /* subtasks are real child todos, with their own detail */
     const children = DS.D.todos.filter((x) => x.parentId === t.id);
     const subs = '<div class="section"><div class="section-h"><b>子任务</b><span class="ct">' + children.filter((c) => c.done).length + '/' + children.length + '</span></div>' +
-      (children.length ? '<div class="sub-list">' + children.map((c) =>
-        '<div class="sub-row' + (c.done ? ' done' : '') + '"><button class="ck' + (c.done ? ' on' : '') + '" type="button" data-subck="' + c.id + '" aria-label="' + (c.done ? '取消完成 ' : '完成 ') + esc(c.title) + '">' + (c.done ? I('check', 9) : '') + '</button>' +
-        '<button class="t" type="button" data-subopen="' + c.id + '">' + esc(c.title) + '</button><span class="w3">子待办 · 继承「' + esc(DS.calName(c.cal)) + '」</span></div>').join('') + '</div>' : '') +
+      (children.length ? '<div class="sub-list">' + children.map((c) => {
+        /* S21: a repeating child has per-occurrence completion; the parent row shows
+           today's real state, and its checkbox asks when the instance is not fixed. */
+        const cDone = DS.isDone(c, U.TODAY);
+        return '<div class="sub-row' + (cDone ? ' done' : '') + '"><button class="ck' + (cDone ? ' on' : '') + '" type="button" data-subck="' + c.id + '" aria-label="' + (cDone ? '取消完成 ' : '完成 ') + esc(c.title) + '">' + (cDone ? I('check', 9) : '') + '</button>' +
+          '<button class="t" type="button" data-subopen="' + c.id + '">' + esc(c.title) + '</button><span class="w3">' + (c.repeat ? '重复子待办 · ' + esc(DS.repLabel(c.repeat)) : '子待办') + ' · 继承「' + esc(DS.calName(c.cal)) + '」</span></div>';
+      }).join('') + '</div>' : '') +
       '<div class="sub-add"><input data-subnew placeholder="添加子任务，回车创建" aria-label="新子任务标题"><button class="btn sm" type="button" data-subadd>添加</button></div>' +
       '<div class="ok-note">子任务是独立的待办；继承父待办的日历，不继承截止、安排、优先级、提醒。</div></div>';
 
@@ -69,7 +100,7 @@
     const allocRow = '<div class="section"><div class="section-h"><b>计划执行</b>' + (scopeThis ? '<span class="ct">仅 ' + esc(U.mdShort(occDate)) + ' 这一次</span>' : '') + '<button type="button" data-f="alloc">' + (plans.length ? '新增' : '+ 安排时间') + '</button></div>' +
       (plans.length
         ? '<div class="alloc-list">' + allocLines(t, plans).map((a) =>
-          '<div class="alloc-row' + (S.detail && S.detail.allocId === a.id ? ' focus' : '') + '"><button class="t" type="button" data-alloc="' + a.id + '"><b>' + esc(U.md(a.date)) + '</b><span>' + a.start + '–' + a.end + (a.endDate && a.endDate !== a.date ? ' · 次日 ' + esc(U.mdShort(a.endDate)) : '') + '</span></button>' +
+          '<div class="alloc-row' + (allocFocus(a.id) ? ' focus' : '') + '"><button class="t" type="button" data-alloc="' + a.id + '"><b>' + esc(U.md(a.date)) + '</b><span>' + a.start + '–' + a.end + (a.endDate && a.endDate !== a.date ? ' · ' + esc(endLabel(a)) + ' ' + esc(U.mdShort(a.endDate)) : '') + '</span></button>' +
           '<span class="dur">' + U.durTxt(a.start, a.end) + (a.endDate && a.endDate !== a.date ? ' · 跨日' : '') + '</span>' +
           '<button class="iconbtn sm" type="button" data-allocrm="' + a.id + '" aria-label="取消这段计划">' + I('x', 13) + '</button></div>').join('') + '</div>'
         : '<div class="ok-note">' + (scopeThis ? '这一次还没有计划执行时间。' : '还没有计划执行时间。') + '安排只影响「什么时候做」，不改截止。</div>') + '</div>';
@@ -81,7 +112,9 @@
       '<div class="section"><div class="section-h"><b>时间</b></div>' +
         (isSeries ? '<div class="scopeline"><span class="badge series">' + I('repeat', 10) + '重复待办</span><span>' + esc(DS.repLabel(t.repeat)) + '</span></div>' : '') +
         '<button class="field" type="button" data-f="due"><span class="fk">' + I('calendar', 12) + '截止</span><span class="fv">' + dueLine(t, occDate) + I('chevR', 11) + '</span></button>' +
-        '<div class="field"><span class="fk">' + I('squareCheck', 12) + '计划执行</span><span class="fv">' + ((t.allocs || []).length ? '<span>' + (t.allocs || []).length + ' 段</span>' : '<span class="mut">未安排</span>') + '</span></div>' +
+        '<div class="field"><span class="fk">' + I('squareCheck', 12) + '计划执行</span><span class="fv">' + (scopeThis
+          ? (plans.length ? '<span>本次 ' + plans.length + ' 段 · 系列共 ' + (t.allocs || []).length + ' 段</span>' : '<span class="mut">本次未安排 · 系列共 ' + (t.allocs || []).length + ' 段</span>')
+          : ((t.allocs || []).length ? '<span>' + (t.allocs || []).length + ' 段</span>' : '<span class="mut">未安排</span>')) + '</span></div>' +
         '<button class="field" type="button" data-f="repeat"><span class="fk">' + I('repeat', 12) + '重复</span><span class="fv">' + esc(DS.repLabel(t.repeat)) + I('chevR', 11) + '</span></button>' +
         '<button class="field" type="button" data-f="remind"><span class="fk">' + I('bell', 12) + '提醒</span><span class="fv">' + ((t.reminders || []).length ? t.reminders.length + ' 条 · ' + esc(U.rel(t.reminders[0].at.slice(0, 10))) + ' ' + t.reminders[0].at.slice(11, 16) : '<span class="mut">未设置</span>') + I('chevR', 11) + '</span></button>' +
       '</div>' +
@@ -121,11 +154,22 @@
     if (title) {
       const autoH = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
       autoH();
-      title.oninput = () => { t.title = title.value; autoH(); };
+      /* S18: typing edits a draft, not the stored title. Only a non-empty committed
+         value is written; clearing the field and leaving restores the saved value. */
+      const saved = t.title;
+      title.oninput = () => { autoH(); };
       const commitT = () => {
-        if (!title.value.trim()) { title.value = t.title || '未命名待办'; return; }
-        t.title = title.value.trim();
-        if (!DS.persist()) DS.toast('标题已保留在页面，但本地存储写入失败；请检查浏览器存储权限');
+        const v = title.value.trim();
+        if (!v) {
+          title.value = t.title || saved || '未命名待办';
+          autoH();
+          DS.toast('标题不能为空；已保留原来的标题');
+          return;
+        }
+        if (t.title !== v) {
+          t.title = v;
+          if (!DS.persist()) DS.toast('标题已保留在页面，但本地存储写入失败；请检查浏览器存储权限');
+        }
       };
       title.onchange = commitT;
       title.onblur = commitT; /* close without blurring still saves (F08) */
@@ -155,10 +199,21 @@
           const wasSeries = !!t.repeat;
           const history = t.occDone || {};
           const hadHistory = Object.keys(history).length > 0;
+          const prevRep = t.repeat ? JSON.parse(JSON.stringify(t.repeat)) : null;
+          const prevStart = t.occStart || null;
           const write = () => {
+            const wasPlain = !wasSeries;
             t.repeat = rep;
             if (rep) {
               t.occStart = t.occStart || (t.due && t.due.date) || U.TODAY;
+              /* S17: converting a plain todo to a series must not orphan its plans.
+                 Every existing plan is attached to the occurrence it actually serves:
+                 its own date when that date is an instance, otherwise the anchor
+                 (and the plan still shows on its real calendar date). */
+              if (wasPlain) (t.allocs || []).forEach((a) => {
+                const d = a.date;
+                a.occDate = DS.repMatch(rep, t.occStart, d) ? d : t.occStart;
+              });
               /* re-enabling restores the archived completion history instead of losing it */
               t.occDone = t.occDone || t.archivedOccDone || {};
               delete t.archivedOccDone;
@@ -170,9 +225,33 @@
             }
             DS.persist(); DS.render();
           };
+          const undoOff = () => {
+            /* S19: the copy promises Undo — restore the exact rule, anchor and history
+               this change removed; never overwrite another later edit. */
+            if (t.repeat) return; /* re-enabled in the meantime: nothing to undo */
+            t.repeat = prevRep;
+            if (prevStart) t.occStart = prevStart;
+            t.occDone = hadHistory ? history : (t.archivedOccDone || {});
+            delete t.archivedOccDone;
+            DS.persist(); DS.render();
+          };
+          const undoOn = () => {
+            /* turning a series off again removes occDate that this conversion added;
+               undoing the conversion restores the plain plans as they were */
+            if (t.repeat) return;
+            (t.allocs || []).forEach((a) => { delete a.occDate; });
+            DS.persist(); DS.render();
+          };
           if (wasSeries && !rep && hadHistory) {
-            DS.confirmAction('关闭重复？', '这个系列有 ' + Object.keys(history).length + ' 条实例完成记录。关闭重复后它们会从列表里收起；撤销或在系列设置里恢复重复时会重新出现。', '关闭重复', write, { danger: true });
-          } else write();
+            DS.confirmAction('关闭重复？', '这个系列有 ' + Object.keys(history).length + ' 条实例完成记录。关闭重复后它们会从列表里收起；撤销或在系列设置里恢复重复时会重新出现。', '关闭重复', () => {
+              write();
+              DS.toast('已关闭重复', '撤销', undoOff);
+            }, { danger: true });
+          } else {
+            write();
+            if (wasSeries && !rep) DS.toast('已关闭重复', '撤销', undoOff);
+            else if (!wasSeries && rep) DS.toast('已开启重复', '撤销', undoOn);
+          }
         }, { baseDate: (t.due && t.due.date) || U.TODAY });
       } else if (f === 'remind') {
         /* absolute reminders are legal without a due; a relative anchor exists only
@@ -189,16 +268,22 @@
         DS.attachEditor(true, t, (list) => { t.attach = list; DS.persist(); DS.render(); });
       }
     });
+    /* S23/S24: Undo reverses exactly this removal. Writing the old whole array back
+       would also undo a later removal (or resurrect one added since). */
     root.querySelectorAll('[data-rmtag]').forEach((b) => b.onclick = () => {
-      const id = b.dataset.rmtag; const before = t.tags.slice();
-      t.tags = t.tags.filter((x) => x !== id); DS.persist(); DS.render();
-      DS.toast('已移除标签「' + DS.tagName(id) + '」', '撤销', () => { t.tags = before; DS.persist(); DS.render(); });
+      const id = b.dataset.rmtag;
+      DS.removeTagOnce(t, id);
+      DS.render();
+      DS.toast('已移除标签「' + DS.tagName(id) + '」', '撤销', () => {
+        if (!DS.tag(id)) { DS.toast('这个标签已被删除，无法恢复关联'); return; }
+        DS.restoreTagOnce(t, id); DS.render();
+      });
     });
     root.querySelectorAll('[data-openfile]').forEach((b) => b.onclick = () => DS.openAttachment(b.dataset.openfile, t.attach || []));
     root.querySelectorAll('[data-rmfile]').forEach((b) => b.onclick = () => {
-      const id = b.dataset.rmfile; const f = (t.attach || []).find((x) => x.id === id); const before = (t.attach || []).slice();
-      t.attach = (t.attach || []).filter((x) => x.id !== id); DS.persist(); DS.render();
-      if (f) DS.toast('已移除附件「' + f.name + '」', '撤销', () => { t.attach = before; DS.persist(); DS.render(); });
+      const id = b.dataset.rmfile; const f = (t.attach || []).find((x) => x.id === id);
+      const rec = DS.removeAttachOnce(t, id); DS.render();
+      if (rec) DS.toast('已移除附件「' + f.name + '」', '撤销', () => { DS.restoreAttachOnce(t, rec); DS.render(); });
     });
     root.querySelectorAll('[data-alloc]').forEach((b) => b.onclick = () => {
       const a = (t.allocs || []).find((x) => x.id === b.dataset.alloc); if (!a) return;
@@ -216,7 +301,19 @@
     });
     /* subtasks */
     /* subtask rows use the same completion writer and Undo as every other row (R05) */
-    root.querySelectorAll('[data-subck]').forEach((b) => b.onclick = () => DS.completeTodo(b.dataset.subck, null));
+    /* S21: a repeating sub-task has no fixed instance in the parent's list, so it
+       goes through the shared UI entry — which asks for the occurrence instead of
+       hitting completeTodo's "unknown instance" rejection. */
+    root.querySelectorAll('[data-subck]').forEach((b) => b.onclick = () => {
+      const c = DS.todo(b.dataset.subck);
+      if (c && c.repeat) {
+        /* the parent row knows today's state; a known instance completes directly,
+           an unknown one asks (S21) */
+        if (DS.repMatch(c.repeat, c.occStart, U.TODAY)) { DS.completeTodo(c.id, U.TODAY); return; }
+        DS.completeViaUI(c.id, null); return;
+      }
+      DS.completeViaUI(b.dataset.subck, null);
+    });
     root.querySelectorAll('[data-subopen]').forEach((b) => b.onclick = () => DS.openDetail('todo', b.dataset.subopen));
     const newSub = () => {
       const inp = root.querySelector('[data-subnew]'); if (!inp || !inp.value.trim()) return;
@@ -401,16 +498,19 @@
       }
     });
     root.querySelectorAll('[data-rmtag]').forEach((b) => b.onclick = () => {
-      const id = b.dataset.rmtag; const before = e.tags.slice();
-      e.tags = e.tags.filter((x) => x !== id); DS.persist(); DS.render();
-      DS.toast('已移除标签「' + DS.tagName(id) + '」', '撤销', () => { e.tags = before; DS.persist(); DS.render(); });
+      const id = b.dataset.rmtag;
+      DS.removeTagOnce(e, id); DS.render();
+      DS.toast('已移除标签「' + DS.tagName(id) + '」', '撤销', () => {
+        if (!DS.tag(id)) { DS.toast('这个标签已被删除，无法恢复关联'); return; }
+        DS.restoreTagOnce(e, id); DS.render();
+      });
     });
     root.querySelectorAll('[data-openfile]').forEach((b) => b.onclick = () => DS.openAttachment(b.dataset.openfile, e.attach || []));
     root.querySelectorAll('[data-rmfile]').forEach((b) => b.onclick = () => {
       if (readOnly) { DS.toast('附件属于整个系列；本次只读，请切到系列设置修改'); return; }
-      const id = b.dataset.rmfile; const f = (e.attach || []).find((x) => x.id === id); const before = (e.attach || []).slice();
-      e.attach = (e.attach || []).filter((x) => x.id !== id); DS.persist(); DS.render();
-      if (f) DS.toast('已移除附件「' + f.name + '」', '撤销', () => { e.attach = before; DS.persist(); DS.render(); });
+      const id = b.dataset.rmfile; const f = (e.attach || []).find((x) => x.id === id);
+      const rec = DS.removeAttachOnce(e, id); DS.render();
+      if (rec) DS.toast('已移除附件「' + f.name + '」', '撤销', () => { DS.restoreAttachOnce(e, rec); DS.render(); });
     });
     const delocc = root.querySelector('[data-delocc]');
     if (delocc) delocc.onclick = () => DS.deleteEventOccurrence(e, occDate);
@@ -428,9 +528,11 @@
     }
     const ser = root.querySelector('[data-series]');
     if (ser) ser.onclick = () => {
-      /* remember the viewed instance instead of re-deriving it from the series start (B15) */
-      const keep = scopeThis ? occDate : (S._lastOcc || occDate);
-      if (scopeThis) S._lastOcc = occDate;
+      /* S20: memory of the viewed instance is per object, never one global slot
+         that another event could overwrite. */
+      S.lastOcc = S.lastOcc || {};
+      const keep = scopeThis ? occDate : (S.lastOcc[e.id] || occDate);
+      if (scopeThis) S.lastOcc[e.id] = occDate;
       if (DS.isMobile()) {
         const top = S.mobStack[S.mobStack.length - 1];
         if (top && top.kind === 'event-detail') top.date = scopeThis ? null : keep;
@@ -497,10 +599,19 @@
     if (!e || !e.repeat) { DS.toast('这个日程不是重复日程'); return; }
     const d = date || e.occStart || e.start.slice(0, 10);
     const before = (e.exdates || []).slice();
-    e.exdates = before.concat([d]);
+    const added = !before.includes(d);
+    if (added) e.exdates = before.concat([d]);
     DS.persist(); DS.render();
     if (S.detail && S.detail.kind === 'event' && S.detail.date === d) S.detail = null;
-    DS.toast('已删除本次 ' + U.mdShort(d) + '；其他日期保留', '撤销', () => { e.exdates = before; DS.persist(); DS.render(); });
+    /* S22: Undo reverses only the exclusion THIS action added. Two consecutive
+       deletions each keep their own exclusion; undoing the first must not resurrect
+       the second. If the date was already excluded nothing was added, so the Undo
+       simply leaves the set as it is. */
+    DS.toast('已删除本次 ' + U.mdShort(d) + '；其他日期保留', '撤销', () => {
+      if (!added) return;
+      e.exdates = (e.exdates || []).filter((x) => x !== d);
+      DS.persist(); DS.render();
+    });
   };
 
   /* ---------------- child todos ---------------- */

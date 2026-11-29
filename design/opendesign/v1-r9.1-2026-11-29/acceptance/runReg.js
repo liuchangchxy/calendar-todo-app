@@ -1,9 +1,20 @@
-// V01–V20 回归（关键行为矩阵，本轮修复后重跑）
+// V01–V20 回归 —— SMOKE（冒烟）层，不是完整验收。
+// 说明（Q02）：本脚本逐一访问页面/控件并打印状态，用于发现"打不开/抛异常"这类崩溃；
+// 业务正确性断言由 runR3.js 与各组脚本承担。为避免"ERRORS [] 就算通过"，
+// 这里对冒烟层真正可判定的结果（三工作区、Todo 三模式行数、备份结构、重置、覆盖层清理）
+// 使用断言，失败即非零退出。完整业务验收请看 runR3.js。
 const PATH = require('path');
 const URL = 'file://' + PATH.resolve(__dirname, '..', 'index.html');
 const step = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(...a);
 const J = (x) => JSON.stringify(x);
+let pass = 0;
+const fails = [];
+function ok(id, cond, detail) {
+  if (cond) { pass += 1; log('PASS', id, detail === undefined ? '' : J(detail)); return; }
+  fails.push(id + ' :: ' + J(detail));
+  log('FAIL', id, detail === undefined ? '' : J(detail));
+}
 module.exports = async (b) => {
   await b.goto(URL);
   await b.eval('localStorage.clear(); location.reload();');
@@ -15,6 +26,7 @@ module.exports = async (b) => {
   /* V01 boot + three workspaces */
   const v01 = await E(`(function(){ return { views: ['today','todo','calendar'].map(function(v){ DS.go(v); return DS.state.view + ':' + document.querySelectorAll('.page, .m-app').length; }), nav: document.querySelectorAll('[data-top]').length }; })()`);
   log('V01', J(v01));
+  ok('V01 three workspaces render', v01.views.length === 3 && v01.views.every(function(v){return /^(today|todo|calendar):[1-9]/.test(v);}) && v01.nav === 3, v01);
 
   /* V02 Today groups + timeline */
   await E(`(function(){ DS.go('today'); return true; })()`); await step(250);
@@ -22,11 +34,14 @@ module.exports = async (b) => {
 
   /* V03 Todo modes + rail */
   await E(`(function(){ DS.go('todo'); return true; })()`); await step(250);
-  log('V03', J(await E(`(function(){
+  const v03 = await E(`(function(){
     const modes = ['unscheduled','all','due'].map(function(m){ DS.state.todoMode=m; DS.state.browse=DS.U.TODAY; DS.render(); return m+':'+document.querySelectorAll('[data-row]').length; });
     DS.state.todoMode='all'; DS.render();
     return { modes:modes, rail:document.querySelectorAll('[data-day]').length, tabs:document.querySelectorAll('[data-mode]').length };
-  })()`)));
+  })()`);
+  log('V03', J(v03));
+  ok('V03 Todo three modes + rail + tabs are live',
+    v03.tabs === 3 && v03.rail === 7 && v03.modes.every(function(m){return /:[1-9]/.test(m);}), v03);
 
   /* V04 Calendar day/week/month + planning */
   log('V04', J(await E(`(function(){
@@ -168,12 +183,22 @@ module.exports = async (b) => {
   })()`)));
 
   /* V19 reset data */
-  log('V19', J(await E(`(function(){ DS.resetData(); return { todos: DS.D.todos.length, cals: DS.D.calendars.length, defaultCal: DS.D.defaultCal }; })()`)));
+  const v19 = await E(`(function(){ DS.resetData(); return { todos: DS.D.todos.length, cals: DS.D.calendars.length, defaultCal: DS.D.defaultCal, defaultOk: !!DS.cal(DS.D.defaultCal) }; })()`);
+  log('V19', J(v19));
+  ok('V19 reset restores a usable dataset and a valid default calendar',
+    v19.todos > 0 && v19.cals > 0 && v19.defaultOk === true, v19);
 
   /* V20 no page leaves an orphan overlay after closing */
-  log('V20', J(await E(`(function(){
+  const v20 = await E(`(function(){
     DS.closeOverlay(); DS.state.detail=null; DS.state.settings.open=false; DS.state.composer=null; DS.render();
     return { overlay: document.querySelectorAll('.scrim').length, layer: document.getElementById('layer') ? document.getElementById('layer').childElementCount : -1 };
-  })()`)));
-  log('ERRORS', JSON.stringify(errs().slice(0, 6)));
+  })()`);
+  log('V20', J(v20));
+  ok('V20 no page leaves an orphan overlay', v20.overlay === 0 && v20.layer === 0, v20);
+
+  const pageErrors = errs();
+  log('ERRORS', JSON.stringify(pageErrors.slice(0, 6)));
+  log('SUMMARY', JSON.stringify({ smoke: true, pass: pass, fail: fails.length }));
+  if (fails.length) { fails.forEach(function (f) { log('FAILED ASSERTION', f); }); process.exitCode = 1; }
+  if (pageErrors.length) process.exitCode = 1;
 };

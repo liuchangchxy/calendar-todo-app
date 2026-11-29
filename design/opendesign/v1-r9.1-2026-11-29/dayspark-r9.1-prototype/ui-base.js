@@ -128,18 +128,19 @@
     const ttl = (opts && opts.ttl) || (actionFn ? 5000 : 2600);
     t.timer = setTimeout(() => removeToast(t), ttl);
     toasts.push(t);
-    /* R48: an actionable toast is never evicted by an unrelated one before its own
-       undo window closes. Only plain notices are trimmed when the stack grows. */
+    /* R48/S25: an actionable toast is never evicted by an unrelated one before its
+       own undo window closes. Only plain notices are trimmed when the stack grows;
+       with seven live Undos, none of them is silently dropped. */
     const plain = toasts.filter((x) => !x.undo);
-    while (plain.length > 3 && toasts.filter((x) => x.undo).length <= 3) {
-      const victim = toasts.find((x) => !x.undo);
-      if (!victim) break;
-      removeToast(victim);
-      plain.length -= 1;
-    }
-    if (toasts.length > 6) {
-      const oldestUndo = toasts.find((x) => x.undo);
-      if (!oldestUndo) removeToast(toasts[0]); else removeToast(toasts.find((x) => !x.undo) || oldestUndo);
+    /* S25: seven live Undos must all survive their own window. Actionable toasts
+       are never evicted early; only surplus plain notices are trimmed. */
+    if (plain.length > 3 && toasts.filter((x) => x.undo).length > 0) {
+      let t = plain.length - 3;
+      while (t > 0) {
+        const victim = toasts.find((x) => !x.undo);
+        if (!victim) break;
+        removeToast(victim); plain.length -= 1; t -= 1;
+      }
     }
     DS.lastUndo = actionFn || null;
     return el;

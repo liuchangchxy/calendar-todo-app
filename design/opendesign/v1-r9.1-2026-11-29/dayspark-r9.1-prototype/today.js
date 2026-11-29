@@ -45,7 +45,8 @@
       if (open) open.onclick = () => DS.openTodoDetail(id, occ);
       const ar = w.querySelector('[data-arrange]');
       if (ar) ar.onclick = (e) => {
-        e.stopPropagation(); const t = DS.todo(id); if (t) DS.arrangeViaUI(t, occ);
+        /* S50: Today's context is today, never the series due */
+        e.stopPropagation(); const t = DS.todo(id); if (t) DS.arrangeViaUI(t, occ, { date: U.TODAY });
       };
       const mn = w.querySelector('[data-menu]');
       if (mn) mn.onclick = (e) => {
@@ -78,17 +79,31 @@
     if (!expanded(key)) return list.slice(0, CAP);
     return list;
   }
+  /* S14: a row just completed from today keeps its place for ~5s, drawn done,
+     then rejoins the real groups when the window closes. */
+  function pinnedRows(key) {
+    return DS.recentDone(U.TODAY).filter((r) => r.group === key).map((r) => ({ r, t: DS.todo(r.id) })).filter((x) => x.t);
+  }
+  function recentRow(x) {
+    return DS.todoRowHTML(x.t, { date: x.r.occ || null, done: true, doneOn: x.r.occ || U.TODAY, showAlloc: false });
+  }
 
   /* ---------- desktop ---------- */
   DS.todayDesktop = function () {
     const g = DS.todayGroups();
     const now = U.nowMin();
     const timed = DS.agenda(U.TODAY).filter((a) => !a.allDay);
+    /* Now / next are judged on each item's real segment for TODAY, never its raw
+       stored clock: a 23:00–次日 01:00 plan shows 23:00–24:00 today, and after
+       midnight it belongs to the next day's segment (S11). */
+    const segOf = (a) => DS.itemSeg(a, U.TODAY);
     const current = timed.find((a) => {
-      const end = a.kind === 'event' ? ((a.seg && a.seg.endMin) || 1440) : a.kind === 'alloc' ? (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? 1440 : U.mins(a.alloc.end)) : U.mins(a.at);
-      return U.mins(a.at) <= now && now < end;
+      const s = segOf(a);
+      if (!s) return false;
+      const end = a.kind === 'due' ? s.sMin : s.eMin;
+      return s.sMin <= now && now < end;
     });
-    const next = timed.find((a) => U.mins(a.at) > now);
+    const next = timed.find((a) => { const s = segOf(a); return s && s.sMin > now; });
     const uns = DS.unscheduled();
     const late = g.overdue.length;
 
@@ -96,8 +111,11 @@
 
     /* today / missed / overdue caps keep today's real work on the first screen */
     left += groupHead('due', '今天截止', g.dueToday.length, { open: true });
-    left += capped(g.dueToday, 'due').map((t) => DS.todoRowHTML(t)).join('');
-    if (!g.dueToday.length) left += '<div class="note">今天没有截止的事项。空白是今天的一部分。</div>';
+    left += pinnedRows('today').map(recentRow).join('');
+    /* S13: a repeating row in 今天截止 is that day's real instance; complete it
+       directly instead of asking again. A plain due row stays series-free. */
+    left += capped(g.dueToday, 'due').map((t) => DS.todoRowHTML(t, t.repeat ? { date: U.TODAY } : {})).join('');
+    if (!g.dueToday.length && !pinnedRows('today').length) left += '<div class="note">今天没有截止的事项。空白是今天的一部分。</div>';
 
     if (g.missed.length) {
       left += groupHead('missed', '遗漏的重复待办', g.missed.length);
@@ -109,7 +127,8 @@
     }
     if (g.overdue.length) {
       left += groupHead('overdue', '已逾期', g.overdue.length);
-      left += capped(g.overdue, 'overdue').map((t) => DS.todoRowHTML(t, { missed: 0 })).join('');
+      left += pinnedRows('overdue').map(recentRow).join('');
+      left += capped(g.overdue, 'overdue').map((t) => DS.todoRowHTML(t, t.repeat ? { date: U.TODAY, missed: 0 } : { missed: 0 })).join('');
     }
     if (g.done.length) {
       left += groupHead('done', '已完成', g.done.length);
@@ -129,11 +148,18 @@
     right += '<div class="tl" data-scroll-in-b>';
     if (current || next) {
       const a = current || next;
+      const s = segOf(a);
       const calId = a.kind === 'event' ? a.ev.cal : a.todo.cal;
-      const when = a.kind === 'event' ? (current ? '正在进行' : '接下来') + ' · ' + a.at + '–' + (a.ev.allDay ? '全天' : a.ev.end.slice(11, 16))
-        : a.kind === 'alloc' ? (current ? '正在进行' : '接下来') + ' · ' + a.at + '–' + a.alloc.end + ' · 计划'
-        : (current ? '现在截止' : '接下来') + ' · 截止 ' + a.at;
-      right += '<button class="now-card slim" type="button" data-now-obj="' + (a.kind === 'event' ? 'event' : 'todo') + '" data-now-id="' + (a.kind === 'event' ? a.ev.id : a.todo.id) + '" style="' + DS.catVars(calId) + '">' +
+      const when = a.kind === 'event' ? (current ? '正在进行' : '接下来') + ' · ' + s.at + '–' + s.endTxt
+        : a.kind === 'alloc' ? (current ? '正在进行' : '接下来') + ' · ' + s.at + '–' + s.endTxt + ' · 计划'
+        : (current ? '现在截止' : '接下来') + ' · 截止 ' + s.at;
+      /* Now opens the real object AND the real occurrence/plan it names (S12/S13) */
+      const nowAttr = a.kind === 'event'
+        ? 'data-now-obj="event" data-now-id="' + a.ev.id + '" data-now-occ="' + (a.occDate || '') + '"'
+        : a.kind === 'alloc'
+          ? 'data-now-obj="todo" data-now-id="' + a.todo.id + '" data-now-occ="' + (a.alloc.occDate || '') + '" data-now-alloc="' + a.alloc.id + '"'
+          : 'data-now-obj="todo" data-now-id="' + a.todo.id + '" data-now-occ="' + U.TODAY + '"';
+      right += '<button class="now-card slim" type="button" ' + nowAttr + ' style="' + DS.catVars(calId) + '">' +
         '<span class="k">' + I('clock', 11) + when + '</span><span class="n">' + esc(a.kind === 'event' ? a.ev.title : a.todo.title) + '</span>' +
         '<span class="m">' + esc(DS.calName(calId)) + ' · 现在 ' + U.clock(now) + '</span></button>';
     }
@@ -146,16 +172,15 @@
         if (!inserted && U.mins(a.at) > now) { right += '<div class="now-row"><span class="t">现在 ' + U.clock(now) + '</span><div></div><div class="line"></div></div>'; inserted = true; }
         if (a.kind === 'event') {
           const seg = a.seg || DS.eventSegment(a.ev, U.TODAY);
-          const endT = seg && seg.endMin >= 1440 ? '24:00' : (seg ? U.clock(seg.endMin) : a.ev.end.slice(11, 16));
           right += '<div class="tl-row"><span class="tl-time">' + a.at + '</span><span class="tl-rail"><span class="dot" style="--cat:' + DS.cat(a.ev.cal).col + '"></span></span>' +
             '<button class="tl-block event" type="button" style="' + DS.catVars(a.ev.cal) + '" data-ev="' + a.ev.id + '" data-evdate="' + U.TODAY + '">' +
-            '<span class="bt">' + esc(a.ev.title) + '</span><span class="bm">' + a.at + '–' + endT + ' · ' + esc(DS.calName(a.ev.cal)) + (a.ev.loc ? ' · ' + esc(a.ev.loc) : '') + '</span></button></div>';
+            '<span class="bt">' + esc(a.ev.title) + '</span><span class="bm">' + a.at + '–' + (seg && seg.endMin >= 1440 ? '24:00' : (seg ? U.clock(seg.endMin) : U.clock(U.mins(a.ev.end.slice(11, 16))))) + ' · ' + esc(DS.calName(a.ev.cal)) + (a.ev.loc ? ' · ' + esc(a.ev.loc) : '') + '</span></button></div>';
         } else if (a.kind === 'alloc') {
           const done = DS.isDone(a.todo, U.TODAY);
-          const endT = U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? '24:00' : a.alloc.end;
-          right += '<div class="tl-row"><span class="tl-time">' + a.at + '</span><span class="tl-rail"><span class="dot" style="--cat:' + DS.cat(a.todo.cal).col + '"></span></span>' +
+          const s = a.seg || DS.allocSeg(a.alloc, U.TODAY);
+          right += '<div class="tl-row"><span class="tl-time">' + s.start + '</span><span class="tl-rail"><span class="dot" style="--cat:' + DS.cat(a.todo.cal).col + '"></span></span>' +
             '<button class="tl-block alloc' + (done ? ' isdone' : '') + '" type="button" style="' + DS.catVars(a.todo.cal) + '" data-td="' + a.todo.id + '" data-tddate="' + U.TODAY + '" data-alloc="' + (a.alloc && a.alloc.id || '') + '" data-occ="' + (a.alloc && a.alloc.occDate || '') + '">' +
-            '<span class="bt"><span class="sq"></span>' + esc(a.todo.title) + '</span><span class="bm">' + a.at + '–' + endT + ' · <span class="plan">计划</span> · ' + esc(DS.calName(a.todo.cal)) + '</span></button></div>';
+            '<span class="bt"><span class="sq"></span>' + esc(a.todo.title) + '</span><span class="bm">' + s.start + '–' + s.end + ' · <span class="plan">计划</span> · ' + esc(DS.calName(a.todo.cal)) + '</span></button></div>';
         } else {
           const over = DS.isOverdue(a.todo, U.TODAY);
           right += '<button class="tl-due' + (over ? ' red' : '') + '" type="button" data-td="' + a.todo.id + '" data-tddate="' + U.TODAY + '"><span class="tl-time">' + a.at + '</span>' +
@@ -207,8 +232,9 @@
     });
     root.querySelectorAll('[data-uns]').forEach((b) => b.onclick = () => DS.go('todo') || (S.todoMode = 'unscheduled', DS.render()));
     root.querySelectorAll('[data-now-obj]').forEach((b) => b.onclick = () => {
-      if (b.dataset.nowObj === 'event') DS.openEventDetail(b.dataset.nowId, U.TODAY);
-      else DS.openTodoDetail(b.dataset.nowId);
+      const occ = b.dataset.nowOcc || null;
+      if (b.dataset.nowObj === 'event') DS.openEventDetail(b.dataset.nowId, occ || U.TODAY);
+      else DS.openTodoDetail(b.dataset.nowId, occ, b.dataset.nowAlloc || null);
     });
     root.querySelectorAll('[data-ev]').forEach((b) => b.onclick = () => DS.openEventDetail(b.dataset.ev, b.dataset.evdate));
     root.querySelectorAll('[data-td]').forEach((b) => b.onclick = () => DS.openTodoDetail(b.dataset.td, b.dataset.occ || b.dataset.tddate || null, b.dataset.alloc || null));

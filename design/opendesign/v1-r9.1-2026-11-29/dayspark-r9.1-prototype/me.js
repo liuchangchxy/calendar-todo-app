@@ -420,6 +420,10 @@
       } else if (it.kind === 'alloc') {
         const target = DS.todo(it.forId);
         if (!target) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：目标待办已不存在，未写入。' }); return; }
+        /* S45: AI obeys the same completion rule as every other entry — a finished
+           plain todo may not gain a plan, exactly like a finished series instance */
+        const gate = DS.canArrange(target, target.repeat ? it.occDate : null);
+        if (!gate.ok) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」：' + gate.why + '，未写入。' }); return; }
         /* R45: a repeating todo needs its real occurrence, chosen in review; R46: endDate kept */
         if (target.repeat && !it.occDate) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」是重复待办；请先在审核里选择这一次的日期，未写入。' }); return; }
         if (target.repeat && DS.occDone(target, it.occDate)) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」这一次已完成，不能安排。' }); return; }
@@ -429,7 +433,10 @@
       } else if (it.kind === 'remind') {
         const target = DS.todo(it.forId);
         if (!target || !target.due || !target.due.date) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：目标待办没有截止时间，无法换算提醒，未写入。' }); return; }
-        const base = U.stamp(target.due.date, target.due.hasTime ? target.due.time : '09:00');
+        /* S44: a relative reminder is only meaningful against a real clock. A date-only
+           due has no moment — do not invent one at 09:00; report it and offer absolute. */
+        if (!target.due.hasTime) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」的截止只有日期、没有时刻；相对提醒未写入，可改为绝对提醒。' }); return; }
+        const base = U.stamp(target.due.date, target.due.time);
         const r = { id: DS.uid('r'), at: U.stampAddMin(base, -it.remindMin) };
         target.reminders = (target.reminders || []).concat([r]);
         changes.push({ type: 'remind', todoId: target.id, remId: r.id, copy: JSON.parse(JSON.stringify(r)) });
@@ -437,9 +444,23 @@
         fails.push({ kindLabel: it.kindLabel, text: it.text });
       }
     });
+    /* S47: the success branch must follow the REAL write result. If storage refused
+       the write, nothing is reported as applied — the in-memory additions are rolled
+       back to the snapshot so the page and disk agree, and the proposal stays usable. */
+    if (changes.length && !DS.persist()) {
+      changes.slice().reverse().forEach((c) => {
+        if (c.type === 'todo') DS.D.todos = DS.D.todos.filter((x) => x.id !== c.obj.id);
+        else if (c.type === 'event') DS.D.events = DS.D.events.filter((x) => x.id !== c.obj.id);
+        else if (c.type === 'alloc') { const tt = DS.todo(c.todoId); if (tt) DS.removeAlloc(tt, c.allocId); }
+        else if (c.type === 'remind') { const tt = DS.todo(c.todoId); if (tt) tt.reminders = (tt.reminders || []).filter((r) => r.id !== c.remId); }
+      });
+      DS.render();
+      DS.toast('本地存储写入失败：本次提案没有应用（' + changes.length + ' 项已回滚）。请检查浏览器存储权限后重试。', null, null, { ttl: 8000 });
+      return;
+    }
     S.aiLog = (S.aiLog || []).concat([{ q: text, items: items.filter((x) => !x.skip).map((x) => ({ kindLabel: x.kindLabel, text: x.text })), applied: changes.length > 0 }]).slice(-8);
     S.lastAppliedAI = { changes, text };
-    DS.persist(); DS.render();
+    DS.render();
     /* item-by-item honesty: skipped items are named, never counted as applied */
     if (!changes.length) {
       DS.toast(fails.length ? '提案没有可写入的项：' + fails[0].text : '没有可应用的内容', null, null, { ttl: 6000 });
@@ -448,6 +469,19 @@
     const skipped = items.filter((x) => x.skip).length + fails.length;
     const toastMsg = '已应用 ' + changes.length + ' 项提案' + (skipped ? '（跳过 ' + skipped + ' 项）' : '');
     DS.toast(toastMsg, '撤销本次', () => {
+      /* S46: an AI-created todo may already have dependents (sub-tasks, plans,
+         reminders). Removing it by id alone would orphan those. If anything was added
+         after the proposal, the undo is refused with the reason instead of silently
+         deleting the newer work. */
+      const blocked = changes.filter((c) => {
+        if (c.type === 'todo') return DS.D.todos.some((x) => x.parentId === c.obj.id) || (c.obj.allocs || []).length > 0;
+        if (c.type === 'event') return false;
+        return false;
+      });
+      if (blocked.length) {
+        DS.toast('这条提案创建的对象已经有后续内容（子任务或计划）；先处理它们再撤销');
+        return;
+      }
       changes.forEach((c) => {
         if (c.type === 'todo') DS.D.todos = DS.D.todos.filter((x) => x.id !== c.obj.id);
         else if (c.type === 'event') DS.D.events = DS.D.events.filter((x) => x.id !== c.obj.id);

@@ -31,6 +31,10 @@
       ['默认日历', DS.calName(DS.D.defaultCal), 'calendar'], ['已完成待办', S.showDone ? '显示' : '隐藏', 'todo']].map(([k, v, sec]) =>
         '<button class="ovw-row" type="button" data-goto="' + sec + '"><span class="k">' + k + '</span><span class="v">' + esc(v) + '</span>' + I('chevR', 12) + '</button>').join('') +
       '</div>' +
+      '<div class="section"><div class="section-h"><b>AI 助手</b></div>' +
+        '<div class="rowset"><div class="rowset-row"><span class="k">启用 AI 助手</span><button class="sw' + (S.aiOn ? ' on' : '') + '" type="button" role="switch" aria-checked="' + S.aiOn + '" data-ai-on aria-label="启用 AI 助手"></button></div>' +
+        '<div class="rowset-row"><span class="k">AI 配置与审核</span><button class="btn sm" type="button" data-ai-open>打开</button></div></div>' +
+        '<div class="ok-note">关闭后顶栏不再显示 AI 快捷键；入口仍在这里，随时可以重新启用。</div></div>' +
       '<div class="section"><div class="section-h"><b>数据概览</b></div>' +
       '<div class="stat-strip">' +
       [['待办', DS.D.todos.filter((t) => !t.parentId).length], ['日程', DS.D.events.length], ['日历', DS.D.calendars.length], ['标签', DS.D.tags.length], ['回收站', DS.D.trash.length]].map(([k, v]) =>
@@ -78,7 +82,10 @@
       '<div class="note">删除非空日历时只能「移动内容」或「连同内容移入回收站」。最后一个日历不能删除。</div>';
   }
   function countFor(id) {
-    const t = DS.D.todos.filter((x) => x.cal === id && !x.parentId).length;
+    /* T06: a sub-task may belong to a different calendar than its parent. It is
+       still an object of this calendar, so it must be counted — otherwise deleting
+       this calendar silently leaves a dangling cal on the child. */
+    const t = DS.D.todos.filter((x) => x.cal === id).length;
     const e = DS.D.events.filter((x) => x.cal === id).length;
     return t + e;
   }
@@ -224,7 +231,7 @@
     root.querySelectorAll('[data-sec]').forEach((b) => b.onclick = () => { S.settings.section = b.dataset.sec; S.settings.edit = null; DS.persist(); DS.render(); });
     root.querySelectorAll('[data-goto]').forEach((b) => b.onclick = () => { S.settings.section = b.dataset.goto; S.settings.edit = null; DS.render(); });
     const back = root.querySelector('[data-settings-back]'); if (back) back.onclick = () => DS.closeAux();
-    const mback = root.querySelector('[data-back]'); if (mback) mback.onclick = () => { S.mobStack = S.mobStack.filter((p) => p.kind !== 'settings'); S.settings.open = false; S.settings.edit = null; DS.render(); };
+    const mback = root.querySelector('[data-back]'); if (mback) mback.onclick = () => { DS.popMobile(); S.mobStack = S.mobStack.filter((p) => p.kind !== 'settings'); S.settings.open = false; S.settings.edit = null; DS.render(); };
     const editBack = root.querySelector('[data-editback]');
     if (editBack) editBack.onclick = () => { S.settings.edit = null; DS.render(); };
 
@@ -268,7 +275,12 @@
       if (def) def.onclick = () => {
         const before = DS.D.defaultCal;
         DS.D.defaultCal = c.id; DS.persist(); DS.render();
-        DS.toast('默认日历已改为「' + c.name + '」', '撤销', () => { DS.D.defaultCal = before; DS.persist(); DS.render(); });
+        DS.toast('默认日历已改为「' + c.name + '」', '撤销', () => {
+          /* S55: the previous default may have been deleted since; never write a
+             non-existent id back */
+          if (!DS.cal(before)) { DS.toast('原来的默认日历已被删除，无法恢复'); return; }
+          DS.D.defaultCal = before; DS.persist(); DS.render();
+        });
       };
       const del = root.querySelector('[data-cdel]'); if (del) del.onclick = () => deleteCalendar(c.id);
     }
@@ -323,7 +335,10 @@
     trv.forEach((b) => b.onclick = () => {
       const x = DS.D.trash.find((y) => y.id === b.dataset.trv); if (!x) return;
       const o = x.todo || x.event;
-      if (x.todo) DS.openDetail('todo', o.id); else DS.openDetail('event', o.id);
+      /* S56: a trashed object is NOT in the live inventory, so a normal Detail would
+         say "已不存在". Preview the trashed copy read-only instead — no edit, no
+         write, just the facts the user needs before deciding to restore. */
+      trashPreview(x, o);
     });
 
     /* about */
@@ -352,6 +367,15 @@
         ['Apache 2.0', 'Flutter 框架与 Dart SDK（后续实现）'], ['BSD-3-Clause', 'Flutter 引擎依赖（后续实现）']].map(([n, d]) =>
         '<div class="det-li ok"><span class="i">' + I('check', 12) + '</span><span class="tt"><b>' + n + '</b><span>' + d + '</span></span></div>').join('') + '</div>',
     });
+
+    /* S64: AI off hides the top-bar shortcut, so the normal Settings path must still
+       reach the configuration and be able to switch it back on. These rows live in
+       the General section body, so they have to be bound here, in the real binder. */
+    root.querySelectorAll('[data-ai-on]').forEach((b) => { b.onclick = () => {
+      S.aiOn = !S.aiOn; DS.persist(); DS.render();
+      DS.toast(S.aiOn ? 'AI 助手已启用' : 'AI 助手已关闭');
+    }; });
+    root.querySelectorAll('[data-ai-open]').forEach((b) => { b.onclick = () => DS.openAux('ai'); });
   };
 
   /* ---------- calendar CRUD ---------- */
@@ -377,7 +401,21 @@
           if (names.includes(name)) { inp.classList.add('err'); DS.toast('已有同名日历'); return; }
           const c = { id: DS.uid('cal'), name, color: col, dcolor: col };
           DS.D.calendars.push(c); DS.persist(); close(); DS.render();
-          DS.toast('已创建日历「' + name + '」', '撤销', () => { DS.D.calendars = DS.D.calendars.filter((x) => x.id !== c.id); DS.persist(); DS.render(); });
+          DS.toast('已创建日历「' + name + '」', '撤销', () => {
+            /* S53/S54: an Undo must never break references made after the creation.
+               If this calendar became the default or already holds objects, block it
+               and explain instead of leaving dangling ids. */
+            if (DS.D.calendars.length <= 1) { DS.toast('这是最后一个日历，不能撤销'); return; }
+            const used = DS.D.todos.some((x) => x.cal === c.id) || DS.D.events.some((x) => x.cal === c.id)
+              || DS.D.trash.some((x) => (x.todo && x.todo.cal === c.id) || (x.event && x.event.cal === c.id));
+            if (DS.D.defaultCal === c.id) {
+              DS.toast('「' + name + '」现在是默认日历；先换一个默认日历再撤销');
+              return;
+            }
+            if (used) { DS.toast('「' + name + '」里已经有内容；先移动或删除它们再撤销'); return; }
+            if (S.settings.edit === c.id) S.settings.edit = null;
+            DS.D.calendars = DS.D.calendars.filter((x) => x.id !== c.id); DS.persist(); DS.render();
+          });
         };
         root.querySelector('[data-ok]').onclick = ok;
         inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
@@ -430,7 +468,22 @@
         ownTodos.filter((t) => t.parentId && !deleted.has('todo:' + t.id)).forEach((t) => {
           if (!DS.todo(t.id)) return;
           const parent = t.parentId && DS.todo(t.parentId);
-          if (parent) { deleted.add('todo:' + t.id); return; }
+          if (parent) {
+            /* T06: the parent lives in another calendar, so the child cannot follow
+               it into the trash (it is not part of that subtree). A child pointing at
+               a deleted calendar would be invalid — move it to its parent's calendar
+               and count it among the moved objects, or trash it as its own item. */
+            if (target === '__trash') {
+              const item = { id: DS.uid('tr'), kind: 'todo', at: U.TODAY, todo: JSON.parse(JSON.stringify(t)), children: [] };
+              DS.D.trash.unshift(item); items.push(item);
+              DS.D.todos = DS.D.todos.filter((x) => x.id !== t.id);
+              deleted.add('todo:' + t.id);
+            } else {
+              t.cal = target; moved.push({ kind: 'todo', id: t.id });
+              deleted.add('todo:' + t.id);
+            }
+            return;
+          }
           const item = { id: DS.uid('tr'), kind: 'todo', at: U.TODAY, todo: JSON.parse(JSON.stringify(t)), children: [] };
           DS.D.trash.unshift(item); items.push(item);
           deleted.add('todo:' + t.id);
@@ -444,8 +497,18 @@
       } else if (target) {
         ownTodos.forEach((t) => { t.cal = target; moved.push({ kind: 'todo', id: t.id }); });
         ownEvents.forEach((e) => { e.cal = target; moved.push({ kind: 'event', id: e.id }); });
+      } else if (ownTodos.length || ownEvents.length) {
+        /* T06 safety net: never remove a calendar while it still owns objects.
+           Move them to an existing calendar instead of leaving dead ids. */
+        const fallback = (DS.D.calendars.find((x) => x.id !== id) || {}).id;
+        if (fallback) {
+          ownTodos.forEach((t) => { t.cal = fallback; moved.push({ kind: 'todo', id: t.id }); });
+          ownEvents.forEach((e) => { e.cal = fallback; moved.push({ kind: 'event', id: e.id }); });
+        }
       }
       DS.D.calendars = DS.D.calendars.filter((x) => x.id !== id);
+      /* S68: any live draft that still names this calendar is repaired now */
+      DS.reconcileDraft && DS.reconcileDraft('cal', id);
       if (isDefault) {
         /* the replacement is the one the user picked (or the move target they just
            chose) — never a silent fallback to an undefined id (G06/D补) */
@@ -525,7 +588,15 @@
           if (DS.D.tags.some((t) => t.name === name)) { DS.toast('已有同名标签'); return; }
           const t = { id: DS.uid('tg'), name, color: col };
           DS.D.tags.push(t); DS.persist(); close(); DS.render();
-          DS.toast('已创建标签「' + name + '」', '撤销', () => { DS.D.tags = DS.D.tags.filter((x) => x.id !== t.id); DS.persist(); DS.render(); });
+          DS.toast('已创建标签「' + name + '」', '撤销', () => {
+            /* S69: if the tag is already in use, removing it would leave invalid
+               references. Block the undo and say why — never strand a tag id. */
+            const used = DS.D.todos.some((x) => (x.tags || []).includes(t.id)) || DS.D.events.some((x) => (x.tags || []).includes(t.id))
+              || DS.D.trash.some((x) => (x.todo && (x.todo.tags || []).includes(t.id)) || (x.event && (x.event.tags || []).includes(t.id)));
+            if (used) { DS.toast('「' + name + '」已经被对象使用；先解除引用再撤销'); return; }
+            if (S.settings.edit === t.id) S.settings.edit = null;
+            DS.D.tags = DS.D.tags.filter((x) => x.id !== t.id); DS.persist(); DS.render();
+          });
         };
         root.querySelector('[data-ok]').onclick = ok;
         inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
@@ -544,64 +615,153 @@
          restored item re-appears with a ghost tag (G07) */
       const trashedTodos = DS.D.trash.filter((x) => x.todo && (x.todo.tags || []).includes(id));
       const trashedEvents = DS.D.trash.filter((x) => x.event && (x.event.tags || []).includes(id));
-      /* subtree children carried inside a trash item hold the same reference (R04) */
-      const trashedKids = DS.D.trash.filter((x) => (x.children || []).some((c) => (c.tags || []).includes(id)));
+      /* subtree children carried inside a trash item hold the same reference (R04).
+         S07: remember WHICH child of WHICH item actually carried the tag; Undo must
+         restore only those, never stamp the tag onto every sibling. */
+      const trashedKidHits = [];
+      DS.D.trash.forEach((x) => (x.children || []).forEach((c) => { if ((c.tags || []).includes(id)) trashedKidHits.push({ item: x, kid: c }); }));
       affectedT.forEach((x) => { x.tags = x.tags.filter((y) => y !== id); });
       affectedE.forEach((x) => { x.tags = x.tags.filter((y) => y !== id); });
       trashedTodos.forEach((x) => { x.todo.tags = x.todo.tags.filter((y) => y !== id); });
       trashedEvents.forEach((x) => { x.event.tags = x.event.tags.filter((y) => y !== id); });
-      trashedKids.forEach((x) => { x.children.forEach((c) => { c.tags = c.tags.filter((y) => y !== id); }); });
+      trashedKidHits.forEach(({ kid }) => { kid.tags = kid.tags.filter((y) => y !== id); });
       DS.D.tags = DS.D.tags.filter((x) => x.id !== id);
+      DS.reconcileDraft && DS.reconcileDraft('tag', id);
       S.settings.edit = null;
       DS.persist(); DS.render();
       DS.toast('已删除标签「' + t.name + '」', '撤销', () => {
         DS.D.tags.push(t);
-        affectedT.forEach((x) => x.tags.push(id));
-        affectedE.forEach((x) => x.tags.push(id));
-        trashedTodos.forEach((x) => x.todo.tags.push(id));
-        trashedEvents.forEach((x) => x.event.tags.push(id));
-        trashedKids.forEach((x) => x.children.forEach((c) => { if (!c.tags.includes(id)) c.tags.push(id); }));
+        affectedT.forEach((x) => { if (!(x.tags || []).includes(id)) x.tags.push(id); });
+        affectedE.forEach((x) => { if (!(x.tags || []).includes(id)) x.tags.push(id); });
+        trashedTodos.forEach((x) => { if (!(x.todo.tags || []).includes(id)) x.todo.tags.push(id); });
+        trashedEvents.forEach((x) => { if (!(x.event.tags || []).includes(id)) x.event.tags.push(id); });
+        trashedKidHits.forEach(({ kid }) => { if (!(kid.tags || []).includes(id)) kid.tags.push(id); });
         DS.persist(); DS.render();
       });
     }, { danger: true });
   }
 
   /* ---------- trash restore with calendar re-selection ---------- */
-  DS.restoreTrash = function (id) {
+  /* S06: a restored sub-task must never land with a dangling parentId. If the
+     parent is still in the trash we restore it first (or let the user detach the
+     child and restore it as a top-level todo) — never a silent orphan. */
+  DS.restoreTrash = function (id, opts) {
+    opts = opts || {};
     const x = DS.D.trash.find((y) => y.id === id);
     if (!x) return;
     const o = x.todo || x.event;
     /* identity check first: a stale item must not create a second copy (D) */
     if (!o || !DS.trashIdentityOk(x)) { DS.toast('这个对象已经存在，不需要再次恢复'); return; }
-    const doRestore = (calId) => {
+    const doRestore = (calId, detach) => {
       const obj = JSON.parse(JSON.stringify(x.kind === 'todo' ? x.todo : x.event));
       obj.cal = calId;
+      if (detach) delete obj.parentId;
+      let inserted;
       if (x.kind === 'todo') {
         /* children travel with the parent; their own calendar falls back to the
            chosen one only when theirs no longer exists (R02) */
-        DS.restoreTodoTree({ ...x, todo: obj }, calId);
-      } else DS.D.events.unshift(obj);
+        inserted = DS.restoreTodoTree({ ...x, todo: obj }, calId);
+      } else { DS.D.events.unshift(obj); inserted = [obj.id]; }
       DS.D.trash = DS.D.trash.filter((y) => y.id !== id);
       DS.persist(); DS.render();
+      if (opts.quiet) return;
       const n = 1 + (x.children || []).length;
       DS.toast('已恢复「' + obj.title + '」' + (n > 1 ? '及 ' + (x.children || []).length + ' 个子任务' : ''), '撤销', () => {
-        const ids = [obj.id].concat((x.children || []).map((c) => c.id));
-        if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => !ids.includes(y.id));
+        /* S09: remove exactly what this restore inserted — a child that already
+           existed before the restore must survive the undo */
+        if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => !inserted.includes(y.id));
         else DS.D.events = DS.D.events.filter((y) => y.id !== obj.id);
         DS.D.trash.unshift(x); DS.persist(); DS.render();
       });
     };
-    if (DS.cal(o.cal)) { doRestore(o.cal); return; }
+    const pickCal = () => {
+      DS.dialog({
+        title: '原日历已不存在', width: 380,
+        body: '<p class="p-note">「' + esc(o.title) + '」原来属于一个已被删除的日历。恢复前必须先选一个仍存在的日历。</p>' +
+          '<div class="cal-list">' + DS.D.calendars.map((c) => '<button type="button" data-rcal="' + c.id + '" class="cal-item"><span class="sw2"><i style="background:' + (DS.isDark() ? c.dcolor : c.color) + '"></i></span><span class="n">' + esc(c.name) + '</span>' +
+            (c.id === DS.D.defaultCal ? '<span class="def">默认</span>' : '') + I('chevR', 12) + '</button>').join('') + '</div>',
+        foot: '<button class="btn" type="button" data-c>取消</button>',
+        onMount: (root, close) => {
+          root.querySelectorAll('[data-rcal]').forEach((b) => b.onclick = () => { close(); doRestore(b.dataset.rcal, false); });
+          root.querySelector('[data-c]').onclick = () => close(true);
+        },
+      });
+    };
+    const proceed = (detach) => {
+      if (DS.cal(o.cal)) { doRestore(o.cal, detach); return; }
+      if (opts.auto) { doRestore((DS.D.calendars[0] || {}).id, detach); return; }
+      pickCal();
+    };
+    if (x.kind === 'todo' && o.parentId && !DS.todo(o.parentId)) {
+      const holder = DS.D.trash.find((y) => y.todo && (y.todo.id === o.parentId || (y.children || []).some((c) => c.id === o.parentId)));
+      if (!holder) {
+        DS.dialog({
+          title: '父任务不在库存里', width: 400,
+          body: '<p class="p-note">「' + esc(o.title) + '」的父任务已被永久删除。恢复成独立待办，还是取消？</p>',
+          foot: '<button class="btn" type="button" data-c>取消</button><button class="btn primary" type="button" data-detach>作为独立待办恢复</button>',
+          onMount: (root, close) => {
+            root.querySelector('[data-c]').onclick = () => close(true);
+            root.querySelector('[data-detach]').onclick = () => { close(); proceed(true); };
+          },
+        });
+        return;
+      }
+      DS.dialog({
+        title: '父任务也在回收站', width: 420,
+        body: '<p class="p-note">「' + esc(o.title) + '」属于仍在回收站的「' + esc((holder.todo || (holder.children || []).find((c) => c.id === o.parentId) || {}).title || '父任务') + '」。先恢复父任务再恢复它，避免出现没有父级的子任务。</p>',
+        foot: '<button class="btn" type="button" data-c>取消</button><button class="btn" type="button" data-detach>作为独立待办恢复</button><button class="btn primary" type="button" data-parent>先恢复父任务</button>',
+        onMount: (root, close) => {
+          root.querySelector('[data-c]').onclick = () => close(true);
+          root.querySelector('[data-detach]').onclick = () => { close(); proceed(true); };
+          root.querySelector('[data-parent]').onclick = () => {
+            close();
+            DS.restoreTrash(holder.id, { auto: true, quiet: true });
+            /* the parent is live now; if its calendar was re-picked we already
+               used a valid one, so this child can restore on its own calendar
+               or fall back to the parent's (S06) */
+            DS.restoreTrash(id);
+          };
+        },
+      });
+      return;
+    }
+    proceed(false);
+  };
+
+  /* S56: read-only preview of a trashed object. A normal Detail would look in the
+     live inventory, find nothing and claim the object does not exist. */
+  function trashPreview(x, o) {
+    const isT = !!x.todo;
+    const rows = [];
+    rows.push(['类型', isT ? '待办' : '日程']);
+    rows.push(['标题', o.title]);
+    rows.push(['原日历', DS.calName(o.cal)]);
+    if (isT) {
+      /* S56: `due` is a structured value ({date,time,hasTime}), not a timestamp
+         string — slicing it threw and the preview never opened. */
+      if (o.due && o.due.date) rows.push(['截止', U.md(o.due.date) + (o.due.hasTime && o.due.time ? ' ' + o.due.time : '')]);
+      if (o.done) rows.push(['状态', '已完成']);
+      if (o.repeat) rows.push(['重复', DS.repLabel(o.repeat)]);
+      if (o.notes) rows.push(['备注', o.notes]);
+      if ((o.tags || []).length) rows.push(['标签', o.tags.map((id) => (DS.tag(id) || {}).name || '已删除标签').join('、')]);
+      if (o.parentId) rows.push(['父任务', (DS.todo(o.parentId) || {}).title || '（已不在库存）']);
+      if ((x.children || []).length) rows.push(['子任务', x.children.map((c) => c.title).join('、')]);
+    } else {
+      rows.push(['时间', U.md(o.start.slice(0, 10)) + ' ' + o.start.slice(11, 16) + '–' + (o.end.slice(0, 10) !== o.start.slice(0, 10) ? U.md(o.end.slice(0, 10)) + ' ' : '') + o.end.slice(11, 16)]);
+      if (o.loc) rows.push(['地点', o.loc]);
+      if (o.notes) rows.push(['备注', o.notes]);
+      if ((o.tags || []).length) rows.push(['标签', o.tags.map((id) => (DS.tag(id) || {}).name || '已删除标签').join('、')]);
+    }
+    rows.push(['删除于', U.mdShort(x.at)]);
     DS.dialog({
-      title: '原日历已不存在', width: 380,
-      body: '<p class="p-note">「' + esc(o.title) + '」原来属于一个已被删除的日历。恢复前必须先选一个仍存在的日历。</p>' +
-        '<div class="cal-list">' + DS.D.calendars.map((c) => '<button type="button" data-rcal="' + c.id + '" class="cal-item"><span class="sw2"><i style="background:' + (DS.isDark() ? c.dcolor : c.color) + '"></i></span><span class="n">' + esc(c.name) + '</span>' +
-          (c.id === DS.D.defaultCal ? '<span class="def">默认</span>' : '') + I('chevR', 12) + '</button>').join('') + '</div>',
-      foot: '<button class="btn" type="button" data-c>取消</button>',
+      title: '回收站预览', width: 420,
+      body: '<div class="trash-preview">' + rows.map(([k, v]) => '<div class="tp-row"><span class="k">' + esc(k) + '</span><span class="v">' + esc(String(v)) + '</span></div>').join('') + '</div>' +
+        '<p class="p-note" style="margin-top:10px">这是只读预览。恢复后才会重新出现在待办与日历里。</p>',
+      foot: '<button class="btn" type="button" data-c>关闭</button><button class="btn primary" type="button" data-r>恢复</button>',
       onMount: (root, close) => {
-        root.querySelectorAll('[data-rcal]').forEach((b) => b.onclick = () => { close(); doRestore(b.dataset.rcal); });
         root.querySelector('[data-c]').onclick = () => close(true);
+        root.querySelector('[data-r]').onclick = () => { close(); DS.restoreTrash(x.id); };
       },
     });
-  };
+  }
 })();

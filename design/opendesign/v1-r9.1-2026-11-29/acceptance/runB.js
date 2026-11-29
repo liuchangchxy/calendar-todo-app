@@ -379,11 +379,15 @@ module.exports = async (b) => {
   /* ---------- R31/R32: Mobile Planning uses the schedule picker + occurrence ---------- */
   await b.size(390, 844, true);
   await step(400);
+  /* the desktop detail opened earlier is translated into the mobile stack by the
+     S62 resize sync; leaving it returns to the workspace before exercising Mobile Planning */
+  await E(`DS.getS().mobStack=[]; DS.getS().detail=null; DS.render();`);
+  await step(400);
   const r31 = await E(`(function(){
     DS.state.view='calendar'; DS.state.mobTab='calendar'; DS.state.mCalView='plan';
     DS.render();
     const rows = document.querySelectorAll('[data-mplan]');
-    return { rows: rows.length, html: rows.length ? rows[0].outerHTML.slice(0,200) : null };
+    return { rows: rows.length, html: rows.length ? rows[0].outerHTML.slice(0,200) : null, dbg: { mob: DS.isMobile(), view: DS.state.view, mobTab: DS.state.mobTab, overlay: !!DS.state.overlay, mode: DS._mode, detail: DS.state.detail && (DS.state.detail.kind+':'+DS.state.detail.id+':'+(DS.state.detail.trail||[]).length), hasCal: !!document.querySelector('.m-calbar'), body: document.body.innerText.slice(0,60) } };
   })()`);
   log('R31 SETUP', J(r31));
   /* open the Planning sheet from the weak row; a plain (non-slot) entry must not write 09:00-10:00 by itself */
