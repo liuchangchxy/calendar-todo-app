@@ -1,4 +1,4 @@
-/* DaySpark R9.1 · Settings — nine fixed sections, formals management, nothing fake. */
+/* DaySpark R9.1 · Settings — nine fixed sections; Calendar/Tag edit in content sub-pages. */
 (function () {
   'use strict';
   const DS = window.DS;
@@ -18,378 +18,536 @@
     { id: 'about', label: '关于', icon: 'info' },
   ];
   DS.SECTIONS = SECTIONS;
-  const themeLabel = () => (S.theme === 'system' ? '跟随系统' : S.theme === 'dark' ? '深色' : '浅色');
+  const themeLabel = () => ({ system: '跟随系统', dark: '深色', light: '浅色' }[S.theme] || '跟随系统');
   const accentObj = () => DS.ACCENTS.find((a) => a.id === S.accent) || DS.ACCENTS[0];
-  const langLabel = () => (S.lang === 'zh' ? '简体中文' : S.lang === 'en' ? 'English' : '跟随系统');
-  const startupLabel = () => ({ today: '今天', todo: '待办', calendar: '日历' })[S.startup] || '今天';
+  const langLabel = () => ({ zh: '简体中文', en: 'English', system: '跟随系统' }[S.lang] || '跟随系统');
+  const startupLabel = () => ({ today: '今天', todo: '待办', calendar: '日历' }[S.startup] || '今天');
 
-  /* ---------- sections ---------- */
+  /* ---------- general: overview only, links to real controls ---------- */
   function general() {
-    return '<div class="set-head"><div><h2>通用</h2><p>六项状态总览与快捷入口。这里不复制第二套控件——每一项都跳到它真正所在的分类。</p></div></div>' +
+    return '<div class="set-head"><div><h2>通用</h2><p>六项状态总览与快捷入口；具体控件在各自分类里。</p></div></div>' +
       '<div class="ovw">' +
-      [['主题', themeLabel(), 'appearance'], ['强调色', accentObj().zh, 'appearance'], ['语言', langLabel(), 'appearance'], ['启动页面', startupLabel(), 'appearance'],
+      [['主题', themeLabel(), 'appearance'], ['强调色', accentObj().zh, 'appearance'], ['界面语言', langLabel(), 'appearance'], ['启动页面', startupLabel(), 'appearance'],
       ['默认日历', DS.calName(DS.D.defaultCal), 'calendar'], ['已完成待办', S.showDone ? '显示' : '隐藏', 'todo']].map(([k, v, sec]) =>
         '<button class="ovw-row" type="button" data-goto="' + sec + '"><span class="k">' + k + '</span><span class="v">' + esc(v) + '</span>' + I('chevR', 12) + '</button>').join('') +
       '</div>' +
-      '<div class="section"><div class="section-h"><b>当前状态</b></div>' +
-      '<div class="page-card" style="margin-top:4px;display:flex;flex-direction:column;gap:7px">' +
-      '<div style="display:flex;align-items:center;gap:8px"><span class="syncdot" style="background:var(--ok)"></span><span>同步：' + (S.account.loggedIn ? '已登录 · 最近同步 ' + S.sync.last : '未登录 · 数据只在本机') + '</span></div>' +
-      '<div style="display:flex;align-items:center;gap:8px;color:var(--muted)"><span class="syncdot" style="background:var(--ok)"></span><span>AI：' + (S.aiOn ? '已启用（' + (S.aiCfgOpen ? '手动模型' : '本地解析') + '）' : '已关闭，入口隐藏') + '</span></div>' +
-      '<div style="display:flex;align-items:center;gap:8px;color:var(--muted)"><span class="syncdot" style="background:var(--warn)"></span><span>数据：' + DS.D.todos.length + ' 条待办 · ' + DS.D.events.length + ' 个日程 · 回收站 ' + DS.D.trash.length + ' 项</span></div>' +
-      '</div></div>' +
-      '<div class="glyphs">' + [['←', '返回一层', '页面/子页'], ['×', '关闭', '临时表面/Inspector'], ['⌄ ›', '展开收起', '仅分组'], ['⋯', '更多', '低频动作']].map(([g, n, d]) =>
-        '<div class="glyph"><div class="g">' + g + '</div><div class="n">' + n + '</div><div class="d">' + d + '</div></div>').join('') + '</div>';
+      '<div class="section"><div class="section-h"><b>数据概览</b></div>' +
+      '<div class="stat-strip">' +
+      [['待办', DS.D.todos.filter((t) => !t.parentId).length], ['日程', DS.D.events.length], ['日历', DS.D.calendars.length], ['标签', DS.D.tags.length], ['回收站', DS.D.trash.length]].map(([k, v]) =>
+        '<div class="stat"><b>' + v + '</b><span>' + k + '</span></div>').join('') + '</div></div>';
   }
 
+  /* ---------- appearance ---------- */
   function appearance() {
-    const themes = [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']];
-    return '<div class="set-head"><div><h2>外观</h2><p>主题是三种取值，不是「深色开关」。强调色只换一个强调对，纸面与墨色不动。</p></div></div>' +
-      '<div class="themecards">' + themes.map(([k, l]) => {
-        const light = k === 'dark' ? false : true;
-        return '<button class="thc' + (S.theme === k ? ' on' : '') + '" type="button" data-th="' + k + '"><div class="pv" style="background:' + (k === 'dark' ? '#131311' : k === 'system' ? 'linear-gradient(90deg,#FCFCFA 50%,#131311 50%)' : '#FCFCFA') + '">' +
-          '<div class="box" style="background:' + (k === 'light' ? '#FFFFFF' : k === 'dark' ? '#1A1B18' : 'linear-gradient(90deg,#FFFFFF 50%,#1A1B18 50%)') + '"></div></div><span class="lb">' + l + (S.theme === k ? ' ' + I('check', 10) : '') + '</span></button>';
-      }).join('') + '</div>' +
-      '<div class="section"><div class="section-h"><b>强调色 · 7 套预设</b></div><div class="acents">' + DS.ACCENTS.map((a) =>
-        '<button class="ac' + (S.accent === a.id ? ' on' : '') + '" type="button" data-ac="' + a.id + '"><i style="background:' + (DS.isDark() ? a.dark : a.light) + '"></i><span>' + a.zh + '</span></button>').join('') + '</div>' +
-      '<div class="note">强调色只出现在「现在」、选中日期和主操作上，全屏不超过两处。</div></div>' +
-      '<div class="section"><div class="section-h"><b>语言</b></div>' +
-      '<button class="field" type="button" data-lang><span class="fk">界面语言</span><span class="fv">' + langLabel() + I('chevR', 11) + '</span></button></div>' +
-      '<div class="section"><div class="section-h"><b>启动页面</b></div><div class="quick">' + [['today', '今天'], ['todo', '待办'], ['calendar', '日历']].map(([k, l]) =>
+    return '<div class="set-head"><div><h2>外观</h2><p>主题、强调色、语言与启动页面。颜色体系沿用 R9。</p></div></div>' +
+      '<div class="section"><div class="section-h"><b>主题</b></div><div class="quick">' +
+      [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([k, l]) =>
+        '<button type="button" data-th="' + k + '"' + (S.theme === k ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div></div>' +
+      '<div class="section"><div class="section-h"><b>强调色</b></div><div class="ac-grid">' + DS.ACCENTS.map((a) =>
+        '<button type="button" data-ac="' + a.id + '" aria-label="' + esc(a.zh) + '"' + (S.accent === a.id ? ' class="on"' : '') + '><span class="dot" style="background:' + (DS.isDark() ? a.dark : a.light) + '"></span><span>' + esc(a.zh) + '</span></button>').join('') + '</div></div>' +
+      '<div class="section"><div class="section-h"><b>界面语言</b></div><div class="quick">' +
+      [['system', '跟随系统'], ['zh', '简体中文'], ['en', 'English']].map(([k, l]) =>
+        '<button type="button" data-lang="' + k + '"' + (S.lang === k ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>' +
+      '<div class="ok-note">R9.1 原型界面固定简体中文；选择会保存为偏好。</div></div>' +
+      '<div class="section"><div class="section-h"><b>启动页面</b></div><div class="quick">' +
+      [['today', '今天'], ['todo', '待办'], ['calendar', '日历']].map(([k, l]) =>
         '<button type="button" data-start="' + k + '"' + (S.startup === k ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>' +
-      '<div class="note">启动页面只决定应用打开时落在哪一页；不影响默认日历。</div></div>';
+      '<div class="ok-note">下次打开应用时落在该页面。</div></div>';
   }
 
+  /* ---------- todo prefs ---------- */
   function todoSec() {
-    return '<div class="set-head"><div><h2>待办</h2><p>只暴露真正改变浏览体验的偏好。</p></div></div>' +
-      '<button class="field" type="button" data-tgl="showDone"><span class="fk">显示已完成待办</span><span class="fv"><span class="sw' + (S.showDone ? ' on' : '') + '"></span></span></button>' +
-      '<div class="note" style="padding:8px 2px 0">完成后原位保留约 5 秒并提供撤销，再回到分组。撤销同时恢复本次刚取消的未来计划执行。</div>' +
-      '<div class="section"><div class="section-h"><b>列表密度</b></div>' +
-      '<button class="field" type="button" data-lie="meta"><span class="fk">显示行元信息</span><span class="fv"><span class="sw' + (S.todoPref.meta ? ' on' : '') + '"></span></span></button>' +
-      '<button class="field" type="button" data-lie="due"><span class="fk">显示截止提示</span><span class="fv"><span class="sw' + (S.todoPref.due ? ' on' : '') + '"></span></span></button></div>' +
-      '<div class="section"><div class="section-h"><b>说明</b></div><div class="note">六件事（Six Things）不是 R9.1 的正式能力，也不再宣传。待办的三种模式是「未安排 / 全部 / 截止」。</div></div>';
+    return '<div class="set-head"><div><h2>待办</h2><p>只保留真正影响日常浏览的偏好。</p></div></div>' +
+      '<div class="section"><div class="rowset">' +
+      '<div class="rowset-row"><span class="k">显示已完成待办</span><button class="sw' + (S.showDone ? ' on' : '') + '" type="button" role="switch" aria-checked="' + S.showDone + '" data-tgl="showDone"></button></div>' +
+      '<div class="rowset-row"><span class="k">列表显示日历名</span><button class="sw' + (S.todoPref.meta ? ' on' : '') + '" type="button" role="switch" aria-checked="' + S.todoPref.meta + '" data-tgl="meta"></button></div>' +
+      '<div class="rowset-row"><span class="k">列表显示截止时间</span><button class="sw' + (S.todoPref.due ? ' on' : '') + '" type="button" role="switch" aria-checked="' + S.todoPref.due + '" data-tgl="due"></button></div>' +
+      '</div></div>' +
+      '<div class="ok-note">隐藏已完成只影响显示；完成与撤销仍然可用。</div>';
   }
 
+  /* ---------- calendars ---------- */
   function calendars() {
-    const colors = DS.D.calendars.length;
-    return '<div class="set-head"><div><h2>日历</h2><p>进入就是列表，不做「管理日历 › 再跳一层」。默认日历用于新建对象的归属。</p></div>' +
-      '<button class="btn primary" type="button" data-newcal>' + I('plus', 13) + '新建日历</button></div>' +
-      '<div class="det-list" style="border:1px solid var(--border);border-radius:7px;overflow:hidden;margin-top:14px;background:var(--surface)">' +
-      DS.D.calendars.map((c) => '<div class="colrow" style="padding:0 12px">' +
-        '<span class="csw" style="background:' + (DS.isDark() ? c.dcolor : c.color) + '"></span>' +
-        '<span class="nm">' + esc(c.name) + '<span class="ty" style="display:block">' + DS.D.todos.filter((t) => t.cal === c.id).length + ' 条待办 · ' + DS.D.events.filter((e) => e.cal === c.id).length + ' 个日程</span></span>' +
-        (c.id === DS.D.defaultCal ? '<span class="def">默认</span>' : '<button class="btn sm ghost" type="button" data-setdef="' + c.id + '">设为默认</button>') +
-        '<button class="ic" type="button" data-cmenu="' + c.id + '" aria-label="日历动作">' + I('dots', 13) + '</button></div>').join('') + '</div>' +
-      '<div class="ok-note">新建对象使用默认日历；删除非空日历时只能「移动内容」或「把内容移入回收站」。不显示 Todo-only 计数。</div>';
+    return '<div class="set-head"><div><h2>日历</h2><p>创建、改名、换色、设为默认与删除。默认日历决定新建对象的归属。</p></div></div>' +
+      '<div class="set-list">' + DS.D.calendars.map((c) =>
+        '<button class="set-row" type="button" data-caledit="' + c.id + '">' +
+        '<span class="sw2"><i style="background:' + (DS.isDark() ? c.dcolor : c.color) + '"></i></span>' +
+        '<span class="t">' + esc(c.name) + (c.id === DS.D.defaultCal ? '<span class="def">默认</span>' : '') + '</span>' +
+        '<span class="n">' + countFor(c.id) + ' 项</span>' + I('chevR', 12) + '</button>').join('') + '</div>' +
+      '<button class="btn" type="button" data-calnew style="margin-top:10px">' + I('plus', 12) + '新建日历</button>' +
+      '<div class="note">删除非空日历时只能「移动内容」或「连同内容移入回收站」。最后一个日历不能删除。</div>';
+  }
+  function countFor(id) {
+    const t = DS.D.todos.filter((x) => x.cal === id && !x.parentId).length;
+    const e = DS.D.events.filter((x) => x.cal === id).length;
+    return t + e;
   }
 
+  function calendarEdit(id) {
+    const c = DS.cal(id); if (!c) return '';
+    return '<div class="edit-head"><button class="iconbtn" type="button" data-editback aria-label="返回日历列表">' + I('arrowL', 16) + '</button><b>编辑日历</b></div>' +
+      '<div class="section"><label class="srch"><span class="lb">名称</span><input data-cname value="' + esc(c.name) + '" maxlength="24"></label>' +
+      '<div class="section-h" style="margin-top:14px"><b>颜色</b></div><div class="sw-swatches">' +
+      ['#5F7183', '#8A7B5F', '#A8481E', '#5E7A64', '#7D6E86', '#7D5416', '#85525F', '#3F6B68', '#2D4F7C'].map((col) =>
+        '<button type="button" class="swatch' + (col === c.color ? ' on' : '') + '" data-ccol="' + col + '" aria-label="颜色 ' + col + '" style="background:' + col + '"></button>').join('') + '</div>' +
+      '<div class="rowset" style="margin-top:16px"><div class="rowset-row"><span class="k">设为默认日历</span>' +
+      (c.id === DS.D.defaultCal ? '<span class="def">已是默认</span>' : '<button class="btn sm" type="button" data-cdef>设为默认</button>') + '</div></div></div>' +
+      '<div class="section"><div class="section-h"><b>删除</b><span class="ct">' + countFor(c.id) + ' 项</span></div>' +
+      '<button class="btn danger" type="button" data-cdel>删除这个日历</button>' +
+      '<div class="ok-note">删除时若还有内容，必须选择移动目标或移入回收站。</div></div>';
+  }
+
+  /* ---------- tags ---------- */
   function tags() {
-    return '<div class="set-head"><div><h2>标签</h2><p>横向分类，待办与日程都可以关联。</p></div><button class="btn primary" type="button" data-newtag>' + I('plus', 13) + '新建标签</button></div>' +
-      '<div class="det-list" style="border:1px solid var(--border);border-radius:7px;overflow:hidden;margin-top:14px;background:var(--surface)">' +
-      DS.D.tags.map((t) => {
-        const used = DS.D.todos.filter((x) => (x.tags || []).includes(t.name)).length + DS.D.events.filter((x) => (x.tags || []).includes(t.name)).length;
-        return '<div class="colrow" style="padding:0 12px;height:46px"><span class="csw" style="background:' + t.color + '"></span><span class="nm">' + esc(t.name) + '<span class="ty" style="display:block">' + used + ' 个对象</span></span>' +
-          '<button class="ic" type="button" data-tedit="' + t.id + '" aria-label="编辑标签 ' + esc(t.name) + '">' + I('edit', 13) + '</button>' +
-          '<button class="ic" type="button" data-tdel="' + t.id + '" aria-label="删除标签 ' + esc(t.name) + '">' + I('trash', 13) + '</button></div>';
-      }).join('') + '</div><div class="ok-note">删除标签只解除它与对象的关系，不删除对象。</div>';
+    return '<div class="set-head"><div><h2>标签</h2><p>名称与颜色都作用于所有引用它的待办与日程。</p></div></div>' +
+      '<div class="set-list">' + DS.D.tags.map((t) =>
+        '<button class="set-row" type="button" data-tagedit="' + t.id + '">' +
+        '<span class="sw2"><i style="background:' + t.color + '"></i></span><span class="t">' + esc(t.name) + '</span><span class="n">' + countTag(t.id) + ' 项</span>' + I('chevR', 12) + '</button>').join('') + '</div>' +
+      (DS.D.tags.length ? '' : '<div class="empty small">还没有标签。新建标签后可在待办与日程里选用。</div>') +
+      '<button class="btn" type="button" data-tagnew style="margin-top:10px">' + I('plus', 12) + '新建标签</button>';
+  }
+  function countTag(id) {
+    return DS.D.todos.filter((t) => (t.tags || []).includes(id)).length + DS.D.events.filter((e) => (e.tags || []).includes(id)).length;
+  }
+  function tagEdit(id) {
+    const t = DS.tag(id); if (!t) return '';
+    return '<div class="edit-head"><button class="iconbtn" type="button" data-editback aria-label="返回标签列表">' + I('arrowL', 16) + '</button><b>编辑标签</b></div>' +
+      '<div class="section"><label class="srch"><span class="lb">名称</span><input data-tname value="' + esc(t.name) + '" maxlength="16"></label>' +
+      '<div class="section-h" style="margin-top:14px"><b>颜色</b></div><div class="sw-swatches">' +
+      ['#5F7183', '#8A7B5F', '#A8481E', '#5E7A64', '#7D6E86', '#7D5416', '#85525F', '#3F6B68', '#2D4F7C'].map((col) =>
+        '<button type="button" class="swatch' + (col === t.color ? ' on' : '') + '" data-tcol="' + col + '" aria-label="颜色 ' + col + '" style="background:' + col + '"></button>').join('') + '</div>' +
+      '<div class="ok-note">颜色与名称会同步到引用它的所有对象。</div></div>' +
+      '<div class="section"><div class="section-h"><b>删除</b></div><button class="btn danger" type="button" data-tdel>删除标签</button>' +
+      '<div class="ok-note">删除只解除关联，不改对象其他字段；可撤销。</div></div>';
   }
 
+  /* ---------- data (delegates to data.js flows) ---------- */
   function data() {
-    const backupReady = true;
-    return '<div class="set-head"><div><h2>数据</h2><p>四个独立工作流，所以用任务卡而不是四行普通设置。</p></div></div>' +
-      '<div class="task-cards">' +
-      '<button class="tcard" type="button" data-task="import"><span class="hi">' + I('upload', 15) + '<b>导入 ICS</b></span><p>外部日历互操作：选文件、选目标日历、预览、导入、结果。</p><span class="go2">开始导入 ' + I('arrowR', 11) + '</span></button>' +
-      '<button class="tcard" type="button" data-task="export"><span class="hi">' + I('download', 15) + '<b>导出 ICS</b></span><p>把日程与带截止的待办导出为 .ics，供其他日历应用导入。</p><span class="go2">生成 .ics ' + I('arrowR', 11) + '</span></button>' +
-      '<button class="tcard" type="button" data-task="backup"><span class="hi">' + I('archive', 15) + '<b>导出 DaySpark Backup</b></span><p>完整迁移：待办、日程、计划执行、标签、日历、附件索引。</p><span class="go2">下载备份 ' + I('arrowR', 11) + '</span></button>' +
-      '<button class="tcard" type="button" data-task="restore"><span class="hi">' + I('flip', 15) + '<b>从 Backup 恢复</b></span><p>先验证文件与摘要，再确认覆盖。这不是 Merge。</p><span class="go2">选择备份文件 ' + I('arrowR', 11) + '</span></button>' +
-      '</div>' +
-      '<div class="backup-line" style="margin-top:14px">' + I('alert', 12) + '<span>备份覆盖：待办 / 日程 / 计划执行 / 任务实例状态 / 标签 / 日历 / 附件索引。恢复前会校验版本与对象数量。</span></div>' +
-      '<div class="section"><div class="section-h"><b>上次操作</b></div><div class="note">' + (DS.D.meta.backupAt ? '上次备份：' + esc(DS.D.meta.backupAt) : '本次会话还没有导出备份。') + '</div></div>';
+    const tasks = [
+      ['import', '导入 ICS', '外部日历互操作', 'upload'],
+      ['export', '导出 ICS', '用于其他日历应用', 'download'],
+      ['backup', '导出 DaySpark 备份', '完整 JSON 迁移', 'archive'],
+      ['restore', '从备份恢复', '校验后替换当前数据', 'refresh'],
+    ];
+    return '<div class="set-head"><div><h2>数据</h2><p>导入、导出与恢复是四个独立工作流；都走「预览 → 确认 → 结果」。</p></div></div>' +
+      '<div class="task-grid">' + tasks.map(([k, t, d, ic]) =>
+        '<button class="task-card" type="button" data-task="' + k + '"><span class="ti">' + I(ic, 16) + '</span><span class="t">' + t + '</span><span class="d">' + d + '</span>' + I('chevR', 12) + '</button>').join('') + '</div>' +
+      '<div class="section"><div class="section-h"><b>当前数据</b></div><div class="kvx">' +
+      [['待办', DS.D.todos.filter((t) => !t.parentId).length], ['日程', DS.D.events.length], ['日历', DS.D.calendars.length], ['标签', DS.D.tags.length], ['回收站', DS.D.trash.length]].map(([k, v]) =>
+        '<div class="kv"><span class="k">' + k + '</span><span class="v">' + v + '</span></div>').join('') + '</div>' +
+      '<div class="note">备份含待办（含计划执行与重复状态）、日程、日历、标签与回收站；附件二进制与账号令牌不包含，恢复后需重新关联本地文件。</div></div>';
   }
 
+  /* ---------- notifications ---------- */
   function notify() {
-    const support = { notif: typeof Notification !== 'undefined', permission: typeof Notification !== 'undefined' ? Notification.permission : 'unsupported' };
-    return '<div class="set-head"><div><h2>通知</h2><p>这一栏始终存在；内容随平台能力变化，IA 不会因此少一项。</p></div></div>' +
-      '<div class="page-card" style="margin-top:12px;display:flex;flex-direction:column;gap:8px">' +
-      '<div style="display:flex;align-items:center;gap:8px"><span class="syncdot" style="background:' + (support.notif ? 'var(--ok)' : 'var(--warn)') + '"></span><span>' + (support.notif ? '本平台支持系统通知' : '本平台不支持系统通知，仅在应用内提示') + '</span></div>' +
-      '<div style="font-size:11.5px;color:var(--muted);line-height:1.6">权限状态：' + ({ granted: '已允许', denied: '已拒绝', default: '尚未询问', unsupported: '不可用' })[support.permission] + '</div>' +
-      (support.notif && support.permission === 'default' ? '<button class="btn sm" type="button" data-perm style="align-self:flex-start">请求权限</button>' : '') +
-      '</div>' +
-      '<div class="section"><div class="section-h"><b>提醒动作</b></div><div class="note">通知支持：打开、标为完成、稍后提醒。重复对象的通知必须携带 occurrence identity，不能只靠系列 ID。</div></div>' +
-      '<div class="section"><div class="section-h"><b>静默</b></div><button class="field" type="button" data-tgl="quiet"><span class="fk">同步提示保持安静</span><span class="fv"><span class="sw' + (S.quiet !== false ? ' on' : '') + '"></span></span></button></div>';
+    const support = DS.notifySupport();
+    return '<div class="set-head"><div><h2>通知</h2><p>平台通知能力；不支持时这一项仍然存在，只是内容不同。</p></div></div>' +
+      '<div class="section"><div class="kvx"><div class="kv"><span class="k">平台能力</span><span class="v">' + (support.notif ? '浏览器通知可用' : '当前环境不支持或已拒绝') + '</span></div>' +
+      '<div class="kv"><span class="k">权限</span><span class="v">' + ({ granted: '已允许', denied: '已拒绝', default: '尚未询问', unsupported: '不可用' }[support.permission]) + '</span></div></div>' +
+      (support.notif && support.permission === 'default' ? '<button class="btn" type="button" data-perm>请求通知权限</button>' : '') +
+      '<div class="ok-note">R9.1 原型只演示权限；系统级定时通知、Snooze 与通知栏操作属于原生能力，这里不伪造。</div></div>' +
+      '<div class="section"><div class="section-h"><b>提醒</b></div><div class="note">对象里的提醒作为绝对时间保存；原生通知排程在 Flutter 实现中接通。</div></div>';
   }
 
+  /* ---------- trash ---------- */
   function trash() {
     const list = DS.D.trash;
-    const rows = (kind) => list.filter((x) => x.kind === kind).map((x) => {
-      const o = x.todo || x.event;
-      return '<div class="tr-row"><span class="ic">' + I(kind === 'todo' ? 'listCheck' : 'calendar', 13) + '</span>' +
-        '<span class="t"><b>' + esc(o.title) + '</b><span>' + (kind === 'todo' ? '待办' : '日程' + (o.repeat && o.repeat !== 'none' ? ' · 重复系列' : '')) + ' · ' + esc(DS.calName(o.cal)) + (kind === 'event' ? ' · 原时间 ' + U.mdShort(o.start.slice(0, 10)) : '') + ' · 删除于 ' + U.mdShort(x.at) + '</span></span>' +
-        '<span class="tag2">' + (DS.cal(o.cal) ? '日历存在' : '日历已删除') + '</span>' +
-        '<span class="b2"><button class="btn" type="button" data-restore="' + x.id + '">恢复</button><button class="btn ghost" type="button" data-pdel="' + x.id + '" style="color:var(--err)">永久删除</button></span></div>';
-    }).join('');
-    return '<div class="set-head"><div><h2>回收站</h2><p>恢复通常一次点击；只有永久删除与清空需要确认。</p></div>' +
-      (list.length ? '<button class="btn danger" type="button" data-emptytrash">清空回收站</button>' : '') + '</div>' +
-      '<div class="section"><div class="section-h"><b>待办</b><span style="font-size:11px;color:var(--muted)">' + list.filter((x) => x.kind === 'todo').length + '</span></div>' +
-      '<div class="tr-list">' + (rows('todo') || '<div style="padding:12px;font-size:12px;color:var(--muted)">没有待办。</div>') + '</div></div>' +
-      '<div class="section"><div class="section-h"><b>日程</b><span style="font-size:11px;color:var(--muted)">' + list.filter((x) => x.kind === 'event').length + '</span></div>' +
-      '<div class="tr-list">' + (rows('event') || '<div style="padding:12px;font-size:12px;color:var(--muted)">没有日程。</div>') + '</div></div>' +
-      '<div class="ok-note">恢复到一个原日历已删除的对象时，会先要求选择仍存在的日历，再写回。</div>';
+    return '<div class="set-head"><div><h2>回收站</h2><p>分待办与日程；恢复时若原日历已不存在，必须先选择有效日历。</p></div></div>' +
+      '<div class="trash-head"><span class="ct">' + list.length + ' 项</span><div class="sp"></div>' +
+      (list.length ? '<button class="btn sm danger" type="button" data-empty>清空回收站</button>' : '') + '</div>' +
+      (list.length ? '<div class="set-list">' + list.map((x) => {
+        const o = x.todo || x.event; const isT = !!x.todo;
+        const calMissing = !DS.cal(o.cal);
+        return '<div class="trash-row"><span class="kind">' + (isT ? '待办' : '日程') + '</span>' +
+          '<button class="t" type="button" data-trv="' + x.id + '"><b>' + esc(o.title) + '</b>' +
+          '<span>' + esc(DS.calName(o.cal)) + (isT ? '' : ' · ' + esc(U.md(o.start.slice(0, 10)) + ' ' + o.start.slice(11, 16))) + ' · 删除于 ' + U.mdShort(x.at) + '</span>' +
+          (calMissing ? '<span class="warn">原日历已删除</span>' : '') + '</button>' +
+          '<button class="btn sm" type="button" data-trr="' + x.id + '">恢复</button>' +
+          '<button class="iconbtn sm" type="button" data-trd="' + x.id + '" aria-label="永久删除">' + I('trash', 13) + '</button></div>';
+      }).join('') + '</div>' : '<div class="empty"><b>回收站是空的</b><p>删除的待办和日程会出现在这里，可恢复或永久删除。</p></div>');
   }
 
+  /* ---------- about ---------- */
   function about() {
-    return '<div class="set-head"><div><h2>关于</h2><p>版本、链接与许可都在这一页；查看许可时左栏仍停在「关于」。</p></div></div>' +
-      '<div class="ver"><div class="logo">D</div><div class="t"><b>DaySpark</b><span>R9.1 · 2026.11 · 原型版本</span></div><button class="btn sm" type="button" data-check>检查更新</button></div>' +
-      '<div class="section" style="padding-top:14px"><div class="section-h"><b>链接</b></div>' +
-      '<div class="page-card" style="margin-top:0;display:flex;flex-direction:column;gap:0;padding:0">' +
+    return '<div class="set-head"><div><h2>关于</h2><p>版本、链接与开源许可。</p></div></div>' +
+      '<div class="ver"><div class="logo">D</div><div class="t"><b>DaySpark</b><span>R9.1 · 2026.11 · 交互原型</span></div>' +
+      '<button class="btn sm" type="button" data-checkup>检查更新</button></div>' +
+      '<div class="section"><div class="section-h"><b>链接</b></div><div class="set-list">' +
       [['GitHub', 'https://github.com/liuchangchxy/dayspark'], ['反馈', 'https://github.com/liuchangchxy/dayspark/issues']].map(([n, u]) =>
-        '<div style="display:flex;align-items:center;gap:8px;padding:11px 13px;border-bottom:1px solid var(--line2);font-size:12px">' +
-        '<span style="flex:1">' + n + '<span style="display:block;font-size:10.5px;color:var(--muted)">' + esc(u) + '</span></span>' +
-        '<button class="btn sm" type="button" data-copy="' + u + '">复制</button>' + I('external', 12) + '</div>').join('') + '</div></div>' +
-      '<div class="section"><div class="section-h"><b>开源许可</b></div><div class="lic">DaySpark 使用 MIT 许可。第三方字体与图标库的许可条款可在 GitHub 仓库中查看。本原型不加载任何远程字体或 CDN 资源。</div>' +
+        '<div class="set-row static"><span class="t">' + n + '<span class="sub">' + esc(u) + '</span></span>' +
+        '<button class="btn sm" type="button" data-copy="' + u + '">复制链接</button>' +
+        '<button class="iconbtn sm" type="button" data-openurl="' + u + '" aria-label="在浏览器中打开 ' + n + '">' + I('external', 13) + '</button></div>').join('') + '</div></div>' +
+      '<div class="section"><div class="section-h"><b>开源许可</b></div><div class="note">DaySpark 本体 MIT。原型不加载远程字体、CDN 或第三方图标库；系统字体由操作系统提供。</div>' +
       '<button class="btn sm" type="button" data-lic style="margin-top:8px">查看许可列表</button></div>' +
-      '<div class="note" style="margin-top:16px">规格文档：DaySpark R9.1 最终产品与交互规格（冻结版）。视觉沿用 R9，不做新一版视觉重设计。</div>';
+      '<div class="section"><div class="section-h"><b>规格</b></div><div class="note">实现依据《DaySpark R9.1 最终产品交互规格》；视觉沿用 R9，不做新一版视觉重设计。</div></div>';
   }
 
   function body() {
     const id = S.settings.section;
+    if (id === 'calendar' && S.settings.edit) return calendarEdit(S.settings.edit);
+    if (id === 'tags' && S.settings.edit) return tagEdit(S.settings.edit);
     const map = { general, appearance, todo: todoSec, calendar: calendars, tags, data, notify, trash, about };
     return (map[id] || general)();
   }
 
+  /* ---------- page shells ---------- */
   DS.settingsView = function () {
-    const mobile = DS.isMobile();
-    const id = S.settings.section;
-    if (mobile) {
-      return '<div class="m-app" style="position:relative;inset:auto;height:100%"><div class="m-sub-top"><button class="iconbtn" type="button" data-back aria-label="返回我的">' + I('arrowL', 19) + '</button><b>设置 · ' + (SECTIONS.find((x) => x.id === id) || SECTIONS[0]).label + '</b><span class="sp"></span></div>' +
-        '<div class="m-acc-in" style="padding:12px 16px 24px">' + body() + '</div></div>';
-    }
-    return '<div class="page"><div class="set-wrap"><div class="set-nav"><div class="cap">设置</div>' +
-      SECTIONS.map((s) => '<button type="button" data-sec="' + s.id + '"' + (id === s.id ? ' class="on"' : '') + '>' + I(s.icon, 14) + s.label +
-        (s.id === 'trash' && DS.D.trash.length ? '<span class="cnt">' + DS.D.trash.length + '</span>' : '') + '</button>').join('') +
-      '</div><div class="set-main"><div class="set-inner">' + body() + '</div></div></div></div>';
+    const active = S.settings.section;
+    const edit = S.settings.edit;
+    return '<div class="page settings-page"><div class="set-wrap">' +
+      '<div class="set-nav"><div class="set-nav-h">设置</div>' + SECTIONS.map((s) =>
+        '<button type="button" class="set-nav-item' + (s.id === active ? ' on' : '') + '" data-sec="' + s.id + '">' + I(s.icon, 14) + '<span>' + s.label + '</span></button>').join('') +
+      '<div class="set-nav-foot"><button class="set-nav-item" type="button" data-settings-back>' + I('arrowL', 14) + '<span>返回工作区</span></button></div></div>' +
+      '<div class="set-body" data-settings-scroll><div class="set-inner">' +
+      (edit ? '<div class="crumb-back"><button class="linkbtn" type="button" data-editback>' + I('arrowL', 12) + '返回列表</button></div>' : '') +
+      body() + '</div></div></div></div>';
   };
 
+  DS.settingsMobile = function () {
+    const active = S.settings.section;
+    const label = (SECTIONS.find((s) => s.id === active) || SECTIONS[0]).label;
+    return '<div class="m-app"><div class="m-sub-top"><button class="iconbtn" type="button" data-back aria-label="返回我的">' + I('arrowL', 19) + '</button>' +
+      '<b>' + (S.settings.edit ? '编辑' : label) + '</b><span class="sp"></span></div>' +
+      '<div class="m-scroll set-mobile" data-settings-scroll><div class="set-inner-m">' +
+      (S.settings.edit ? '<div class="crumb-back"><button class="linkbtn" type="button" data-editback>' + I('arrowL', 12) + '返回列表</button></div>' : '') +
+      body() + '</div></div></div>';
+  };
+
+  /* ---------- notifications capability ---------- */
+  DS.notifySupport = function () {
+    const has = typeof Notification !== 'undefined';
+    return { notif: has, permission: has ? Notification.permission : 'unsupported' };
+  };
+
+  /* ---------- bind ---------- */
   DS.bindSettings = function (root) {
-    root.querySelectorAll('[data-sec]').forEach((b) => b.onclick = () => { S.settings.section = b.dataset.sec; DS.render(); });
-    root.querySelectorAll('[data-goto]').forEach((b) => b.onclick = () => { S.settings.section = b.dataset.goto; DS.render(); });
-    root.querySelectorAll('[data-th]').forEach((b) => b.onclick = () => { S.theme = b.dataset.th; applyTheme(); DS.persist(); DS.render(); });
-    root.querySelectorAll('[data-ac]').forEach((b) => b.onclick = () => { S.accent = b.dataset.ac; applyTheme(); DS.persist(); DS.render(); });
+    root.querySelectorAll('[data-sec]').forEach((b) => b.onclick = () => { S.settings.section = b.dataset.sec; S.settings.edit = null; DS.persist(); DS.render(); });
+    root.querySelectorAll('[data-goto]').forEach((b) => b.onclick = () => { S.settings.section = b.dataset.goto; S.settings.edit = null; DS.render(); });
+    const back = root.querySelector('[data-settings-back]'); if (back) back.onclick = () => DS.closeAux();
+    const mback = root.querySelector('[data-back]'); if (mback) mback.onclick = () => { S.mobStack = S.mobStack.filter((p) => p.kind !== 'settings'); S.settings.open = false; S.settings.edit = null; DS.render(); };
+    const editBack = root.querySelector('[data-editback]');
+    if (editBack) editBack.onclick = () => { S.settings.edit = null; DS.render(); };
+
+    /* appearance */
+    root.querySelectorAll('[data-th]').forEach((b) => b.onclick = () => { S.theme = b.dataset.th; DS.persist(); DS.applyTheme(); DS.render(); });
+    root.querySelectorAll('[data-ac]').forEach((b) => b.onclick = () => { S.accent = b.dataset.ac; DS.persist(); DS.applyTheme(); DS.render(); });
+    root.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => {
+      S.lang = b.dataset.lang; DS.persist(); DS.render();
+      if (S.lang === 'en') DS.toast('语言偏好已保存；R9.1 原型界面仍为简体中文');
+    });
     root.querySelectorAll('[data-start]').forEach((b) => b.onclick = () => { S.startup = b.dataset.start; DS.persist(); DS.render(); });
-    const lang = root.querySelector('[data-lang]');
-    if (lang) lang.onclick = () => {
-      const opts = [['system', '跟随系统'], ['zh', '简体中文'], ['en', 'English']];
-      DS.dialog({ title: '界面语言', width: 320, body: '<div class="quick" style="flex-direction:column;align-items:stretch">' + opts.map(([k, l]) =>
-        '<button type="button" data-l="' + k + '" style="height:36px;justify-content:space-between' + (S.lang === k ? ';border-color:var(--ink);font-weight:600' : '') + '">' + l + (S.lang === k ? I('check', 12) : '') + '</button>').join('') + '</div>' +
-        '<div class="ok-note">原型中切换语言只保存偏好；当前界面固定为简体中文。</div>',
-        onMount: (r, c) => r.querySelectorAll('[data-l]').forEach((b) => b.onclick = () => {
-          S.lang = b.dataset.l; DS.persist(); c(); DS.render();
-          if (S.lang === 'en') DS.toast('语言偏好已保存；R9.1 原型界面仍为简体中文', null, null);
-        }) });
-    };
+
+    /* todo prefs */
     root.querySelectorAll('[data-tgl]').forEach((b) => b.onclick = () => {
-      S[b.dataset.tgl] = !S[b.dataset.tgl]; applyTheme(); DS.persist(); DS.render();
+      const k = b.dataset.tgl;
+      if (k === 'showDone') S.showDone = !S.showDone;
+      else { S.todoPref[k] = !S.todoPref[k]; }
+      DS.persist(); DS.render();
     });
-    root.querySelectorAll('[data-lie]').forEach((b) => b.onclick = () => { const k = b.dataset.lie; S.todoPref[k] = !S.todoPref[k]; DS.persist(); DS.render(); });
-    root.querySelectorAll('[data-newcal]').forEach((b) => b.onclick = () => editCalendar(null));
-    root.querySelectorAll('[data-cmenu]').forEach((b) => b.onclick = () => {
-      const c = DS.cal(b.dataset.cmenu);
-      DS.menu(b, [{ label: '重命名 / 改颜色', icon: 'edit', fn: () => editCalendar(c) }, { label: '设为默认', icon: 'check', fn: () => { DS.D.defaultCal = c.id; DS.persist(); DS.render(); } },
-      { label: '删除日历', icon: 'trash', danger: true, fn: () => deleteCalendar(c) }], c.name);
-    });
-    root.querySelectorAll('[data-setdef]').forEach((b) => b.onclick = () => {
-    const prev = DS.D.defaultCal;
-    DS.D.defaultCal = b.dataset.setdef; DS.persist(); DS.render();
-    DS.toast('默认日历已改为「' + DS.calName(b.dataset.setdef) + '」', '撤销', () => { DS.D.defaultCal = prev; DS.persist(); DS.render(); });
-  });
-    root.querySelectorAll('[data-newtag]').forEach((b) => b.onclick = () => editTag(null));
-    root.querySelectorAll('[data-tedit]').forEach((b) => b.onclick = () => editTag(DS.tag(b.dataset.tedit)));
-    root.querySelectorAll('[data-tdel]').forEach((b) => b.onclick = () => {
-      const t = DS.tag(b.dataset.tdel);
-      DS.confirmAction('删除标签「' + t.name + '」？', '只解除它和对象的关联，待办与日程本身不受影响。', '删除标签', () => {
-        DS.D.tags = DS.D.tags.filter((x) => x.id !== t.id);
-        DS.D.todos.forEach((x) => { x.tags = (x.tags || []).filter((n) => n !== t.name); });
-        DS.D.events.forEach((x) => { x.tags = (x.tags || []).filter((n) => n !== t.name); });
-        DS.persist(); DS.render();
+
+    /* calendars */
+    root.querySelectorAll('[data-caledit]').forEach((b) => b.onclick = () => { S.settings.edit = b.dataset.caledit; DS.render(); });
+    root.querySelectorAll('[data-tagedit]').forEach((b) => b.onclick = () => { S.settings.edit = b.dataset.tagedit; DS.render(); });
+    const calNew = root.querySelector('[data-calnew]'); if (calNew) calNew.onclick = () => createCalendar();
+    const tagNew = root.querySelector('[data-tagnew]'); if (tagNew) tagNew.onclick = () => createTag();
+
+    const cname = root.querySelector('[data-cname]');
+    if (cname) {
+      const c = DS.cal(S.settings.edit);
+      cname.onchange = () => {
+        const v = cname.value.trim(); if (!v) { cname.value = c.name; return; }
+        const before = c.name; c.name = v; DS.persist(); DS.render();
+        DS.toast('已改名为「' + v + '」', '撤销', () => { c.name = before; DS.persist(); DS.render(); });
+      };
+      root.querySelectorAll('[data-ccol]').forEach((b) => b.onclick = () => {
+        const before = { color: c.color, dcolor: c.dcolor };
+        c.color = b.dataset.ccol; c.dcolor = b.dataset.ccol; DS.persist(); DS.render();
+        DS.toast('已更新颜色', '撤销', () => { Object.assign(c, before); DS.persist(); DS.render(); });
       });
-    });
+      const def = root.querySelector('[data-cdef]');
+      if (def) def.onclick = () => {
+        const before = DS.D.defaultCal;
+        DS.D.defaultCal = c.id; DS.persist(); DS.render();
+        DS.toast('默认日历已改为「' + c.name + '」', '撤销', () => { DS.D.defaultCal = before; DS.persist(); DS.render(); });
+      };
+      const del = root.querySelector('[data-cdel]'); if (del) del.onclick = () => deleteCalendar(c.id);
+    }
+
+    const tname = root.querySelector('[data-tname]');
+    if (tname) {
+      const t = DS.tag(S.settings.edit);
+      tname.onchange = () => {
+        const v = tname.value.trim(); if (!v) { tname.value = t.name; return; }
+        if (DS.D.tags.some((x) => x.name === v && x.id !== t.id)) { DS.toast('已有同名标签'); tname.value = t.name; return; }
+        const before = t.name; t.name = v; DS.persist(); DS.render();
+        DS.toast('已改名为「' + v + '」', '撤销', () => { t.name = before; DS.persist(); DS.render(); });
+      };
+      root.querySelectorAll('[data-tcol]').forEach((b) => b.onclick = () => {
+        const before = t.color; t.color = b.dataset.tcol; DS.persist(); DS.render();
+        DS.toast('已更新颜色', '撤销', () => { t.color = before; DS.persist(); DS.render(); });
+      });
+      const del = root.querySelector('[data-tdel]'); if (del) del.onclick = () => deleteTag(t.id);
+    }
+
+    /* data tasks */
     root.querySelectorAll('[data-task]').forEach((b) => b.onclick = () => DS.dataFlow(b.dataset.task));
-    root.querySelectorAll('[data-restore]').forEach((b) => b.onclick = () => DS.restoreTrash(b.dataset.restore));
-    root.querySelectorAll('[data-pdel]').forEach((b) => b.onclick = () => {
-      const x = DS.D.trash.find((y) => y.id === b.dataset.pdel);
-      DS.confirmAction('永久删除？', '「' + esc((x.todo || x.event).title) + '」会从回收站彻底移除，无法撤销。', '永久删除', () => {
+
+    /* notify */
+    const perm = root.querySelector('[data-perm]');
+    if (perm) perm.onclick = () => {
+      if (typeof Notification === 'undefined') return;
+      Notification.requestPermission().then(() => {
+        DS.toast(Notification.permission === 'granted' ? '已允许浏览器通知' : '权限未授予');
+        DS.render();
+      });
+    };
+
+    /* trash */
+    root.querySelectorAll('[data-trr]').forEach((b) => b.onclick = () => DS.restoreTrash(b.dataset.trr));
+    root.querySelectorAll('[data-trd]').forEach((b) => b.onclick = () => {
+      const x = DS.D.trash.find((y) => y.id === b.dataset.trd); if (!x) return;
+      const o = x.todo || x.event;
+      DS.confirmAction('永久删除？', '「' + o.title + '」将从回收站彻底移除，不能撤销。', '永久删除', () => {
         DS.D.trash = DS.D.trash.filter((y) => y.id !== x.id); DS.persist(); DS.render();
       });
     });
-    root.querySelectorAll('[data-emptytrash]').forEach((b) => b.onclick = () => {
-      DS.confirmAction('清空回收站？', '共 ' + DS.D.trash.length + ' 项会被永久删除，无法撤销。', '清空回收站', () => {
-        DS.D.trash = []; DS.persist(); DS.render();
+    const empty = root.querySelector('[data-empty]');
+    if (empty) empty.onclick = () => {
+      if (!DS.D.trash.length) return;
+      DS.confirmAction('清空回收站？', '回收站里的 ' + DS.D.trash.length + ' 项会被永久删除，不能撤销。', '清空', () => {
+        DS.D.trash = []; DS.persist(); DS.render(); DS.toast('回收站已清空');
       });
+    };
+    const trv = root.querySelectorAll('[data-trv]');
+    trv.forEach((b) => b.onclick = () => {
+      const x = DS.D.trash.find((y) => y.id === b.dataset.trv); if (!x) return;
+      const o = x.todo || x.event;
+      if (x.todo) DS.openDetail('todo', o.id); else DS.openDetail('event', o.id);
     });
-    root.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => {
-      if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy);
-      DS.toast('链接已复制');
-    });
-    const chk = root.querySelector('[data-check]');
+
+    /* about */
+    const chk = root.querySelector('[data-checkup]');
     if (chk) chk.onclick = () => {
-      DS.toast('当前为最新原型版本 R9.1');
+      chk.disabled = true;
+      setTimeout(() => { chk.disabled = false; DS.toast('原型没有更新服务；当前版本即仓库中的设计分支'); }, 600);
     };
-    root.querySelectorAll('[data-lic]').forEach((b) => b.onclick = () => {
-      DS.dialog({ title: '开源许可', width: 440, body: '<div class="det-list" style="margin-top:0">' + [
-        ['MIT License', 'DaySpark 应用本体', 'ok'], ['System fonts', '系统中文字体回退链（不随原型分发）', 'ok'],
-        ['Apache 2.0', 'Flutter 框架与 Dart SDK', 'ok'], ['BSD-3-Clause', 'Flutter 引擎依赖', 'ok']].map(([n, d]) =>
-          '<div class="det-li ok"><span class="i">' + I('check', 12) + '</span><span class="tt"><b>' + n + '</b><span>' + d + '</span></span></div>').join('') + '</div>' });
+    root.querySelectorAll('[data-copy]').forEach((b) => b.onclick = async () => {
+      const url = b.dataset.copy;
+      try {
+        await navigator.clipboard.writeText(url);
+        DS.toast('链接已复制');
+      } catch (e) {
+        DS.toast('复制失败：浏览器未授权剪贴板');
+      }
     });
-    const fd = root.querySelector('[data-perm]');
-    if (fd) fd.onclick = () => { if (typeof Notification !== 'undefined') Notification.requestPermission().then(() => DS.render()); };
-    const bk = root.querySelector('[data-back]');
-    if (bk) bk.onclick = () => {
-      S.settings.open = false; S.meSub = null;
-      if (DS.isMobile() && S.mobileStack && S.mobileStack.length) S.mobileStack.pop();
-      DS.render();
-    };
+    root.querySelectorAll('[data-openurl]').forEach((b) => b.onclick = () => {
+      window.open(b.dataset.openurl, '_blank', 'noopener');
+    });
+    const lic = root.querySelector('[data-lic]');
+    if (lic) lic.onclick = () => DS.dialog({
+      title: '开源许可', width: 440,
+      body: '<div class="det-list" style="margin-top:0">' + [
+        ['MIT License', 'DaySpark 应用本体'], ['System fonts', '系统中文字体回退链，不随原型分发'],
+        ['Apache 2.0', 'Flutter 框架与 Dart SDK（后续实现）'], ['BSD-3-Clause', 'Flutter 引擎依赖（后续实现）']].map(([n, d]) =>
+        '<div class="det-li ok"><span class="i">' + I('check', 12) + '</span><span class="tt"><b>' + n + '</b><span>' + d + '</span></span></div>').join('') + '</div>',
+    });
   };
 
-  /* ---------- editors ---------- */
-  const CALCOLORS = ['#5F7183', '#8A7B5F', '#A8481E', '#5E7A64', '#7D6E86', '#7D5416', '#4B6B8A', '#86624A'];
-  function editCalendar(c) {
-    let name = c ? c.name : '';
-    let color = c ? c.color : CALCOLORS[1];
-    const paint = () => {
-      DS.dialog({
-        title: c ? '编辑日历' : '新建日历', width: 380,
-        body: '<label style="display:block;font-size:11px;color:var(--muted);margin-bottom:5px">名称</label>' +
-          '<input data-n style="height:36px;width:100%;border:1px solid var(--border);border-radius:6px;padding:0 10px;font-size:13px;background:var(--surface)" value="' + esc(name) + '">' +
-          '<label style="display:block;font-size:11px;color:var(--muted);margin:14px 0 5px">颜色</label><div class="acents" style="margin:0">' +
-          CALCOLORS.map((h) => '<button class="ac' + (h === color ? ' on' : '') + '" type="button" data-cc="' + h + '" style="width:40px"><i style="background:' + h + '"></i></button>').join('') + '</div>' +
-          (c ? '' : '<div class="ok-note">新日历创建后出现在列表；默认日历不自动改变。</div>'),
-        foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>' + (c ? '保存' : '创建') + '</button>',
-        onMount: (r, close) => {
-          const inp = r.querySelector('[data-n]'); inp.focus(); inp.setSelectionRange(name.length, name.length);
-          inp.oninput = () => { name = inp.value; };
-          r.querySelectorAll('[data-cc]').forEach((b) => b.onclick = () => { color = b.dataset.cc; paint(); });
-          r.querySelector('[data-c]').onclick = () => close(true);
-          r.querySelector('[data-ok]').onclick = () => {
-            const n = name.trim(); if (!n) { inp.focus(); return; }
-            close();
-            if (c) { c.name = n; c.color = color; } else {
-              DS.D.calendars.push({ id: DS.uid('cal'), name: n, color, dcolor: color, kind: 'user' });
-            }
-            DS.persist(); DS.render();
-          };
-        },
-      });
-    };
-    paint();
+  /* ---------- calendar CRUD ---------- */
+  function createCalendar() {
+    const names = DS.D.calendars.map((c) => c.name);
+    DS.dialog({
+      title: '新建日历', width: 360,
+      body: '<label class="srch"><span class="lb">名称</span><input data-n value="" maxlength="24" placeholder="例如 项目 A"></label>' +
+        '<div class="section-h" style="margin-top:12px"><b>颜色</b></div><div class="sw-swatches">' +
+        ['#5F7183', '#8A7B5F', '#A8481E', '#5E7A64', '#7D6E86', '#7D5416', '#85525F', '#3F6B68', '#2D4F7C'].map((col, i) =>
+          '<button type="button" class="swatch' + (i === 0 ? ' on' : '') + '" data-col="' + col + '" style="background:' + col + '"></button>').join('') + '</div>',
+      foot: '<button class="btn" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>创建</button>',
+      onMount: (root, close) => {
+        let col = '#5F7183';
+        root.querySelectorAll('[data-col]').forEach((b) => b.onclick = () => {
+          col = b.dataset.col;
+          root.querySelectorAll('[data-col]').forEach((x) => x.classList.toggle('on', x === b));
+        });
+        const inp = root.querySelector('[data-n]'); inp.focus();
+        const ok = () => {
+          const name = inp.value.trim();
+          if (!name) { inp.classList.add('err'); return; }
+          if (names.includes(name)) { inp.classList.add('err'); DS.toast('已有同名日历'); return; }
+          const c = { id: DS.uid('cal'), name, color: col, dcolor: col };
+          DS.D.calendars.push(c); DS.persist(); close(); DS.render();
+          DS.toast('已创建日历「' + name + '」', '撤销', () => { DS.D.calendars = DS.D.calendars.filter((x) => x.id !== c.id); DS.persist(); DS.render(); });
+        };
+        root.querySelector('[data-ok]').onclick = ok;
+        inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+        root.querySelector('[data-c]').onclick = () => close(true);
+      },
+    });
+    void names;
   }
 
-  function deleteCalendar(c) {
-    const n = DS.D.todos.filter((t) => t.cal === c.id).length + DS.D.events.filter((e) => e.cal === c.id).length;
-    if (!n) {
-      DS.confirmAction('删除日历「' + c.name + '」？', '这个日历没有内容，删除后不可撤销。', '删除日历', () => {
-        DS.D.calendars = DS.D.calendars.filter((x) => x.id !== c.id);
-        if (DS.D.defaultCal === c.id) DS.D.defaultCal = DS.D.calendars[0].id;
+  function deleteCalendar(id) {
+    const c = DS.cal(id); if (!c) return;
+    const isDefault = DS.D.defaultCal === c.id;
+    if (DS.D.calendars.length <= 1) { DS.toast('至少保留一个日历，最后一个不能删除'); return; }
+    const n = countFor(id);
+    const proceed = (target) => {
+      const removed = {
+        todos: [], events: [], defaultCal: DS.D.defaultCal,
+        trashCopies: [], trashIds: [], movedTodos: [], movedEvents: [],
+        todoCopies: DS.D.todos.filter((t) => t.cal === id).map((t) => JSON.parse(JSON.stringify(t))),
+        eventCopies: DS.D.events.filter((e) => e.cal === id).map((e) => JSON.parse(JSON.stringify(e))),
+      };
+      if (target === '__trash') {
+        DS.D.todos.filter((t) => t.cal === id && !t.parentId).forEach((t) => {
+          const item = { id: DS.uid('tr'), kind: 'todo', at: U.TODAY, todo: JSON.parse(JSON.stringify(t)) };
+          DS.D.trash.unshift(item); removed.trashCopies.push(item); removed.todos.push(t.id);
+        });
+        DS.D.events.forEach((e) => {
+          const item = { id: DS.uid('tr'), kind: 'event', at: U.TODAY, event: JSON.parse(JSON.stringify(e)) };
+          DS.D.trash.unshift(item); removed.trashCopies.push(item); removed.events.push(e.id);
+        });
+        DS.D.todos = DS.D.todos.filter((t) => t.cal !== id);
+        DS.D.events = DS.D.events.filter((e) => e.cal !== id);
+      } else if (target) {
+        DS.D.todos.forEach((t) => { if (t.cal === id) { t.cal = target; removed.movedTodos.push(t.id); } });
+        DS.D.events.forEach((e) => { if (e.cal === id) { e.cal = target; removed.movedEvents.push(e.id); } });
+      }
+      DS.D.calendars = DS.D.calendars.filter((x) => x.id !== id);
+      if (isDefault) { const nc = target && target !== '__trash' ? target : DS.D.calendars[0].id; DS.D.defaultCal = nc; removed.defaultCal = c.id; }
+      DS.persist();
+      if (S.settings.edit === id) S.settings.edit = null;
+      DS.render();
+      /* G04: real reversible undo for every deletion mode, not a silent toast */
+      DS.toast('已删除日历「' + c.name + '」' + (isDefault ? '，默认改为「' + DS.calName(DS.D.defaultCal) + '」' : ''), '撤销', () => {
+        DS.D.calendars.push(c);
+        if (target === '__trash') {
+          /* items were copied into the trash: pull them back out and restore the calendar */
+          removed.trashCopies.forEach((item) => {
+            DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id);
+            const o = item.todo || item.event;
+            if (!o) return;
+            o.cal = id;
+            if (item.todo) DS.D.todos.unshift(item.todo); else DS.D.events.unshift(item.event);
+          });
+        } else if (target) {
+          /* moved items are still live; put their calendar back */
+          removed.movedTodos.forEach((tid) => { const t = DS.todo(tid); if (t) t.cal = id; });
+          removed.movedEvents.forEach((eid) => { const e = DS.ev(eid); if (e) e.cal = id; });
+        }
+        if (isDefault) DS.D.defaultCal = removed.defaultCal;
         DS.persist(); DS.render();
+        DS.toast('已恢复日历「' + c.name + '」');
       });
-      return;
-    }
-    let target = DS.D.calendars.find((x) => x.id !== c.id);
+    };
+    if (!n) { if (isDefault) { DS.confirmAction('删除默认日历？', '「' + c.name + '」是默认日历。删除后默认会切到另一个日历。', '删除', () => proceed(null)); } else proceed(null); return; }
+    const others = DS.D.calendars.filter((x) => x.id !== id);
     DS.dialog({
-      title: '删除「' + c.name + '」', width: 400,
-      body: '<p style="margin:0 0 10px;font-size:12.5px;line-height:1.7;color:var(--muted)">这个日历还有 ' + n + ' 个对象。只能二选一：把它们移动到另一个日历，或把日历和内容一起移入回收站。</p>' +
-        '<div class="section-h"><b>目标日历</b></div><div class="quick">' + DS.D.calendars.filter((x) => x.id !== c.id).map((x) =>
-          '<button type="button" data-t="' + x.id + '"' + (target && target.id === x.id ? ' class="on"' : '') + '>' + esc(x.name) + '</button>').join('') + '</div>' +
-        '<div class="ok-note">移动内容不改变对象的截止、时间或标签。</div>',
-      foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn danger" type="button" data-trash>连同内容移入回收站</button><button class="btn primary" type="button" data-move>移动内容并删除</button>',
-      onMount: (r, close) => {
-        r.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { target = DS.cal(b.dataset.t); paintSel(r); });
-        function paintSel(root) { root.querySelectorAll('[data-t]').forEach((x) => x.classList.toggle('on', x.dataset.t === (target && target.id))); }
-        r.querySelector('[data-c]').onclick = () => close(true);
-        r.querySelector('[data-move]').onclick = () => {
+      title: '删除「' + c.name + '」', width: 420, deferClose: true,
+      body: '<p class="p-note">这个日历里还有 ' + n + ' 项内容。删除日历前先决定如何处理它们。</p>' +
+        '<div class="del-choices"><button type="button" data-move><b>移动内容</b><span>' + others.length + ' 个候选日历</span></button>' +
+        '<button type="button" data-trash><b>连同内容移入回收站</b><span>可逐项恢复</span></button></div>' +
+        '<div class="ok-note">删除会在 5 秒内提供撤销；撤销时日历与里面的内容一起恢复。</div>',
+      onMount: (root, close) => {
+        root.querySelector('[data-move]').onclick = () => {
           close();
-          DS.D.todos.forEach((t) => { if (t.cal === c.id) t.cal = target.id; });
-          DS.D.events.forEach((e) => { if (e.cal === c.id) e.cal = target.id; });
-          DS.D.calendars = DS.D.calendars.filter((x) => x.id !== c.id);
-          if (DS.D.defaultCal === c.id) DS.D.defaultCal = target.id;
-          DS.persist(); DS.render();
-          DS.toast('已把 ' + n + ' 个对象移动到「' + target.name + '」并删除日历', '撤销', () => {});
+          DS.dialog({
+            title: '移动到哪个日历', width: 380,
+            body: '<div class="cal-list">' + others.map((o) => '<button type="button" data-t="' + o.id + '" class="cal-item"><span class="sw2"><i style="background:' + (DS.isDark() ? o.dcolor : o.color) + '"></i></span><span class="n">' + esc(o.name) + '</span>' +
+              I('chevR', 12) + '</button>').join('') + '</div>',
+            foot: '<button class="btn" type="button" data-c>取消</button>',
+            onMount: (r2, c2) => {
+              r2.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { const t = b.dataset.t; c2(); proceed(t); });
+              r2.querySelector('[data-c]').onclick = () => c2(true);
+            },
+          });
         };
-        r.querySelector('[data-trash]').onclick = () => {
-          close();
-          const moved = [];
-          DS.D.todos.filter((t) => t.cal === c.id).forEach((t) => { moved.push(t); });
-          const evs = DS.D.events.filter((e) => e.cal === c.id);
-          moved.forEach((t) => DS.D.trash.unshift({ id: DS.uid('tr'), kind: 'todo', at: U.TODAY, todo: { ...t, cal: c.id } }));
-          evs.forEach((e) => DS.D.trash.unshift({ id: DS.uid('tr'), kind: 'event', at: U.TODAY, event: { ...e, cal: c.id } }));
-          DS.D.todos = DS.D.todos.filter((t) => t.cal !== c.id);
-          DS.D.events = DS.D.events.filter((e) => e.cal !== c.id);
-          DS.D.calendars = DS.D.calendars.filter((x) => x.id !== c.id);
-          if (DS.D.defaultCal === c.id) DS.D.defaultCal = DS.D.calendars[0].id;
-          DS.persist(); DS.render();
-          DS.toast('已把「' + c.name + '」及 ' + (moved.length + evs.length) + ' 个对象移入回收站', '撤销', () => {});
-        };
+        root.querySelector('[data-trash]').onclick = () => { close(); DS.confirmAction('连同内容移入回收站？', n + ' 项内容会进入回收站，日历本身被删除。', '确认', () => proceed('__trash')); };
       },
     });
   }
 
-  function editTag(t) {
-    let name = t ? t.name : '';
-    let color = t ? t.color : CALCOLORS[0];
-    const paint = () => {
-      DS.dialog({
-        title: t ? '编辑标签' : '新建标签', width: 360,
-        body: '<label style="display:block;font-size:11px;color:var(--muted);margin-bottom:5px">名称</label>' +
-          '<input data-n style="height:36px;width:100%;border:1px solid var(--border);border-radius:6px;padding:0 10px;font-size:13px;background:var(--surface)" value="' + esc(name) + '">' +
-          '<label style="display:block;font-size:11px;color:var(--muted);margin:14px 0 5px">颜色</label><div class="acents" style="margin:0">' +
-          CALCOLORS.map((h) => '<button class="ac' + (h === color ? ' on' : '') + '" type="button" data-cc="' + h + '" style="width:40px"><i style="background:' + h + '"></i></button>').join('') + '</div>',
-        foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>' + (t ? '保存' : '创建') + '</button>',
-        onMount: (r, close) => {
-          const inp = r.querySelector('[data-n]'); inp.focus();
-          inp.oninput = () => { name = inp.value; };
-          r.querySelectorAll('[data-cc]').forEach((b) => b.onclick = () => { color = b.dataset.cc; paint(); });
-          r.querySelector('[data-c]').onclick = () => close(true);
-          r.querySelector('[data-ok]').onclick = () => {
-            const n = name.trim(); if (!n) { inp.focus(); return; }
-            if (DS.D.tags.some((x) => x.name === n && (!t || x.id !== t.id))) { DS.toast('已有同名标签'); return; }
-            close();
-            if (t) { const old = t.name; t.name = n; t.color = color; DS.D.todos.forEach((x) => { x.tags = (x.tags || []).map((v) => v === old ? n : v); }); DS.D.events.forEach((x) => { x.tags = (x.tags || []).map((v) => v === old ? n : v); }); }
-            else DS.D.tags.push({ id: DS.uid('tg'), name: n, color });
-            DS.persist(); DS.render();
-          };
-        },
-      });
-    };
-    paint();
+  /* ---------- tag CRUD ---------- */
+  function createTag() {
+    DS.dialog({
+      title: '新建标签', width: 360,
+      body: '<label class="srch"><span class="lb">名称</span><input data-n placeholder="例如 论文" maxlength="16"></label>' +
+        '<div class="section-h" style="margin-top:12px"><b>颜色</b></div><div class="sw-swatches">' +
+        ['#5F7183', '#8A7B5F', '#A8481E', '#5E7A64', '#7D6E86', '#7D5416', '#85525F', '#3F6B68', '#2D4F7C'].map((col, i) =>
+          '<button type="button" class="swatch' + (i === 0 ? ' on' : '') + '" data-col="' + col + '" style="background:' + col + '"></button>').join('') + '</div>',
+      foot: '<button class="btn" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>创建</button>',
+      onMount: (root, close) => {
+        let col = '#5F7183';
+        root.querySelectorAll('[data-col]').forEach((b) => b.onclick = () => { col = b.dataset.col; root.querySelectorAll('[data-col]').forEach((x) => x.classList.toggle('on', x === b)); });
+        const inp = root.querySelector('[data-n]'); inp.focus();
+        const ok = () => {
+          const name = inp.value.trim();
+          if (!name) { inp.classList.add('err'); return; }
+          if (DS.D.tags.some((t) => t.name === name)) { DS.toast('已有同名标签'); return; }
+          const t = { id: DS.uid('tg'), name, color: col };
+          DS.D.tags.push(t); DS.persist(); close(); DS.render();
+          DS.toast('已创建标签「' + name + '」', '撤销', () => { DS.D.tags = DS.D.tags.filter((x) => x.id !== t.id); DS.persist(); DS.render(); });
+        };
+        root.querySelector('[data-ok]').onclick = ok;
+        inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+        root.querySelector('[data-c]').onclick = () => close(true);
+      },
+    });
   }
 
-  /* ---------- trash restore (calendar may be gone) ---------- */
+  function deleteTag(id) {
+    const t = DS.tag(id); if (!t) return;
+    const n = countTag(id);
+    DS.confirmAction('删除标签「' + t.name + '」？', n ? '会从 ' + n + ' 个对象上解除这个标签；对象本身不变。' : '这个标签还没有被使用。', '删除标签', () => {
+      const affectedT = DS.D.todos.filter((x) => (x.tags || []).includes(id));
+      const affectedE = DS.D.events.filter((x) => (x.tags || []).includes(id));
+      /* trashed copies carry the same tag ids; they must lose the reference too, or a
+         restored item re-appears with a ghost tag (G07) */
+      const trashed = DS.D.trash.filter((x) => x.todo && (x.todo.tags || []).includes(id));
+      affectedT.forEach((x) => { x.tags = x.tags.filter((y) => y !== id); });
+      affectedE.forEach((x) => { x.tags = x.tags.filter((y) => y !== id); });
+      trashed.forEach((x) => { x.todo.tags = x.todo.tags.filter((y) => y !== id); });
+      DS.D.tags = DS.D.tags.filter((x) => x.id !== id);
+      S.settings.edit = null;
+      DS.persist(); DS.render();
+      DS.toast('已删除标签「' + t.name + '」', '撤销', () => {
+        DS.D.tags.push(t);
+        affectedT.forEach((x) => x.tags.push(id));
+        affectedE.forEach((x) => x.tags.push(id));
+        trashed.forEach((x) => x.todo.tags.push(id));
+        DS.persist(); DS.render();
+      });
+    }, { danger: true });
+  }
+
+  /* ---------- trash restore with calendar re-selection ---------- */
   DS.restoreTrash = function (id) {
     const x = DS.D.trash.find((y) => y.id === id);
     if (!x) return;
     const o = x.todo || x.event;
-    const calOk = DS.cal(o.cal);
     const doRestore = (calId) => {
-      if (x.kind === 'todo') {
-        const t = { ...x.todo, cal: calId };
-        DS.D.todos.unshift(t);
-      } else {
-        const e = { ...x.event, cal: calId };
-        DS.D.events.unshift(e);
-      }
+      const obj = JSON.parse(JSON.stringify(x.kind === 'todo' ? x.todo : x.event));
+      obj.cal = calId;
+      if (x.kind === 'todo') DS.D.todos.unshift(obj); else DS.D.events.unshift(obj);
       DS.D.trash = DS.D.trash.filter((y) => y.id !== id);
       DS.persist(); DS.render();
-      DS.toast('已恢复「' + o.title + '」', '撤销', () => {
-        if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => y.id !== o.id);
-        else DS.D.events = DS.D.events.filter((y) => y.id !== o.id);
+      DS.toast('已恢复「' + obj.title + '」', '撤销', () => {
+        if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => y.id !== obj.id);
+        else DS.D.events = DS.D.events.filter((y) => y.id !== obj.id);
         DS.D.trash.unshift(x); DS.persist(); DS.render();
       });
     };
-    if (calOk) { doRestore(o.cal); return; }
-    const opts = DS.D.calendars;
+    if (DS.cal(o.cal)) { doRestore(o.cal); return; }
     DS.dialog({
       title: '原日历已不存在', width: 380,
-      body: '<p style="margin:0 0 10px;font-size:12.5px;line-height:1.7;color:var(--muted)">「' + esc(o.title) + '」原来属于一个已被删除的日历。恢复前必须先选一个仍存在的日历。</p>' +
-        '<div class="quick" style="flex-direction:column;align-items:stretch">' + opts.map((c) => '<button type="button" data-rcal="' + c.id + '" style="height:34px;justify-content:flex-start;gap:8px"><span style="width:8px;height:8px;border-radius:50%;background:' + (DS.isDark() ? c.dcolor : c.color) + ';display:inline-block"></span>' + esc(c.name) + (c.id === DS.D.defaultCal ? '<span class="def" style="margin-left:auto">默认</span>' : '') + '</button>').join('') + '</div>',
-      onMount: (r, close) => { r.querySelectorAll('[data-rcal]').forEach((b) => b.onclick = () => { close(); doRestore(b.dataset.rcal); }); },
+      body: '<p class="p-note">「' + esc(o.title) + '」原来属于一个已被删除的日历。恢复前必须先选一个仍存在的日历。</p>' +
+        '<div class="cal-list">' + DS.D.calendars.map((c) => '<button type="button" data-rcal="' + c.id + '" class="cal-item"><span class="sw2"><i style="background:' + (DS.isDark() ? c.dcolor : c.color) + '"></i></span><span class="n">' + esc(c.name) + '</span>' +
+          (c.id === DS.D.defaultCal ? '<span class="def">默认</span>' : '') + I('chevR', 12) + '</button>').join('') + '</div>',
+      foot: '<button class="btn" type="button" data-c>取消</button>',
+      onMount: (root, close) => {
+        root.querySelectorAll('[data-rcal]').forEach((b) => b.onclick = () => { close(); doRestore(b.dataset.rcal); });
+        root.querySelector('[data-c]').onclick = () => close(true);
+      },
     });
   };
 })();

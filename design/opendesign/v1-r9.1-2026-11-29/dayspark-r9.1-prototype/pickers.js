@@ -1,6 +1,7 @@
 /* DaySpark R9.1 · pickers — four date surfaces with deliberately different contracts.
    Browse: point-click, writes immediately. Due / Schedule / Event Time: drafts,
-   only Apply writes. Esc / scrim / swipe / back all mean cancel. */
+   only Apply writes. Esc / scrim / swipe / back all mean cancel.
+   Times are full local timestamps: 'YYYY-MM-DDTHH:MM' started, end may cross midnight. */
 (function () {
   'use strict';
   const DS = window.DS;
@@ -8,141 +9,112 @@
   const U = DS.U;
   const I = DS.icon, esc = DS.esc;
 
-  /* ---------- shared month grid with year/month far jump ---------- */
-  function monthBody(state) {
-    // state: {view:'grid'|'month'|'year', cursor:'YYYY-MM', sel:'YYYY-MM-DD', marks:fn}
-    const cur = state.cursor;
+  const WD_LABEL = ['一', '二', '三', '四', '五', '六', '日'];
+
+  /* ---------- shared calendar grid with year/month far jump ---------- */
+  function monthBody(st) {
+    const cur = st.cursor;
     const y = +cur.slice(0, 4), m = +cur.slice(5, 7);
     const first = cur + '-01';
     const start = U.weekStart(first);
     const days = Array.from({ length: 42 }, (_, i) => U.addD(start, i));
-    const wd = ['一', '二', '三', '四', '五', '六', '日'];
-    let html = '<div class="cal-pick">';
-    if (state.view === 'month') {
-      html += '<div class="cp-years"><button type="button" data-ym="-1" aria-label="上一年">' + I('chevL', 14) + '</button><b>' + (y - 1) + ' 年</b><button type="button" data-ym="1" aria-label="下一年">' + I('chevR', 14) + '</button></div>';
-      html += '<div class="cp-far" style="grid-template-columns:repeat(3,1fr)">';
-      for (let i = 1; i <= 12; i++) {
-        const mm = y + '-' + U.pad(i);
-        html += '<button type="button" data-month="' + mm + '" class="' + (m === i ? 'sel' : '') + '">' + i + ' 月</button>';
-      }
-      html += '</div>';
-      return html + '</div>';
+    if (st.view === 'month') {
+      let h = '<div class="cal-pick"><div class="cp-years"><button type="button" data-fy="-1" aria-label="上一年">' + I('chevL', 14) + '</button><b>' + y + ' 年</b><button type="button" data-fy="1" aria-label="下一年">' + I('chevR', 14) + '</button></div>' +
+        '<div class="cp-far" style="grid-template-columns:repeat(4,1fr)">';
+      for (let i = 1; i <= 12; i++) h += '<button type="button" data-month="' + y + '-' + U.pad(i) + '" class="' + (m === i ? 'sel' : '') + '">' + i + ' 月</button>';
+      return h + '</div></div>';
     }
-    if (state.view === 'year') {
-      const yrs = [];
+    if (st.view === 'year') {
       const base = Math.floor(y / 12) * 12;
-      for (let i = 0; i < 12; i++) yrs.push(base + i);
-      html += '<div class="cp-years"><button type="button" data-ym="-12" aria-label="上一组">' + I('chevL', 14) + '</button><b>' + base + '–' + (base + 11) + '</b><button type="button" data-ym="12" aria-label="下一组">' + I('chevR', 14) + '</button></div>';
-      html += '<div class="cp-far" style="grid-template-columns:repeat(4,1fr)">';
-      yrs.forEach((yy) => { html += '<button type="button" data-year="' + yy + '" class="' + (yy === y ? 'sel' : '') + '">' + yy + '</button>'; });
-      html += '</div>';
-      return html + '</div>';
+      let h = '<div class="cal-pick"><div class="cp-years"><button type="button" data-fy="-12" aria-label="上一组">' + I('chevL', 14) + '</button><b>' + base + '–' + (base + 11) + '</b><button type="button" data-fy="12" aria-label="下一组">' + I('chevR', 14) + '</button></div>' +
+        '<div class="cp-far" style="grid-template-columns:repeat(4,1fr)">';
+      for (let i = 0; i < 12; i++) h += '<button type="button" data-year="' + (base + i) + '" class="' + (base + i === y ? 'sel' : '') + '">' + (base + i) + '</button>';
+      return h + '</div></div>';
     }
-    html += '<div class="cp-head"><button type="button" data-step="-1" aria-label="上个月">' + I('chevL', 13) + '</button>' +
+    let html = '<div class="cal-pick"><div class="cp-head"><button type="button" data-step="-1" aria-label="上个月">' + I('chevL', 13) + '</button>' +
       '<button type="button" class="cp-title" data-far="month">' + y + ' 年 ' + m + ' 月' + I('chevD', 10) + '</button>' +
-      '<button type="button" data-step="1" aria-label="下个月">' + I('chevR', 13) + '</button></div>';
-    html += '<div class="cp-wd">' + wd.map((w) => '<span>' + w + '</span>').join('') + '</div>';
-    html += '<div class="cp-grid">';
+      '<button type="button" data-step="1" aria-label="下个月">' + I('chevR', 13) + '</button></div>' +
+      '<div class="cp-wd">' + WD_LABEL.map((w) => '<span>' + w + '</span>').join('') + '</div><div class="cp-grid">';
     days.forEach((d) => {
       const out = d.slice(0, 7) !== cur;
-      const cls = ['cp-cell', out ? 'out' : '', d === U.TODAY ? 'today' : '', d === state.sel ? 'sel' : ''].join(' ');
-      const mk = state.marks && !out && state.marks(d) ? '<span class="d2"></span>' : '';
+      const cls = 'cp-cell' + (out ? ' out' : '') + (d === U.TODAY ? ' today' : '') + (st.sel === d ? ' sel' : '') + (st.between && st.between(d) ? ' rm' : '');
+      const mk = st.marks && !out && st.marks(d) ? '<span class="d2"></span>' : '';
       html += '<button type="button" class="' + cls + '" data-d="' + d + '" aria-label="' + U.ymd(d) + '">' + (+d.slice(8)) + mk + '</button>';
     });
-    html += '</div></div>';
-    return html;
+    return html + '</div></div>';
   }
 
-  /**
-   * openCalendarPicker(opts)
-   * {title, sel, quick:[{label, date}], marks(date), onPick(date), footLeft, clear:{label,fn}, applyHint}
-   */
-  DS.datePicker = function (opts) {
-    const st = { view: 'grid', cursor: (opts.sel || U.TODAY).slice(0, 7), sel: opts.sel || U.TODAY };
-    const render = () => {
+  /* Bind every month-nav control against a state object + repaint */
+  function bindMonth(root, st, repaint) {
+    root.querySelectorAll('[data-step]').forEach((b) => b.onclick = () => { st.cursor = U.safeMonth(st.cursor + '-01', +b.dataset.step).slice(0, 7); repaint(); });
+    root.querySelectorAll('[data-far]').forEach((b) => b.onclick = () => { st.view = b.dataset.far; repaint(); });
+    root.querySelectorAll('[data-fy]').forEach((b) => b.onclick = () => {
+      const yy = +st.cursor.slice(0, 4) + (+b.dataset.fy);
+      st.cursor = yy + st.cursor.slice(4); repaint();
+    });
+    root.querySelectorAll('[data-month]').forEach((b) => b.onclick = () => { st.cursor = b.dataset.month; st.view = 'grid'; repaint(); });
+    root.querySelectorAll('[data-year]').forEach((b) => b.onclick = () => { st.cursor = b.dataset.year + st.cursor.slice(4); st.view = 'month'; repaint(); });
+  }
+
+  /* ---------- Browse picker: only moves the Browse Date ---------- */
+  DS.browsePicker = function () {
+    const st = { view: 'grid', cursor: S.browse.slice(0, 7), sel: S.browse, marks: (d) => DS.hasContent(d) };
+    const paint = () => {
       DS.dialog({
-        title: opts.title,
+        title: '浏览日期',
         width: 372,
-        blockScrim: false,
-        body: (opts.quick ? '<div class="quick">' + opts.quick.map((q, i) => '<button type="button" data-q="' + i + '">' + esc(q.label) + '</button>').join('') + '</div>' : '') + monthBody(st),
-        foot: (opts.clear ? '<button class="btn ghost" type="button" data-clear>' + esc(opts.clear.label) + '</button>' : '') + '<div class="sp"></div>' +
-          '<span style="font-size:11px;color:var(--muted)">' + (opts.applyHint || '点日期立即生效') + '</span>',
+        body: '<div class="quick">' + [['今天', U.TODAY], ['明天', U.addD(U.TODAY, 1)], ['下周', U.addD(U.TODAY, 7)]].map(([l, d]) =>
+          '<button type="button" data-q="' + d + '">' + l + '</button>').join('') + '</div>' + monthBody(st),
+        foot: '<div class="sp"></div><span class="hint">点日期立即生效 · 只改浏览，不写数据</span>',
         onMount: (root, close) => {
-          const bind = () => {
-            root.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { close(); opts.onPick(b.dataset.d, close); });
-            root.querySelectorAll('[data-step]').forEach((b) => b.onclick = () => {
-              const d = U.parseISO(st.cursor + '-01'); d.setMonth(d.getMonth() + (+b.dataset.step));
-              st.cursor = d.getFullYear() + '-' + U.pad(d.getMonth() + 1); render();
-            });
-            root.querySelectorAll('[data-far]').forEach((b) => b.onclick = () => { st.view = b.dataset.far; render(); });
-            root.querySelectorAll('[data-ym]').forEach((b) => b.onclick = () => {
-              const d = U.parseISO(st.cursor + '-01'); d.setMonth(d.getMonth() + (+b.dataset.ym));
-              st.cursor = d.getFullYear() + '-' + U.pad(d.getMonth() + 1); render();
-            });
-            root.querySelectorAll('[data-month]').forEach((b) => b.onclick = () => { st.cursor = b.dataset.month; st.view = 'grid'; render(); });
-            root.querySelectorAll('[data-year]').forEach((b) => b.onclick = () => { st.cursor = b.dataset.year + st.cursor.slice(4); st.view = 'month'; render(); });
-            root.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { close(); opts.onPick(opts.quick[+b.dataset.q].date, close); });
-            const cl = root.querySelector('[data-clear]');
-            if (cl) cl.onclick = () => { close(); opts.clear.fn(); };
-          };
-          bind();
+          root.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { close(); S.browse = b.dataset.d; DS.captureScroll(); DS.render(); });
+          root.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { close(); S.browse = b.dataset.q; DS.captureScroll(); DS.render(); });
+          bindMonth(root, st, paint);
         },
       });
     };
-    render();
-  };
-
-  /* ---------- Browse picker: only moves the browse date ---------- */
-  DS.browsePicker = function (anchor) {
-    DS.datePicker({
-      title: '浏览日期',
-      sel: S.browse,
-      marks: (d) => DS.hasContent(d),
-      quick: [{ label: '今天', date: U.TODAY }, { label: '明天', date: U.addD(U.TODAY, 1) }, { label: '下周', date: U.addD(U.TODAY, 7) }],
-      applyHint: '点日期立即生效 · 不写数据',
-      onPick: (d) => { S.browse = d; DS.render(); },
-    });
+    paint();
   };
 
   /* ---------- Due picker: draft, Apply writes ---------- */
-  function dueBody(st) {
-    const k = st.kind;
-    return '<div class="quick">' +
-      [['今天', U.TODAY], ['明天', U.addD(U.TODAY, 1)], ['本周末', U.addD(U.TODAY, 6 - U.mondayIndex(U.TODAY) + 5)], ['下周', U.addD(U.TODAY, 7)]]
-        .map(([l, d]) => '<button type="button" data-qd="' + d + '"' + (st.date === d ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>' +
-      '<div class="pick-seg" style="margin-bottom:12px">' +
-        '<button type="button" data-k="date"' + (k === 'date' ? ' class="on"' : '') + '>仅日期</button>' +
-        '<button type="button" data-k="datetime"' + (k === 'datetime' ? ' class="on"' : '') + '>日期 + 时间</button>' +
-      '</div>' + monthBody({ view: st.view, cursor: st.cursor, sel: st.date, marks: st.marks }) +
-      (k === 'datetime' ? '<div class="time-row"><label>截止时刻</label><input class="tinput" type="time" value="' + st.time + '" data-t></div>' : '') +
-      '<div class="ok-note">截止是约束，不占时间轴；它不会自动变成计划执行。</div>';
+  function quickDates() {
+    const today = U.TODAY;
+    const mon = U.mondayIndex(today); // 0=Mon
+    /* Saturday of *this* week: Monday index 0 → +5, Sunday index 6 → the Saturday one day back */
+    const weekend = U.addD(today, ((5 - mon) % 7 + 7) % 7);
+    return [['今天', today], ['明天', U.addD(today, 1)], ['本周末', weekend], ['下周', U.addD(today, 7 - mon)]];
   }
+  DS.quickDates = quickDates;
+
   DS.duePicker = function (current, onApply) {
-    const init = current && current.kind !== 'none' ? current : { kind: 'date', date: S.browse || U.TODAY, time: '17:00' };
-    const st = { kind: init.kind === 'datetime' ? 'datetime' : 'date', date: init.date || U.TODAY, time: init.time || '17:00', cursor: (init.date || U.TODAY).slice(0, 7), view: 'grid' };
+    const init = current && current.date ? current : { hasTime: false, date: S.browse || U.TODAY, time: null };
+    const st = { date: init.date || U.TODAY, time: init.time || '17:00', hasTime: !!init.hasTime,
+      cursor: (init.date || U.TODAY).slice(0, 7), view: 'grid', marks: null };
     const paint = () => {
       DS.dialog({
         title: '设置截止',
         width: 384,
-        body: dueBody(st),
+        body: '<div class="quick">' + quickDates().map(([l, d]) => '<button type="button" data-qd="' + d + '"' + (st.date === d ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>' +
+          '<div class="pick-seg">' +
+            '<button type="button" data-k="0"' + (!st.hasTime ? ' class="on"' : '') + '>仅日期</button>' +
+            '<button type="button" data-k="1"' + (st.hasTime ? ' class="on"' : '') + '>日期 + 时间</button>' +
+          '</div>' + monthBody({ view: st.view, cursor: st.cursor, sel: st.date, view2: 0 }) +
+          (st.hasTime ? '<div class="time-row"><label>截止时刻</label><input class="tinput" type="time" value="' + st.time + '" data-t><span class="muted-sm">' + esc(U.md(st.date)) + '</span></div>' : '') +
+          '<div class="ok-note">截止是约束，不占时间轴；它不会自动变成计划执行。</div>',
         foot: '<button class="btn ghost" type="button" data-clear>清除截止</button><div class="sp"></div>' +
           '<button class="btn" type="button" data-c>取消</button><button class="btn primary" type="button" data-ok>应用</button>',
         onMount: (root, close) => {
           root.querySelectorAll('[data-qd]').forEach((b) => b.onclick = () => { st.date = b.dataset.qd; st.cursor = st.date.slice(0, 7); paint(); });
-          root.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => { st.kind = b.dataset.k; paint(); });
+          root.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => { st.hasTime = b.dataset.k === '1'; paint(); });
           root.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { st.date = b.dataset.d; st.cursor = st.date.slice(0, 7); paint(); });
-          root.querySelectorAll('[data-step]').forEach((b) => b.onclick = () => { const d = U.parseISO(st.cursor + '-01'); d.setMonth(d.getMonth() + (+b.dataset.step)); st.cursor = d.getFullYear() + '-' + U.pad(d.getMonth() + 1); paint(); });
-          root.querySelectorAll('[data-far]').forEach((b) => b.onclick = () => { st.view = b.dataset.far; paint(); });
-          root.querySelectorAll('[data-ym]').forEach((b) => b.onclick = () => { const d = U.parseISO(st.cursor + '-01'); d.setMonth(d.getMonth() + (+b.dataset.ym)); st.cursor = d.getFullYear() + '-' + U.pad(d.getMonth() + 1); paint(); });
-          root.querySelectorAll('[data-month]').forEach((b) => b.onclick = () => { st.cursor = b.dataset.month; st.view = 'grid'; paint(); });
-          root.querySelectorAll('[data-year]').forEach((b) => b.onclick = () => { st.cursor = b.dataset.year + st.cursor.slice(4); st.view = 'month'; paint(); });
+          bindMonth(root, st, paint);
           const t = root.querySelector('[data-t]');
-          if (t) t.oninput = () => { st.time = t.value || '17:00'; };
+          if (t) t.onchange = () => { st.time = t.value || '17:00'; };
           root.querySelector('[data-c]').onclick = () => close(true);
-          root.querySelector('[data-clear]').onclick = () => { close(); onApply({ kind: 'none', date: null, time: null }); };
+          root.querySelector('[data-clear]').onclick = () => { close(); onApply({ hasTime: false, date: null, time: null }); };
           root.querySelector('[data-ok]').onclick = () => {
             close();
-            onApply({ kind: st.kind, date: st.date, time: st.kind === 'datetime' ? st.time : null });
+            onApply(st.hasTime ? { hasTime: true, date: st.date, time: st.time } : { hasTime: false, date: st.date, time: null });
           };
         },
       });
@@ -150,108 +122,79 @@
     paint();
   };
 
-  /* ---------- Schedule picker: TaskAllocation only ---------- */
-  DS.schedulePicker = function (todo, apply, opts) {
+  /* ---------- Schedule picker: TaskAllocation, cross-day ---------- */
+  function busyList(date) {
+    return DS.blocksOn(date).map((b) => ({ start: b.start, end: b.end, title: b.title, type: b.type }));
+  }
+  DS.schedulePicker = function (opts, apply) {
+    /* opts: {date, endDate, start, end, title, occDate} */
     opts = opts || {};
     const base = opts.date || S.browse || U.TODAY;
-    const first = (todo.allocs || [])[0];
     const st = {
-      date: base,
-      start: opts.start || (first ? first.start : ''),
-      end: opts.end || (first ? first.end : ''),
-      cursor: base.slice(0, 7), view: 'grid', exact: !!opts.start,
+      date: base, endDate: opts.endDate || base,
+      start: opts.start || '', end: opts.end || '',
+      cursor: base.slice(0, 7), view: 'grid', which: 'start',
     };
-    const dayBusy = (d) => DS.blocksOn(d).map((b) => ({ start: b.start, end: b.end, type: b.type, title: b.title }));
-    const paint = () => {
-      const busy = dayBusy(st.date);
-      const dur = st.start && st.end ? U.durTxt(st.start, st.end) : '';
+    const startStamp = () => U.stamp(st.date, st.start || '09:00');
+    const endStamp = () => U.stamp(st.endDate, st.end || U.clock(U.mins(st.start || '09:00') + 60));
+    const paint = (err) => {
+      const busy = busyList(st.date);
+      const cross = st.endDate !== st.date;
+      const d = U.durMin(startStamp(), endStamp());
+      const dur = d > 0 ? (Math.floor(d / 60) ? Math.floor(d / 60) + ' 小时' : '') + (d % 60 ? (Math.floor(d / 60) ? ' ' : '') + d % 60 + ' 分钟' : '') : '';
+      const dateBtn = (which, label, value) => '<button type="button" class="datechip' + (st.which === which ? ' on' : '') + '" data-which="' + which + '"><span class="k">' + label + '</span><span class="v">' + esc(U.md(value)) + ' · 周' + U.wd(value) + '</span></button>';
       DS.dialog({
         title: '计划执行时间',
-        width: 392,
-        body: monthBody({ view: st.view, cursor: st.cursor, sel: st.date, marks: (d) => DS.hasContent(d) }) +
-          '<div class="section-h" style="margin-top:14px"><b>时段</b><span style="font-size:11px;color:var(--muted)">' + U.md(st.date) + ' · 周' + U.wd(st.date) + '</span></div>' +
-          '<div class="time-row" style="margin:0 0 6px"><label>开始</label><input class="tinput" type="time" data-s value="' + (st.start || '') + '">' +
-          '<span style="color:var(--muted);font-size:11px">至</span><input class="tinput" type="time" data-e value="' + (st.end || '') + '">' +
-          (dur ? '<span class="badge plan">' + dur + '</span>' : '') + '</div>' +
+        width: 400,
+        body: '<div class="qtop">' + dateBtn('start', '开始', st.date) + dateBtn('end', '结束', st.endDate) + '</div>' +
+          monthBody({ view: st.view, cursor: st.cursor, sel: st.which === 'start' ? st.date : st.endDate }) +
+          '<div class="time-row"><label>时刻</label>' +
+            '<input class="tinput" type="time" data-s value="' + (st.start || '09:00') + '">' +
+            '<span class="muted-sm">至</span><input class="tinput" type="time" data-e value="' + (st.end || U.clock(U.mins(st.start || '09:00') + 60)) + '">' +
+            (dur ? '<span class="badge plan">' + dur + (cross ? ' · 跨日' : '') + '</span>' : '') + '</div>' +
           '<div class="quick">' + [['30 分钟', 30], ['1 小时', 60], ['2 小时', 120], ['4 小时', 240]].map(([l, n]) =>
             '<button type="button" data-len="' + n + '">' + l + '</button>').join('') + '</div>' +
-          (busy.length ? '<div class="day-slots"><span style="font-size:10px;letter-spacing:.08em">当天已有安排</span>' + busy.map((b) =>
-            '<span class="day-slot"><b>' + b.start + '–' + b.end + '</b>' + esc(b.title) + (b.type === 'alloc' ? ' · 计划' : ' · 日程') + '</span>').join('') + '</div>' :
-            '<div class="ok-note">' + U.md(st.date) + ' 这天还没有任何日程或计划。</div>') +
+          (busy.length ? '<div class="day-slots"><span class="lab">当天已有安排</span>' + busy.map((b) =>
+            '<span class="day-slot"><b>' + b.start + '–' + b.end + '</b>' + esc(b.title) + ' · ' + (b.type === 'alloc' ? '计划' : '日程') + '</span>').join('') +
+            (cross ? '' : '') + '</div>' : '<div class="ok-note">' + esc(U.md(st.date)) + ' 这天还没有任何日程或计划。</div>') +
+          (cross ? '<div class="ok-note warn">这段计划会跨到 ' + esc(U.md(st.endDate)) + '，两天都会显示。</div>' : '') +
+          (err ? '<div class="field-err" role="alert">' + esc(err) + '</div>' : '') +
           '<div class="ok-note">计划执行决定「什么时候做」，截止决定「最晚什么时候完成」。修改这里不会改 Deadline。</div>',
         foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>应用</button>',
         onMount: (root, close) => {
-          const setEnd = (n) => { if (!st.start) st.start = '09:00'; const m = U.mins(st.start) + n; st.end = U.clock(Math.min(1430, m)); paint(); };
-          root.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { st.date = b.dataset.d; st.cursor = st.date.slice(0, 7); paint(); });
-          root.querySelectorAll('[data-step]').forEach((b) => b.onclick = () => { const d = U.parseISO(st.cursor + '-01'); d.setMonth(d.getMonth() + (+b.dataset.step)); st.cursor = d.getFullYear() + '-' + U.pad(d.getMonth() + 1); paint(); });
-          root.querySelectorAll('[data-far]').forEach((b) => b.onclick = () => { st.view = b.dataset.far; paint(); });
-          root.querySelectorAll('[data-ym]').forEach((b) => b.onclick = () => { const d = U.parseISO(st.cursor + '-01'); d.setMonth(d.getMonth() + (+b.dataset.ym)); st.cursor = d.getFullYear() + '-' + U.pad(d.getMonth() + 1); paint(); });
-          root.querySelectorAll('[data-month]').forEach((b) => b.onclick = () => { st.cursor = b.dataset.month; st.view = 'grid'; paint(); });
-          root.querySelectorAll('[data-year]').forEach((b) => b.onclick = () => { st.cursor = b.dataset.year + st.cursor.slice(4); st.view = 'month'; paint(); });
-          root.querySelectorAll('[data-len]').forEach((b) => b.onclick = () => setEnd(+b.dataset.len));
-          const s = root.querySelector('[data-s]'), e = root.querySelector('[data-e]');
-          if (s) s.oninput = () => { st.start = s.value; const n = st.end ? U.mins(st.end) - U.mins(s.value) : 0; if (n <= 0) st.end = U.clock(U.mins(s.value) + 60); st.exact = true; };
-          if (s) s.onchange = () => paint();
-          if (e) e.oninput = () => { st.end = e.value; };
-          if (e) e.onchange = () => paint();
-          root.querySelector('[data-c]').onclick = () => close(true);
-          root.querySelector('[data-ok]').onclick = () => {
-            const start = st.start || '09:00'; const end = st.end || U.clock(U.mins(start) + 60);
-            if (U.mins(end) <= U.mins(start)) { const n = root.querySelector('.ov-f'); const hint = root.querySelector('[data-ok]'); hint.disabled = true; n.insertBefore(Object.assign(document.createElement('span'), { textContent: '结束需晚于开始', style: 'font-size:11px;color:var(--err);margin-right:8px' }), hint); return; }
-            close();
-            apply({ date: st.date, start, end });
-          };
-        },
-      });
-    };
-    paint();
-  };
-
-  /* ---------- Event Time picker: range + all-day ---------- */
-  DS.eventTimePicker = function (ev, apply) {
-    const sd = ev ? ev.start.slice(0, 10) : S.browse;
-    const st = {
-      date: sd, endDate: ev && ev.allDay ? ev.end.slice(0, 10) : sd,
-      start: ev && !ev.allDay ? ev.start.slice(11, 16) : '09:00',
-      end: ev && !ev.allDay ? ev.end.slice(11, 16) : '10:00',
-      allDay: !!(ev && ev.allDay), cursor: sd.slice(0, 7), view: 'grid', which: 'start',
-    };
-    const paint = () => {
-      DS.dialog({
-        title: '日程时间',
-        width: 400,
-        body: '<div class="pick-seg" style="margin-bottom:10px"><button type="button" data-ad="0"' + (!st.allDay ? ' class="on"' : '') + '>指定时段</button>' +
-          '<button type="button" data-ad="1"' + (st.allDay ? ' class="on"' : '') + '>全天</button></div>' +
-          '<div class="quick" style="margin-bottom:8px">' +
-            '<button type="button" data-which="start"' + (st.which === 'start' ? ' class="on"' : '') + '>开始日期 · ' + U.md(st.date) + '</button>' +
-            (st.allDay ? '<button type="button" data-which="end"' + (st.which === 'end' ? ' class="on"' : '') + '>结束日期 · ' + U.md(st.endDate) + '</button>' : '') +
-          '</div>' + monthBody({ view: st.view, cursor: st.cursor, sel: st.which === 'start' ? st.date : st.endDate, marks: null }) +
-          (!st.allDay ? '<div class="time-row"><label>开始</label><input class="tinput" type="time" data-s value="' + st.start + '"><span style="color:var(--muted);font-size:11px">至</span><input class="tinput" type="time" data-e value="' + st.end + '"></div>' : '') +
-          '<div class="ok-note">' + (st.allDay ? '全天日程会显式保存 isAllDay，不靠 00:00 推断。' : '跨日时段允许结束晚于开始日期；这里只改日程时间。') + '</div>',
-        foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>应用</button>',
-        onMount: (root, close) => {
-          root.querySelectorAll('[data-ad]').forEach((b) => b.onclick = () => { st.allDay = b.dataset.ad === '1'; if (st.allDay) st.endDate = st.date; paint(); });
           root.querySelectorAll('[data-which]').forEach((b) => b.onclick = () => { st.which = b.dataset.which; st.cursor = (st.which === 'start' ? st.date : st.endDate).slice(0, 7); paint(); });
           root.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => {
-            if (st.which === 'start') { if (st.endDate < b.dataset.d) st.endDate = b.dataset.d; st.date = b.dataset.d; }
-            else { if (b.dataset.d < st.date) st.date = b.dataset.d; st.endDate = b.dataset.d; }
-            st.cursor = b.dataset.d.slice(0, 7); paint();
+            const d2 = b.dataset.d;
+            if (st.which === 'start') { st.date = d2; if (st.endDate < d2) st.endDate = d2; }
+            else { st.endDate = d2; if (d2 < st.date) st.date = d2; }
+            st.cursor = d2.slice(0, 7); paint();
           });
-          root.querySelectorAll('[data-step]').forEach((b) => b.onclick = () => { const d = U.parseISO(st.cursor + '-01'); d.setMonth(d.getMonth() + (+b.dataset.step)); st.cursor = d.getFullYear() + '-' + U.pad(d.getMonth() + 1); paint(); });
-          root.querySelectorAll('[data-far]').forEach((b) => b.onclick = () => { st.view = b.dataset.far; paint(); });
-          root.querySelectorAll('[data-ym]').forEach((b) => b.onclick = () => { const d = U.parseISO(st.cursor + '-01'); d.setMonth(d.getMonth() + (+b.dataset.ym)); st.cursor = d.getFullYear() + '-' + U.pad(d.getMonth() + 1); paint(); });
-          root.querySelectorAll('[data-month]').forEach((b) => b.onclick = () => { st.cursor = b.dataset.month; st.view = 'grid'; paint(); });
-          root.querySelectorAll('[data-year]').forEach((b) => b.onclick = () => { st.cursor = b.dataset.year + st.cursor.slice(4); st.view = 'month'; paint(); });
+          bindMonth(root, st, paint);
           const s = root.querySelector('[data-s]'), e = root.querySelector('[data-e]');
-          if (s) s.oninput = () => { st.start = s.value; };
-          if (e) e.oninput = () => { st.end = e.value; };
+          if (s) s.onchange = () => {
+            st.start = s.value; st.which = 'start';
+            if (!st.end) st.end = U.clock(U.mins(st.start) + 60);
+            const a = U.stamp(st.date, st.start), b = U.stamp(st.endDate, st.end);
+            if (U.durMin(a, b) <= 0) { st.endDate = st.date; st.end = U.clock(U.mins(st.start) + 60); }
+            paint();
+          };
+          if (e) e.onchange = () => {
+            st.end = e.value; st.which = 'end';
+            const a = U.stamp(st.date, st.start || '09:00'), b = U.stamp(st.endDate, st.end);
+            if (U.durMin(a, b) <= 0) { st.endDate = st.date; paint('结束需要晚于开始；同一天可跨到次日。'); return; }
+            paint();
+          };
+          root.querySelectorAll('[data-len]').forEach((b) => b.onclick = () => {
+            const n = +b.dataset.len; const base2 = U.stamp(st.date, st.start || '09:00');
+            const ends = U.stampAddMin(base2, n);
+            st.endDate = ends.slice(0, 10); st.end = ends.slice(11, 16); paint();
+          });
           root.querySelector('[data-c]').onclick = () => close(true);
           root.querySelector('[data-ok]').onclick = () => {
-            if (!st.allDay && U.mins(st.end) <= U.mins(st.start)) { alert('结束时间需要晚于开始时间'); return; }
+            const a = U.stamp(st.date, st.start || '09:00'), b = U.stamp(st.endDate, st.end || U.clock(U.mins(st.start || '09:00') + 60));
+            if (U.durMin(a, b) <= 0) { paint('结束需要晚于开始；可以选次日。'); return; }
             close();
-            apply(st.allDay
-              ? { allDay: true, start: st.date + 'T00:00', end: st.endDate + 'T23:59', date: st.date, endDate: st.endDate }
-              : { allDay: false, start: st.date + 'T' + st.start, end: st.date + 'T' + st.end });
+            apply({ date: a.slice(0, 10), start: a.slice(11, 16), endDate: b.slice(0, 10), end: b.slice(11, 16) });
           };
         },
       });
@@ -259,113 +202,301 @@
     paint();
   };
 
-  /* ---------- Repeat editor (frequency only, never RRULE) ---------- */
-  const REPEAT = {
-    todo: [['none', '不重复'], ['daily', '每天'], ['weekly', '每周'], ['monthly', '每月']],
-    event: [['none', '不重复'], ['daily', '每天'], ['weekly', '每周'], ['monthly', '每月']],
-  };
-  DS.repeatPicker = function (current, apply) {
-    let val = current || 'none';
-    DS.dialog({
-      title: '重复',
-      width: 348,
-      body: '<div class="quick" style="flex-direction:column;align-items:stretch;gap:2px">' + REPEAT.todo.map(([k, l]) =>
-        '<button type="button" data-r="' + k + '" style="justify-content:space-between;height:34px;' + (val === k ? 'border-color:var(--ink);background:var(--surf2);font-weight:600' : '') + '">' + l + (val === k ? '<span style="color:var(--accent)">' + I('check', 13) + '</span>' : '') + '</button>').join('') + '</div>' +
-        '<div class="ok-note">重复系列的标题、日历、优先级、标签等在这里修改；完成某一次不会影响整个系列。</div>',
-      onMount: (root, close) => {
-        root.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => { close(); apply(b.dataset.r); });
-      },
-    });
+  /* Repaint a picker without closing/reopening it: nodes stay the same, so a
+     click that lands right after a repaint still hits the live handler. */
+
+  /* ---------- Event Time picker: start & end datetime, all-day range ---------- */
+  DS.eventTimePicker = function (value, apply) {
+    /* value: {allDay, start, end, date} — start/end are full stamps or date-only */
+    const v = value || {};
+    const sd = v.start ? v.start.slice(0, 10) : (S.browse || U.TODAY);
+    const ed = v.end ? v.end.slice(0, 10) : sd;
+    const st = {
+      allDay: !!v.allDay, date: sd, endDate: ed,
+      start: v.start && v.start.length > 10 ? v.start.slice(11, 16) : '09:00',
+      end: v.end && v.end.length > 10 ? v.end.slice(11, 16) : '10:00',
+      cursor: sd.slice(0, 7), view: 'grid', which: 'start',
+    };
+    const paint = (err) => {
+      const sStamp = U.stamp(st.date, st.start), eStamp = U.stamp(st.endDate, st.end);
+      const d = U.durMin(sStamp, eStamp);
+      const dur = !st.allDay && d > 0 ? (Math.floor(d / 60) ? Math.floor(d / 60) + ' 小时' : '') + (d % 60 ? (Math.floor(d / 60) ? ' ' : '') + d % 60 + ' 分钟' : '') : '';
+      const chip = (which, label, value) => '<button type="button" class="datechip' + (st.which === which ? ' on' : '') + '" data-which="' + which + '"><span class="k">' + label + '</span><span class="v">' + esc(U.md(value)) + ' 周' + U.wd(value) + '</span></button>';
+      DS.dialog({
+        title: '日程时间',
+        width: 404,
+        body: '<div class="pick-seg">' +
+            '<button type="button" data-ad="0"' + (!st.allDay ? ' class="on"' : '') + '>指定时段</button>' +
+            '<button type="button" data-ad="1"' + (st.allDay ? ' class="on"' : '') + '>全天</button></div>' +
+          '<div class="qtop">' + chip('start', '开始', st.date) + chip('end', '结束', st.endDate) + '</div>' +
+          monthBody({ view: st.view, cursor: st.cursor, sel: st.which === 'start' ? st.date : st.endDate }) +
+          (!st.allDay ? '<div class="time-row"><label>时刻</label>' +
+            '<input class="tinput" type="time" data-s value="' + st.start + '">' +
+            '<span class="muted-sm">至</span><input class="tinput" type="time" data-e value="' + st.end + '">' +
+            (dur ? '<span class="badge plan">' + dur + (st.endDate !== st.date ? ' · 跨日' : '') + '</span>' : '') + '</div>' : '') +
+          (err ? '<div class="field-err" role="alert">' + esc(err) + '</div>' : '') +
+          '<div class="ok-note">' + (st.allDay ? '全天日程显式保存 isAllDay，不靠 00:00 推断；结束日期包含当天。' : '跨日时段允许结束日期晚于开始日期。') + '</div>',
+        foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>应用</button>',
+        onMount: (root, close) => {
+          root.querySelectorAll('[data-ad]').forEach((b) => b.onclick = () => {
+            const ad = b.dataset.ad === '1';
+            if (ad !== st.allDay) {
+              if (ad) { st.endDate = st.date; }
+              else { if (st.endDate === st.date) { st.end = U.clock(U.mins(st.start) + 60); } }
+            }
+            st.allDay = ad; paint();
+          });
+          root.querySelectorAll('[data-which]').forEach((b) => b.onclick = () => { st.which = b.dataset.which; st.cursor = (st.which === 'start' ? st.date : st.endDate).slice(0, 7); paint(); });
+          root.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => {
+            const d2 = b.dataset.d;
+            if (st.which === 'start') { st.date = d2; if (st.endDate < d2) st.endDate = d2; }
+            else { st.endDate = d2; if (d2 < st.date) st.date = d2; }
+            st.cursor = d2.slice(0, 7); paint();
+          });
+          bindMonth(root, st, paint);
+          const s = root.querySelector('[data-s]'), e = root.querySelector('[data-e]');
+          if (s) s.onchange = () => {
+            st.start = s.value;
+            const a = U.stamp(st.date, st.start), b = U.stamp(st.endDate, st.end);
+            if (U.durMin(a, b) <= 0) { st.end = U.clock(U.mins(st.start) + 60); st.endDate = st.date; }
+            paint();
+          };
+          if (e) e.onchange = () => { st.end = e.value; paint(); };
+          root.querySelector('[data-c]').onclick = () => close(true);
+          root.querySelector('[data-ok]').onclick = () => {
+            if (st.endDate < st.date) { paint('结束日期不能早于开始日期。'); return; }
+            if (!st.allDay) {
+              const a = U.stamp(st.date, st.start), b = U.stamp(st.endDate, st.end);
+              if (U.durMin(a, b) <= 0) { paint('结束时间需要晚于开始时间；可跨到次日。'); return; }
+              /* apply first, then close: a caller repaint must not eat the callback */
+              apply({ allDay: false, start: a, end: b });
+              setTimeout(close, 0);
+            } else {
+              close();
+              apply({ allDay: true, start: st.date + 'T00:00', end: st.endDate + 'T23:59', endDate: st.endDate });
+            }
+          };
+        },
+      });
+    };
+    paint();
   };
 
-  /* ---------- Reminder list editor (multiple) ---------- */
-  const OFFSETS = [[0, '准时'], [5, '提前 5 分钟'], [15, '提前 15 分钟'], [30, '提前 30 分钟'], [60, '提前 1 小时'], [1440, '提前 1 天']];
-  DS.reminderEditor = function (target, apply) {
-    const list = (target.reminders || []).slice();
+  /* ---------- Repeat editor — real rules, natural language only ---------- */
+  const FREQ = [['none', '不重复'], ['daily', '每天'], ['weekly', '每周'], ['monthly', '每月'], ['yearly', '每年']];
+  DS.repeatPicker = function (current, apply, opts) {
+    opts = opts || {};
+    const baseDate = opts.baseDate || U.TODAY;
+    const seedWeekday = U.weekDayIdx(baseDate);
+    const st = current
+      ? { freq: current.freq, interval: current.interval || 1, byWeekday: (current.byWeekday || []).slice(), until: current.until || null }
+      : { freq: 'none', interval: 1, byWeekday: [seedWeekday], until: null };
+    const paint = () => {
+      const wk = st.byWeekday.length ? st.byWeekday : [seedWeekday];
+      const body =
+        '<div class="rep-list">' + FREQ.map(([k, l]) =>
+          '<button type="button" data-r="' + k + '" class="rep-row' + (st.freq === k ? ' on' : '') + '"><span>' + l + '</span>' +
+          (st.freq === k ? '<span class="tick">' + I('check', 12) + '</span>' : '') + '</button>').join('') + '</div>' +
+        (st.freq !== 'none' && st.freq !== 'yearly' ?
+          '<div class="rep-row-lite"><label>每</label><input class="tinput num" type="number" min="1" max="30" value="' + st.interval + '" data-int><label>' +
+          ({ daily: '天', weekly: '周', monthly: '个月' }[st.freq]) + '一次</label></div>' : '') +
+        (st.freq === 'weekly' ? '<div class="section-h" style="margin-top:12px"><b>在这些天</b></div><div class="wd-pick">' +
+          [1, 2, 3, 4, 5, 6, 7].map((n) => '<button type="button" data-wd="' + n + '" class="' + (wk.includes(n) ? 'on' : '') + '">' + '周' + WD_LABEL[(n + 6) % 7] + '</button>').join('') + '</div>' : '') +
+        (st.freq !== 'none' ? '<div class="section-h" style="margin-top:12px"><b>结束</b></div>' +
+          '<div class="rep-end"><button type="button" data-end="0" class="' + (!st.until ? 'on' : '') + '">永不结束</button>' +
+          '<button type="button" data-end="1" class="' + (st.until ? 'on' : '') + '">指定日期</button>' +
+          (st.until ? '<span class="until">至 ' + esc(U.md(st.until)) + '</span>' : '') + '</div>' +
+          (st.until ? '<div style="margin-top:8px"><input type="date" class="tinput" data-until value="' + st.until + '" min="' + U.TODAY + '"></div>' : '') : '') +
+        '<div class="ok-note">重复的标题、日历、优先级、标签属于整个系列；完成某一次只影响那一次。</div>';
+      DS.dialog({
+        title: '重复',
+        width: 360,
+        body,
+        foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>应用</button>',
+        onMount: (root, close) => {
+          root.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => {
+            st.freq = b.dataset.r;
+            if (st.freq === 'none') { st.until = null; st.byWeekday = []; }
+            if (st.freq === 'weekly' && !st.byWeekday.length) st.byWeekday = [seedWeekday];
+            paint();
+          });
+          const int = root.querySelector('[data-int]');
+          if (int) int.onchange = () => { st.interval = Math.max(1, Math.min(30, +int.value || 1)); paint(); };
+          root.querySelectorAll('[data-wd]').forEach((b) => b.onclick = () => {
+            const n = +b.dataset.wd;
+            st.byWeekday = st.byWeekday.includes(n) ? st.byWeekday.filter((x) => x !== n) : st.byWeekday.concat([n]).sort();
+            if (!st.byWeekday.length) st.byWeekday = [n];
+            paint();
+          });
+          root.querySelectorAll('[data-end]').forEach((b) => b.onclick = () => {
+            st.until = b.dataset.end === '1' ? (st.until || U.addD(baseDate, 30)) : null; paint();
+          });
+          const un = root.querySelector('[data-until]');
+          if (un) un.onchange = () => { st.until = un.value || null; paint(); };
+          root.querySelector('[data-c]').onclick = () => close(true);
+          root.querySelector('[data-ok]').onclick = () => {
+            close();
+            if (st.freq === 'none') { apply(null); return; }
+            apply({ freq: st.freq, interval: Math.max(1, st.interval || 1), byWeekday: st.freq === 'weekly' ? st.byWeekday.slice() : [], until: st.until || null });
+          };
+        },
+      });
+    };
+    paint();
+  };
+
+  /* ---------- Reminder list editor — absolute times, multiple, editable ---------- */
+  const PRESETS = [[0, '准时'], [5, '提前 5 分钟'], [15, '提前 15 分钟'], [30, '提前 30 分钟'], [60, '提前 1 小时'], [1440, '提前 1 天']];
+  /* anchorStamp: the moment the reminder offsets from (due or event start) */
+  DS.reminderEditor = function (anchorStamp, currentList, apply) {
+    let list = (currentList || []).map((r) => ({ id: r.id || DS.uid('r'), at: r.at })).filter((r) => r.at);
+    const base = anchorStamp || (U.TODAY + 'T09:00');
     const paint = () => {
       DS.dialog({
         title: '提醒',
-        width: 380,
-        body: '<div class="section-h"><b>已有提醒</b><span style="font-size:11px;color:var(--muted)">' + list.length + ' 条</span></div>' +
-          (list.length ? list.map((r, i) => '<div class="opt-row"><span style="flex:1">' + (OFFSETS.find((o) => o[0] === r.offset) || [0, '提前 ' + r.offset + ' 分钟'])[1] + ' · 绝对触发</span>' +
-            '<button class="chip" type="button" data-del="' + i + '">' + I('x', 11) + '移除</button></div>').join('') :
-            '<div class="ok-note" style="margin:0 0 8px">暂无提醒。提醒是绝对触发时间，可有多条。</div>') +
-          '<div class="section-h" style="margin-top:14px"><b>添加</b></div><div class="quick">' +
-          OFFSETS.map(([n, l]) => '<button type="button" data-add="' + n + '">' + l + '</button>').join('') + '</div>' +
-          '<label class="opt-row" style="border-bottom:0"><span style="flex:1;color:var(--muted);font-size:11.5px">自定义分钟数</span>' +
-          '<input class="tinput" type="number" min="0" step="5" placeholder="分钟" data-custom style="width:96px"></label>',
+        width: 392,
+        body: '<div class="section-h"><b>已有提醒</b><span class="ct">' + list.length + '</span></div>' +
+          (list.length ? list.map((r, i) =>
+            '<div class="rem-row"><span class="dot"></span><span class="txt"><b>' + esc(U.rel(r.at.slice(0, 10))) + ' ' + r.at.slice(11, 16) + '</b>' +
+            '<span>' + esc(U.md(r.at.slice(0, 10))) + ' · 绝对时间</span></span>' +
+            '<button class="iconbtn sm" type="button" data-edit="' + i + '" aria-label="修改提醒">' + I('edit', 13) + '</button>' +
+            '<button class="iconbtn sm" type="button" data-del="' + i + '" aria-label="删除提醒">' + I('trash', 13) + '</button></div>').join('') :
+            '<div class="ok-note ok">还没有提醒。提醒是绝对时间，可以有多个。</div>') +
+          '<div class="section-h" style="margin-top:14px"><b>添加</b><span class="ct">相对 ' + esc(U.md(base.slice(0, 10))) + ' ' + base.slice(11, 16) + '</span></div>' +
+          '<div class="quick wrap">' + PRESETS.map(([n, l]) => '<button type="button" data-add="' + n + '">' + l + '</button>').join('') + '</div>' +
+          '<div class="rem-custom"><label>自定义绝对时间</label><input type="date" class="tinput" data-ad-date value="' + base.slice(0, 10) + '">' +
+          '<input type="time" class="tinput" data-ad-time value="' + base.slice(11, 16) + '"><button class="btn sm" type="button" data-addabs>添加</button></div>' +
+          '<div class="ok-note">修改截止或日程时间不会自动改已有提醒；提醒需要你确认。</div>',
         foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>应用</button>',
         onMount: (root, close) => {
           root.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { list.splice(+b.dataset.del, 1); paint(); });
-          root.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { list.push({ id: DS.uid('r'), offset: +b.dataset.add }); paint(); });
-          const cu = root.querySelector('[data-custom]');
-          cu.onchange = () => { const n = +cu.value; if (n >= 0 && n <= 10080) { list.push({ id: DS.uid('r'), offset: n }); cu.value = ''; paint(); } };
+          root.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => {
+            const i = +b.dataset.edit; const r = list[i];
+            DS.dialog({
+              title: '修改提醒',
+              width: 340,
+              body: '<div class="rem-custom col"><label>时间</label><input type="date" class="tinput" data-e-date value="' + r.at.slice(0, 10) + '">' +
+                '<input type="time" class="tinput" data-e-time value="' + r.at.slice(11, 16) + '"></div>',
+              foot: '<button class="btn" type="button" data-ec>取消</button><div class="sp"></div><button class="btn primary" type="button" data-eo>保存</button>',
+              onMount: (r2, c2) => {
+                r2.querySelector('[data-ec]').onclick = () => { c2(true); setTimeout(paint, 0); };
+                r2.querySelector('[data-eo]').onclick = () => {
+                  const dd = r2.querySelector('[data-e-date]').value, tt = r2.querySelector('[data-e-time]').value;
+                  if (!dd || !tt) return;
+                  list[i].at = dd + 'T' + tt; c2(); setTimeout(paint, 0);
+                };
+              },
+            });
+          });
+          root.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => {
+            const at = U.stampAddMin(base, -(+b.dataset.add));
+            list.push({ id: DS.uid('r'), at });
+            paint();
+          });
+          const ad = root.querySelector('[data-ad-date]'), at = root.querySelector('[data-ad-time]');
+          const ab = root.querySelector('[data-addabs]');
+          if (ab) ab.onclick = () => {
+            const dd = ad.value, tt = at.value;
+            if (!dd || !tt) return;
+            list.push({ id: DS.uid('r'), at: dd + 'T' + tt });
+            paint();
+          };
           root.querySelector('[data-c]').onclick = () => close(true);
-          root.querySelector('[data-ok]').onclick = () => { close(); apply(list); };
+          root.querySelector('[data-ok]').onclick = () => { close(); apply(list.map((r) => ({ id: r.id, at: r.at }))); };
         },
       });
     };
     paint();
   };
 
-  /* ---------- Calendar chooser (lightweight; applies on click) ---------- */
+  /* ---------- Calendar chooser ---------- */
   DS.calendarPicker = function (current, onPick, anchor) {
-    const body = '<div style="display:flex;flex-direction:column;gap:2px">' + DS.D.calendars.map((c) =>
-      '<button type="button" data-cal="' + c.id + '" style="display:flex;align-items:center;gap:9px;height:38px;padding:0 8px;border-radius:5px;font-size:12.5px' + (c.id === current ? ';background:var(--surf2);font-weight:600' : '') + '">' +
-      '<span class="sw2" style="width:16px;height:16px"><i style="background:' + (DS.isDark() ? c.dcolor : c.color) + '"></i></span>' + esc(c.name) +
-      (c.id === DS.D.defaultCal ? '<span class="def" style="margin-left:auto">默认</span>' : (c.id === current ? '<span style="margin-left:auto;color:var(--accent)">' + I('check', 12) + '</span>' : '')) +
+    const body = '<div class="cal-list">' + DS.D.calendars.map((c) =>
+      '<button type="button" data-cal="' + c.id + '" class="cal-item' + (c.id === current ? ' on' : '') + '">' +
+      '<span class="sw2"><i style="background:' + (DS.isDark() ? c.dcolor : c.color) + '"></i></span><span class="n">' + esc(c.name) + '</span>' +
+      (c.id === DS.D.defaultCal ? '<span class="def">默认</span>' : (c.id === current ? '<span class="tick">' + I('check', 12) + '</span>' : '')) +
       '</button>').join('') + '</div>' +
-      '<div class="ok-note">这里只改这个对象的归属；默认日历在设置 → 日历里管理。</div>';
+      '<div class="ok-note">只改这个对象的归属；默认日历在设置 → 日历中管理。</div>';
+    const opts = {
+      title: '日历', width: 320, body,
+      onMount: (root, close) => { root.querySelectorAll('[data-cal]').forEach((b) => b.onclick = () => { close(); onPick(b.dataset.cal); }); },
+    };
     if (anchor && !DS.isMobile()) {
       const r = anchor.getBoundingClientRect();
-      DS.popover({ x: r.left - 140, y: r.bottom + 4, width: 250, body, onMount: (root, close) => {
-        root.querySelectorAll('[data-cal]').forEach((b) => b.onclick = () => { close(); onPick(b.dataset.cal); });
-      } });
-    } else {
-      DS.dialog({ title: '日历', width: 320, body, onMount: (root, close) => {
-        root.querySelectorAll('[data-cal]').forEach((b) => b.onclick = () => { close(); onPick(b.dataset.cal); });
-      } });
-    }
+      DS.popover({ x: r.left - 150, y: r.bottom + 4, width: 260, body, onMount: opts.onMount });
+    } else DS.dialog(opts);
   };
 
-  /* ---------- Priority (four levels, one tap, never a dead overlay) ---------- */
+  /* ---------- Priority ---------- */
   DS.setPriority = function (todo, p) { todo.priority = p; DS.persist(); DS.render(); };
 
-  /* ---------- Tag editor (multi, removable with undo) ---------- */
-  DS.tagEditor = function (target, apply) {
-    if (!target.tags) target.tags = [];
+  /* ---------- Tag editor — draft selection, Apply writes ---------- */
+  DS.tagEditor = function (currentIds, apply) {
+    let chosen = (currentIds || []).slice();
     let q = '';
     const paint = () => {
-      const avail = DS.D.tags.filter((t) => !target.tags.includes(t.name) && (!q || t.name.includes(q)));
-      const chosen = target.tags.slice();
+      const avail = DS.D.tags.filter((t) => !chosen.includes(t.id) && (!q || t.name.includes(q)));
       DS.dialog({
         title: '标签',
-        width: 360,
-        body: '<div style="display:flex;flex-wrap:wrap;gap:5px;min-height:30px;margin-bottom:10px">' + (chosen.length ? chosen.map((n) =>
-          '<span class="chip" style="height:26px">' + esc(n) + '<button class="x" type="button" data-rm="' + esc(n) + '" aria-label="移除 ' + esc(n) + '">' + I('x', 11) + '</button></span>').join('') :
-          '<span style="font-size:11.5px;color:var(--muted)">还没有标签</span>') + '</div>' +
-          '<input id="tagq" placeholder="搜索或新建标签…" style="height:34px;width:100%;border:1px solid var(--border);border-radius:6px;padding:0 10px;font-size:12.5px;background:var(--surface)" value="' + esc(q) + '">' +
-          '<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:10px">' +
-          avail.map((t) => '<button class="chip" type="button" data-add="' + esc(t.name) + '"><span style="width:7px;height:7px;border-radius:50%;background:' + t.color + ';display:inline-block"></span>' + esc(t.name) + '</button>').join('') +
-          (q && !DS.D.tags.some((t) => t.name === q) ? '<button class="chip" type="button" data-new style="border-style:dashed">+ 新建「' + esc(q) + '」</button>' : '') + '</div>' +
-          '<div class="ok-note">移除标签即时生效，可从底部提示撤销。</div>',
-        foot: '<div class="sp"></div><button class="btn primary" type="button" data-ok>完成</button>',
+        width: 372,
+        body: '<div class="tagrow" style="padding:0 0 10px">' + (chosen.length ? chosen.map((id) =>
+          '<span class="chip">' + '<span class="sw" style="background:' + DS.tagCol(id) + '"></span>' + esc(DS.tagName(id)) +
+          '<button class="x" type="button" data-rm="' + esc(id) + '" aria-label="移除 ' + esc(DS.tagName(id)) + '">' + I('x', 10) + '</button></span>').join('') +
+          '<span class="hint">取消不会改变对象</span>' : '<span class="hint">还没有标签</span>') + '</div>' +
+          '<label class="srch"><span class="lb">搜索或新建</span><input data-q placeholder="标签名" value="' + esc(q) + '"></label>' +
+          '<div class="tagrow" style="margin-top:10px">' +
+          avail.map((t) => '<button class="chip pick" type="button" data-add="' + esc(t.id) + '"><span class="sw" style="background:' + t.color + '"></span>' + esc(t.name) + '</button>').join('') +
+          (q && !DS.D.tags.some((t) => t.name === q) ? '<button class="chip pick dashed" type="button" data-new>+ 新建「' + esc(q) + '」</button>' : '') + '</div>',
+        foot: '<button class="btn" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>应用</button>',
         onMount: (root, close) => {
-          const commit = () => { close(); apply(target.tags.slice()); };
-          const inp = root.querySelector('#tagq');
-          inp.oninput = () => { q = inp.value.trim(); const pos = inp.selectionStart; paint(); const el = document.querySelector('#tagq'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } };
-          root.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => {
-            const name = b.dataset.rm; target.tags = target.tags.filter((n) => n !== name);
-            DS.toast('已移除标签「' + name + '」', '撤销', () => { target.tags.push(name); apply(target.tags.slice()); });
+          const inp = root.querySelector('[data-q]');
+          inp.oninput = () => {
+            q = inp.value.trim();
+            const pos = inp.selectionStart;
             paint();
-          });
-          root.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { target.tags.push(b.dataset.add); q = ''; paint(); });
+            const el = document.querySelector('[data-q]');
+            if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) { /* ignored */ } }
+          };
+          root.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { chosen = chosen.filter((x) => x !== b.dataset.rm); paint(); });
+          root.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { chosen.push(b.dataset.add); q = ''; paint(); });
           const nw = root.querySelector('[data-new]');
           if (nw) nw.onclick = () => {
-            DS.D.tags.push({ id: DS.uid('tg'), name: q, color: '#5F7183' }); target.tags.push(q); q = ''; DS.persist(); paint();
+            const t = { id: DS.uid('tg'), name: q, color: '#5F7183' };
+            DS.D.tags.push(t); DS.persist(); chosen.push(t.id); q = ''; paint();
           };
-          root.querySelector('[data-ok]').onclick = commit;
-          root.querySelector('.ov-b').addEventListener('click', (e) => { if (e.target === root.querySelector('.ov-b')) {} });
+          root.querySelector('[data-c]').onclick = () => close(true);
+          root.querySelector('[data-ok]').onclick = () => { close(); apply(chosen.slice()); };
+        },
+      });
+    };
+    paint();
+  };
+
+  /* ---------- Attachment editor (draft / direct) ---------- */
+  DS.attachEditor = function (editing, target, apply) {
+    let list = (editing && target ? target.attach || [] : []).map((f) => ({ ...f }));
+    const paint = () => {
+      DS.dialog({
+        title: '附件',
+        width: 392,
+        body: (list.length ? list.map((f) =>
+          '<div class="att"><div class="fi">' + I('file', 13) + '</div><div class="t"><b>' + esc(f.name) + '</b><span>' + DS.size(f.size) + ' · ' + (f.remote ? '已同步' : '仅本机') + '</span></div>' +
+          '<button class="iconbtn sm" type="button" data-open="' + f.id + '" aria-label="打开 ' + esc(f.name) + '">' + I('external', 13) + '</button>' +
+          '<button class="iconbtn sm" type="button" data-rm="' + f.id + '" aria-label="移除 ' + esc(f.name) + '">' + I('trash', 13) + '</button></div>').join('') :
+          '<div class="ok-note">还没有附件。添加的文件仅在本次会话内可打开。</div>') +
+          '<div style="display:flex;gap:6px;margin-top:10px"><button class="btn sm" type="button" data-add>' + I('attach', 12) + '添加文件</button></div>',
+        foot: '<button class="btn" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>应用</button>',
+        onMount: (root, close) => {
+          root.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => DS.openAttachment(b.dataset.open, list));
+          root.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { list = list.filter((f) => f.id !== b.dataset.rm); paint(); });
+          root.querySelector('[data-add]').onclick = () => {
+            DS.pickFile(null, (file) => {
+              list.push(DS.storeLocalFile(file));
+              paint();
+            });
+          };
+          root.querySelector('[data-c]').onclick = () => close(true);
+          root.querySelector('[data-ok]').onclick = () => { close(); apply(list); };
         },
       });
     };

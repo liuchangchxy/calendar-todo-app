@@ -1,4 +1,5 @@
-/* DaySpark R9.1 · Search, Account & Sync, AI Assistant, mobile overview. */
+/* DaySpark R9.1 · Search — one debounce layer, relevance tiers, paged results,
+   and a return contract that restores query, results, selection and scroll. */
 (function () {
   'use strict';
   const DS = window.DS;
@@ -6,130 +7,262 @@
   const U = DS.U;
   const I = DS.icon, esc = DS.esc;
 
-  /* ================= SEARCH ================= */
+  /* ---------- open / close ---------- */
+  DS.openSearch = () => {
+    if (!S.search.open) {
+      DS.captureScroll();
+      S.search.origin = DS.isMobile() ? S.mobTab : S.view;
+      S.search.fromScroll = S.scroll;
+    }
+    S.search.open = true; S.search.q = ''; S.search.sel = -1; S.search.shown = 8; S.search.return = null;
+    DS.render();
+  };
+  DS.closeSearch = (keepReturn) => {
+    S.search.open = false;
+    S.search.sel = -1;
+    if (!keepReturn) { S.search.return = null; S.search.q = ''; }
+    DS.restoreScroll(S.search.fromScroll || S.scroll);
+    DS.render();
+  };
 
-  DS.openSearch = function () {
-    S.search.open = true; S.search.q = ''; S.search.sel = -1; S.search.shown = 8;
+  /* Leave search to open a detail; remember everything needed to come back */
+  DS.openSearchItem = (item) => {
+    const res = document.getElementById('search-res');
+    S.search.return = {
+      q: S.search.q, sel: S.search.sel, shown: S.search.shown || 8,
+      scroll: res ? res.scrollTop : 0, open: true, origin: S.search.origin,
+    };
+    S.search.open = false;
+    DS.render();
+    if (item.kind === 'todo') DS.openDetail('todo', item.id, item.obj.repeat ? null : null);
+    else DS.openDetail('event', item.id, item.obj.repeat ? null : item.obj.start.slice(0, 10));
+  };
+
+  DS.returnFromSearch = () => {
+    const ret = S.search.return;
+    if (!ret) return false;
+    S.search.return = null;
+    S.search.open = true;
+    S.search.q = ret.q; S.search.sel = ret.sel; S.search.shown = ret.shown;
+    S.search.pendingScroll = ret.scroll;
+    DS.render();
+    return true;
+  };
+
+  /* Search create opens the shared Composer in the source workspace (C06). */
+  DS.searchCreate = (kind, q) => {
+    const origin = S.search.origin || (DS.isMobile() ? S.mobTab : S.view) || 'today';
+    const ret = { q, sel: S.search.sel, shown: S.search.shown || 8, scroll: (document.getElementById('search-res') || {}).scrollTop || 0, origin };
+    S.search.open = false;
+    if (DS.isMobile()) { S.mobTab = origin === 'todo' ? 'todo' : origin === 'calendar' ? 'calendar' : 'today'; }
+    else { S.view = origin === 'todo' ? 'todo' : origin === 'calendar' ? 'calendar' : 'today'; }
+    const draft = DS.newDraft(kind, origin, { title: q });
+    if (kind === 'event') {
+      const d = S.browse || U.TODAY;
+      draft.event.start = U.stamp(d, '09:00'); draft.event.end = U.stamp(d, '10:00');
+    }
+    draft.title = q; draft.open = true;
+    S.composer = draft;
+    S.searchReturn = ret;
     DS.render();
     setTimeout(() => {
-      const el = document.getElementById('search-input');
-      if (el) el.focus();
+      const el = document.querySelector('[data-draft] [data-title], .m-cdraft [data-title]');
+      if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
     }, 20);
   };
-  DS.closeSearch = function (force) {
-    S.search.open = false;
-    if (!force) S.searchReturn = null;
-    DS.render();
-  };
 
-  function scoreItem(it, q) {
-    const ql = q.toLowerCase();
-    const title = it.title.toLowerCase();
-    if (title === ql) return 100;
-    if (title.startsWith(ql)) return 80;
-    if (title.includes(ql)) return 60;
-    if (it.tagHit) return 40;
-    if (it.calHit) return 35;
-    if (it.locHit) return 30;
-    if (it.noteHit) return 20;
+  /* ---------- scoring ---------- */
+  function hitTier(title, q) {
+    const t = (title || '').toLowerCase(), ql = q.toLowerCase();
+    if (!ql) return 0;
+    if (t === ql) return 5;
+    if (t.startsWith(ql)) return 4;
+    if (t.includes(ql)) return 3;
     return 0;
   }
+  function textHit(text, q) { return q && (text || '').toLowerCase().includes(q.toLowerCase()); }
 
   DS.searchAll = function (q) {
-    const todos = [], events = [];
-    const ql = q.toLowerCase();
+    const out = { todos: [], events: [] };
+    const query = String(q || '').trim();
+    if (!query) return out;
     DS.D.todos.forEach((t) => {
-      if (!q) return;
-      let hit = 0, tagHit = false, calHit = false, noteHit = false, locHit = false;
-      if ((t.title || '').toLowerCase().includes(ql)) hit = 1;
-      if ((t.notes || '').toLowerCase().includes(ql)) noteHit = true;
-      if ((t.tags || []).some((x) => x.toLowerCase().includes(ql))) tagHit = true;
-      if (DS.calName(t.cal).toLowerCase().includes(ql)) calHit = true;
-      if (!hit && !tagHit && !calHit && !noteHit) return;
-      todos.push({ kind: 'todo', id: t.id, title: t.title, obj: t, score: scoreItem({ title: t.title, tagHit, calHit, noteHit }, q) + (t.done ? -25 : 0) + (DS.dueDate(t) ? 4 : 0), meta: t });
+      if (t.parentId && !textHit(t.title, query)) return;
+      const titleTier = hitTier(t.title, query);
+      const tagHit = (t.tags || []).some((id) => textHit(DS.tagName(id), query));
+      const calHit = textHit(DS.calName(t.cal), query);
+      const noteHit = textHit(t.notes, query);
+      if (!titleTier && !tagHit && !calHit && !noteHit) return;
+      const score = titleTier * 20 + (tagHit ? 8 : 0) + (calHit ? 7 : 0) + (noteHit ? 4 : 0) + (t.done ? -10 : 0);
+      out.todos.push({ kind: 'todo', id: t.id, obj: t, score, rank: t.done ? 1 : 0, when: t.due && t.due.date ? U.stamp(t.due.date, '00:00') : '' });
     });
     DS.D.events.forEach((e) => {
-      if (!q) return;
-      let hit = (e.title || '').toLowerCase().includes(ql), tagHit = false, calHit = false, noteHit = false, locHit = false;
-      if ((e.notes || '').toLowerCase().includes(ql)) noteHit = true;
-      if ((e.loc || '').toLowerCase().includes(ql)) locHit = true;
-      if ((e.tags || []).some((x) => x.toLowerCase().includes(ql))) tagHit = true;
-      if (DS.calName(e.cal).toLowerCase().includes(ql)) calHit = true;
-      if (!hit && !tagHit && !calHit && !noteHit && !locHit) return;
-      events.push({ kind: 'event', id: e.id, title: e.title, obj: e, score: scoreItem({ title: e.title, tagHit, calHit, noteHit, locHit }, q), meta: e });
+      const titleTier = hitTier(e.title, query);
+      const tagHit = (e.tags || []).some((id) => textHit(DS.tagName(id), query));
+      const calHit = textHit(DS.calName(e.cal), query);
+      const locHit = textHit(e.loc, query);
+      const noteHit = textHit(e.notes, query);
+      if (!titleTier && !tagHit && !calHit && !locHit && !noteHit) return;
+      const score = titleTier * 20 + (tagHit ? 8 : 0) + (calHit ? 7 : 0) + (locHit ? 5 : 0) + (noteHit ? 4 : 0);
+      out.events.push({ kind: 'event', id: e.id, obj: e, score, rank: 0, when: e.start });
     });
-    // recency tie-break inside equal scores
-    const sortFn = (a, b) => b.score - a.score || ((b.obj.start || b.obj.due || '').toString().localeCompare((a.obj.start || a.obj.due || '').toString()));
-    return { todos: todos.sort(sortFn), events: events.sort(sortFn) };
+    const sort = (a, b) => (b.score - a.score) || (a.rank - b.rank) || (b.when || '').localeCompare(a.when || '');
+    out.todos.sort(sort); out.events.sort(sort);
+    return out;
   };
 
-  function searchItemHTML(it, idx) {
+  /* ---------- rows ---------- */
+  function row(it, idx) {
     const isT = it.kind === 'todo';
     const o = it.obj;
-    const cal = DS.catVitals(o.cal);
-    let meta = '';
+    const cal = DS.cat(o.cal);
+    let meta, badge;
     if (isT) {
       const d = DS.dueDate(o);
-      meta = esc(DS.calName(o.cal)) + (d ? ' · ' + U.mdShort(d) + ' 截止' : '') + (o.tags && o.tags.length ? ' · #' + esc(o.tags[0]) : '');
+      const rep = o.repeat ? DS.repLabel(o.repeat) : '';
+      meta = esc(DS.calName(o.cal)) + (d ? ' · ' + U.mdShort(d) + ' 截止' : '') + (rep ? ' · ' + esc(rep) : '');
+      badge = o.done ? '已完成' : o.repeat ? '重复待办' : '待办';
     } else {
       meta = U.mdShort(o.start.slice(0, 10)) + ' · ' + (o.allDay ? '全天' : o.start.slice(11, 16) + '–' + o.end.slice(11, 16)) + ' · ' + esc(DS.calName(o.cal)) + (o.loc ? ' · ' + esc(o.loc) : '');
+      badge = o.repeat ? '重复日程' : '日程';
     }
-    return '<button class="sr-item' + (idx === S.search.sel ? ' on' : '') + '" type="button" data-si="' + idx + '" data-k="' + it.kind + '" data-id="' + it.id + '">' +
-      '<span class="ico">' + I(isT ? 'listCheck' : 'calendar', 13) + '</span><span class="txt"><span class="t">' + DS.hl(o.title, S.search.q) + '</span>' +
-      '<span class="m"><span class="c" style="background:' + cal.col + '"></span>' + DS.hl(meta, S.search.q) + '</span></span>' +
-      '<span class="badge ' + (isT ? 'plan' : '') + '">' + (isT ? (o.done ? '已完成' : '待办') : '日程') + '</span></button>';
+    return '<button class="sr-item' + (idx === S.search.sel ? ' on' : '') + '" type="button" data-si="' + idx + '" data-k="' + it.kind + '" data-id="' + it.id + '"' +
+      (it.kind === 'event' && o.repeat ? ' data-occ="' + (o.occStart || o.start.slice(0, 10)) + '"' : '') + '>' +
+      '<span class="ico">' + I(isT ? 'listCheck' : 'calendar', 13) + '</span>' +
+      '<span class="txt"><span class="t">' + DS.hl(o.title, S.search.q) + '</span>' +
+      '<span class="m"><span class="sw" style="background:' + cal.col + '"></span>' + DS.hl(meta, S.search.q) + '</span></span>' +
+      '<span class="badge">' + badge + '</span></button>';
   }
 
-  function catVitals(id) { return DS.cat(id); }
-  DS.catVitals = catVitals;
+  DS.searchEmptyHTML = () => '<div class="search-res" id="search-res"><div class="sr-empty">' +
+    '<b>搜索待办与日程</b><p>标题、备注、地点、日历名与标签都会命中；输入即搜，不用按回车。</p></div>' +
+    '<div class="sr-group">可以搜</div>' +
+    ['待办标题 · 备注', '日程标题 · 备注 · 地点', '日历名 · 标签名'].map((l) => '<div class="sr-hint">' + l + '</div>').join('') +
+    '<div class="ok-note">空查询不会出现伪造的「最近搜索」；附件文件名在 R9.1 不参与搜索。新建见下方按钮。</div>' +
+    '<div class="sr-create"><button class="btn" type="button" data-new="todo">新建待办</button><button class="btn" type="button" data-new="event">新建日程</button></div></div>';
 
-  DS.searchEmptyHTML = function () {
-    return '<div class="search-res" id="search-res" style="display:flex;flex-direction:column">' +
-      '<div class="sr-empty" style="padding:22px 18px 10px"><b style="font-size:13px">搜索待办与日程</b><p>标题、备注、地点、日历名与标签都会命中。输入即搜，不需要按回车。</p></div>' +
-      '<div class="sr-group">可以搜</div>' +
-      ['待办标题 · 备注', '日程标题 · 备注 · 地点', '日历名 · 标签名'].map((l) => '<div style="padding:4px 18px;font-size:11.5px;color:var(--muted)">' + l + '</div>').join('') +
-      '<div class="ok-note" style="padding:14px 18px 0;margin:0">空查询不会出现伪造的「最近搜索」。附件文件名在 R9.1 不参与搜索。</div></div>';
-  };
-
-  function resultsHTML() {
-    const q = S.search.q.trim();
-    if (!q) return DS.searchEmptyHTML();
-    return DS.searchResultsHTML(DS.searchAll(q), q);
-  }
-
-  DS.searchResultsHTML = function (res, q) {
+  DS.searchResultsHTML = (res, q) => {
     const all = res.todos.concat(res.events);
     DS.searchFlat = all;
     const shown = Math.min(all.length, S.search.shown || 8);
-    let rows = '';
-    let todoHead = false, eventHead = false;
+    let html = '', todoHead = false, evHead = false;
     all.slice(0, shown).forEach((it, idx) => {
-      if (it.kind === 'todo' && !todoHead) { rows += '<div class="sr-group">待办 · ' + res.todos.length + '</div>'; todoHead = true; }
-      if (it.kind === 'event' && !eventHead) { rows += '<div class="sr-group">日程 · ' + res.events.length + '</div>'; eventHead = true; }
-      rows += searchItemHTML(it, idx);
+      if (it.kind === 'todo' && !todoHead) { html += '<div class="sr-group">待办 · ' + res.todos.length + '</div>'; todoHead = true; }
+      if (it.kind === 'event' && !evHead) { html += '<div class="sr-group">日程 · ' + res.events.length + '</div>'; evHead = true; }
+      html += row(it, idx);
     });
-    const rest = all.length - shown;
-    if (rest > 0) rows += '<button class="sr-more" type="button" data-more-search>还有 ' + rest + ' 条 · 继续加载</button>';
-    if (!rows) {
-      rows = '<div class="sr-empty"><b>没有找到「' + esc(q) + '」</b><p>可以创建一个同名对象；类型由你选，不会因为标题像日程就自动建成日程。</p>' +
-        '<div class="acts2"><button class="btn primary small" type="button" data-new="todo" style="height:30px">新建待办</button><button class="btn" type="button" data-new="event" style="height:30px">新建日程</button></div></div>';
+    if (all.length > shown) html += '<button class="sr-more" type="button" data-more-search>还有 ' + (all.length - shown) + ' 条，继续加载</button>';
+    if (!all.length) {
+      html = '<div class="sr-empty"><b>没有找到「' + esc(q) + '」</b><p>可以直接创建一个同名对象；类型由你选，不会因为标题像日程就自动建成日程。</p>' +
+        '<div class="sr-create"><button class="btn primary" type="button" data-new="todo">新建待办</button><button class="btn" type="button" data-new="event">新建日程</button></div></div>';
     }
-    return '<div class="search-res" id="search-res" data-res>' + rows + '</div>';
+    return '<div class="search-res" id="search-res" data-res>' + html + '</div>';
   };
 
-  DS.searchOverlay = function () {
-    const mobile = DS.isMobile();
-    const body = resultsHTML() + '';
-    if (mobile) {
-      return '<div class="m-app" style="z-index:72;position:fixed;inset:0;background:var(--bg)"><div class="m-search">' +
+  /* ---------- binding, shared by desktop host and mobile page ---------- */
+  function bindSearchHost(root) {
+    const inp = root.querySelector('#search-input');
+    if (!inp) return;
+    inp.value = S.search.q;
+    inp.focus();
+    try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+
+    clearTimeout(DS._searchTimer);
+    DS._seq = DS._seq || 0;
+
+    const container = () => root.querySelector('.search-panel') || root.querySelector('.m-search') || root;
+    const paint = (keepScroll) => {
+      const q = S.search.q.trim();
+      const c = container();
+      const old = c.querySelector('.search-res');
+      const keepTop = keepScroll && old ? old.scrollTop : 0;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = q ? DS.searchResultsHTML(DS.searchAll(q), q) : DS.searchEmptyHTML();
+      const fresh = tmp.firstElementChild;
+      if (old) c.replaceChild(fresh, old); else c.appendChild(fresh);
+      c.querySelectorAll('.search-res').forEach((el, i) => { if (i > 0) el.remove(); });
+      if (keepTop) fresh.scrollTop = keepTop;
+      if (S.search.pendingScroll != null) { fresh.scrollTop = S.search.pendingScroll; S.search.pendingScroll = null; }
+      bindResults(fresh);
+      const more = fresh.querySelector('[data-more-search]');
+      if (more) more.onclick = () => { S.search.shown = (S.search.shown || 8) + 8; paint(true); };
+      fresh.addEventListener('scroll', () => {
+        if (fresh.scrollTop + fresh.clientHeight < fresh.scrollHeight - 32) return;
+        if ((S.search.shown || 8) >= (DS.searchFlat || []).length) return;
+        S.search.shown = (S.search.shown || 8) + 8;
+        paint(true);
+      });
+    };
+
+    const bindResults = (scope) => {
+      scope.querySelectorAll('[data-si]').forEach((b) => b.onclick = () => {
+        /* only act on the current query's results, never a stale list (H02) */
+        const it = (DS.searchFlat || [])[+b.dataset.si];
+        if (it) DS.openSearchItem(it);
+      });
+      scope.querySelectorAll('[data-new]').forEach((b) => b.onclick = () => DS.searchCreate(b.dataset.new, S.search.q.trim()));
+    };
+
+    inp.addEventListener('input', () => {
+      S.search.q = inp.value; S.search.sel = -1; S.search.shown = 8;
+      S.search.pendingScroll = null;
+      clearTimeout(DS._searchTimer);
+      const mySeq = ++DS._seq;
+      DS._searchTimer = setTimeout(() => { if (mySeq === DS._seq) paint(); }, 120);
+    });
+
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); DS.closeSearch(); return; }
+      const flat = DS.searchFlat || [];
+      const shownMax = Math.min(flat.length, S.search.shown || 8) - 1;
+      if (e.key === 'ArrowDown') { e.preventDefault(); S.search.sel = Math.min(shownMax, S.search.sel + 1); paintSel(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); S.search.sel = Math.max(0, S.search.sel - 1); paintSel(); }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        clearTimeout(DS._searchTimer);
+        /* Enter during a pending debounce must not open a stale result */
+        const mySeq = ++DS._seq;
+        paint();
+        const it = flat[S.search.sel];
+        if (it) DS.openSearchItem(it);
+      }
+    });
+
+    const paintSel = () => document.querySelectorAll('[data-si]').forEach((b) => b.classList.toggle('on', +b.dataset.si === S.search.sel));
+
+    /* initial state: honour a restored query, scroll and selection (H01) */
+    if (S.search.q.trim()) paint(false);
+    else {
+      const c = container();
+      const old = c.querySelector('.search-res');
+      const tmp = document.createElement('div');
+      tmp.innerHTML = DS.searchEmptyHTML();
+      const fresh = tmp.firstElementChild;
+      if (old) c.replaceChild(fresh, old); else c.appendChild(fresh);
+      bindResults(fresh);
+    }
+    paintSel();
+
+    const cls = root.querySelector('[data-sclose]');
+    if (cls) cls.onclick = () => DS.closeSearch();
+    const ovEl = root.querySelector('[data-searchov]');
+    if (ovEl) ovEl.addEventListener('mousedown', (e) => { if (e.target === ovEl) DS.closeSearch(); });
+  }
+  DS.bindSearch = bindSearchHost;
+  DS.bindMobileSearch = bindSearchHost;
+
+  DS.searchOverlay = () => {
+    const body = S.search.q.trim() ? DS.searchResultsHTML(DS.searchAll(S.search.q), S.search.q) : DS.searchEmptyHTML();
+    if (DS.isMobile()) {
+      return '<div class="m-app m-search-page"><div class="m-search">' +
         '<div class="m-search-top"><button class="iconbtn" type="button" data-sclose aria-label="关闭搜索">' + I('arrowL', 18) + '</button>' +
-        '<div class="m-search-in">' + I('search', 14) + '<input id="search-input" placeholder="搜索待办、日程、标签" value="' + esc(S.search.q) + '"></div></div>' +
+        '<div class="m-search-in">' + I('search', 14) + '<input id="search-input" placeholder="搜索待办、日程、标签" value="' + esc(S.search.q) + '" aria-label="搜索"></div></div>' +
         body + '</div></div>';
     }
     return '<div class="search-ov" data-searchov><div class="search-panel">' +
-      '<div class="search-in">' + I('search', 16) + '<input id="search-input" placeholder="搜索待办、日程、标签、日历…" value="' + esc(S.search.q) + '"><span class="kbd">Esc</span></div>' +
+      '<div class="search-in">' + I('search', 16) + '<input id="search-input" placeholder="搜索待办、日程、标签、日历…" value="' + esc(S.search.q) + '" aria-label="搜索"><span class="kbd">Esc</span></div>' +
       body +
-      '<div class="search-foot"><span>' + I('arrowR', 10) + ' 打开详情</span><span>Esc 关闭</span><span>⌘K 全局搜索</span><span style="margin-left:auto">' + (S.search.q ? '输入后约 150ms 内更新' : '本地数据') + '</span></div>' +
-      '</div></div>';
+      '<div class="search-foot"><span class="tip">' + I('arrowR', 10) + ' 打开详情</span><span class="tip">Esc 关闭</span><span class="tip">⌘K 全局搜索</span><span class="sp"></span>' +
+      '<span class="tip">' + (S.search.q ? '本地数据 · 实时过滤' : '输入即可搜索') + '</span></div></div></div>';
   };
 })();

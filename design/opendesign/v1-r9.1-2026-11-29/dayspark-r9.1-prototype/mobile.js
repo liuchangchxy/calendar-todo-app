@@ -1,4 +1,5 @@
-/* DaySpark R9.1 · Mobile — full pages, 48dp targets, no squeezed desktop. */
+/* DaySpark R9.1 · Mobile shell — four dock tabs, real sub-pages, preserved state.
+   Week view = 7-day context strip + selected day's full timeline (never a squeezed grid). */
 (function () {
   'use strict';
   const DS = window.DS;
@@ -6,358 +7,462 @@
   const U = DS.U;
   const I = DS.icon, esc = DS.esc;
 
-  /* ---------- navigation stack ---------- */
-  S.mobileStack = S.mobileStack || [];
-  DS.pushMobile = function (p) { S.mobileStack.push(p); DS.render(); };
-  DS.popMobile = function () {
-    if (S.mobileStack.length) S.mobileStack.pop();
-    else { S.mobilePage = null; }
-    DS.render();
+  const TABS = [['today', '今天', 'spark'], ['todo', '待办', 'listCheck'], ['calendar', '日历', 'calendar'], ['me', '我的', 'user']];
+
+  DS.mobileDock = function (tab) {
+    return '<nav class="m-dock" aria-label="主导航">' + TABS.map(([k, l, ic]) =>
+      '<button type="button" data-tab="' + k + '"' + (k === tab ? ' class="on" aria-current="page"' : '') + '>' + I(ic, 19) + '<span>' + l + '</span></button>').join('') + '</nav>';
   };
-  DS.currentMobilePage = function () { return S.mobileStack.length ? S.mobileStack[S.mobileStack.length - 1] : null; };
 
-  function dock(active) {
-    const items = [['today', '今天', 'sun'], ['todo', '待办', 'check'], ['calendar', '日历', 'calendar'], ['me', '我的', 'user']];
-    return '<div class="m-dock" role="tablist">' + items.map(([k, l, ic]) =>
-      '<button type="button" role="tab" aria-selected="' + (active === k) + '"' + (active === k ? ' class="on"' : '') + ' data-mtab="' + k + '">' + I(ic === 'check' ? 'listCheck' : ic, 21) + l + '</button>').join('') + '</div>';
-  }
-  DS.mobileDock = dock;
+  function dock(tab) { return DS.mobileDock(tab); }
 
-  function mTop(title, sub, opts) {
-    opts = opts || {};
-    return '<div class="m-top">' + (opts.back ? '<button class="iconbtn" type="button" data-back aria-label="返回" style="margin-left:-8px">' + I('arrowL', 19) + '</button>' : '') +
-      '<h1>' + esc(title) + '</h1>' + (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') +
-      '<button class="iconbtn" type="button" data-ms aria-label="搜索">' + I('search', 19) + '</button></div>';
+  function top(title, wd, right) {
+    return '<div class="m-top"><h1>' + esc(title) + '</h1>' + (wd ? '<span class="wd">' + wd + '</span>' : '') + '<div class="sp"></div>' +
+      (right || '<button class="iconbtn" type="button" data-search aria-label="搜索">' + I('search', 18) + '</button>') + '</div>';
   }
 
-  /* ---------- reusable mobile row ---------- */
+  /* ---------- one mobile row ---------- */
   function mRow(t, o) {
     o = o || {};
-    const done = o.done != null ? o.done : DS.isDone(t);
-    const isSeries = !!(t.repeat && t.repeat !== 'none');
-    const due = DS.dueChip(t, o.date || (isSeries ? U.TODAY : null));
-    let meta = '<span class="c"></span>' + esc(DS.calName(t.cal));
-    if (isSeries) meta += ' · ' + (t.repeat === 'daily' ? '每日' : t.repeat === 'weekly' ? '每周' : '每月');
-    if (o.alloc || (t.allocs && t.allocs[0])) {
-      const a = o.alloc || t.allocs[0];
-      meta += ' · ' + U.mdShort(a.date) + ' ' + a.start + ' 已安排';
-    }
+    const occ = o.date || null;
+    const done = o.done != null ? o.done : DS.isDone(t, occ || undefined);
+    const isSeries = !!t.repeat;
+    const due = DS.dueChip(t, occ || (isSeries ? U.TODAY : null));
+    let meta = '<span class="sw" style="background:' + DS.cat(t.cal).col + '"></span>' + esc(DS.calName(t.cal));
+    if (isSeries) meta += ' · ' + esc(DS.repLabel(t.repeat));
+    const a = (t.allocs || []).slice().sort((x, y) => x.date.localeCompare(y.date))[0];
+    if (a && o.showAlloc !== false) meta += ' · ' + U.mdShort(a.date) + ' ' + a.start + ' 已安排';
+    if (o.missed) meta += ' · 遗漏 ' + o.missed + ' 次';
     const dueRow = due ? '<span class="due' + (due.red ? ' red' : '') + '">' + esc(due.txt) + '</span>' : '';
-    return '<div class="m-row-wrap" style="' + DS.catVars(t.cal) + ';border-bottom:1px solid var(--line2)">' +
-      '<div class="m-row' + (done ? ' done' : '') + '" data-mrow="' + t.id + '"' + (o.date ? ' data-mocc="' + o.date + '"' : '') + '>' +
-      '<span class="ck-wrap"><button class="ck' + (done ? ' on' : '') + '" type="button" data-mck aria-label="' + (done ? '取消完成' : '完成') + ' ' + esc(t.title) + '">' + (done ? I('check', 10) : '') + '</button></span>' +
-      '<button class="txt" type="button" data-mopen aria-label="打开 ' + esc(t.title) + '"><span class="t">' + esc(t.title) + '</span>' +
-      '<span class="m">' + meta + '</span>' + dueRow + '</button>' +
-      '<span class="arr">' + I('chevR', 12) + '</span></div></div>';
+    return '<div class="m-row-wrap' + (done ? ' done' : '') + '" data-mrow="' + t.id + '"' + (occ ? ' data-mocc="' + occ + '"' : '') + '>' +
+      '<button class="ck' + (done ? ' on' : '') + '" type="button" data-mck aria-label="' + (done ? '取消完成 ' : '完成 ') + esc(t.title) + '">' + (done ? I('check', 10) : '') + '</button>' +
+      '<button class="txt" type="button" data-mopen aria-label="打开 ' + esc(t.title) + '"><span class="t">' + esc(t.title) + '</span><span class="m">' + meta + '</span>' + dueRow + '</button>' +
+      '<button class="act" type="button" data-marr aria-label="安排 ' + esc(t.title) + '">' + I('squareCheck', 14) + '</button></div>';
   }
-  DS.mRow = mRow;
 
   function bindMRows(root) {
     root.querySelectorAll('[data-mrow]').forEach((row) => {
       const id = row.dataset.mrow, occ = row.dataset.mocc || null;
-      row.querySelector('[data-mck]').onclick = (e) => { e.stopPropagation(); DS.completeTodo(id, false, occ); };
-      row.querySelector('[data-mopen]').onclick = () => DS.pushMobile({ kind: 'todo-detail', id, date: occ });
+      const ck = row.querySelector('[data-mck]'); if (ck) ck.onclick = () => DS.completeTodo(id, occ);
+      const open = row.querySelector('[data-mopen]'); if (open) open.onclick = () => DS.openTodoDetail(id, occ);
+      const ar = row.querySelector('[data-marr]'); if (ar) ar.onclick = () => { const t = DS.todo(id); if (t) DS.arrangeTodo(t, occ ? { date: occ, occDate: occ } : {}); };
     });
   }
+  DS.mRow = mRow;
 
-  /* ---------- Today ---------- */
+  /* ---------- Now ---------- */
   function nowNext() {
     const now = U.nowMin();
     const items = DS.agenda(U.TODAY).filter((a) => !a.allDay);
     const cur = items.find((a) => {
-      const end = a.kind === 'event' ? U.mins(a.ev.end.slice(11, 16)) : a.kind === 'alloc' ? U.mins(a.alloc.end) : U.mins(a.at);
+      const end = a.kind === 'event' ? ((a.seg && a.seg.endMin) || 1440) : a.kind === 'alloc' ? (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? 1440 : U.mins(a.alloc.end)) : U.mins(a.at);
       return U.mins(a.at) <= now && now < end;
     });
     const next = items.find((a) => U.mins(a.at) > now);
     return { cur, next };
   }
 
+  function timeline(date) {
+    const ag = DS.agenda(date);
+    if (!ag.length) return '<div class="empty small"><b>这天没有安排</b><p>日程、计划执行和截止会按时间出现在这里。</p></div>';
+    return '<div class="m-tl">' + ag.map((a) => {
+      if (a.kind === 'event') {
+        const seg = a.seg || DS.eventSegment(a.ev, date);
+        return '<button class="m-tl-row" type="button" style="' + DS.catVars(a.ev.cal) + '" data-ev="' + a.ev.id + '" data-evdate="' + date + '"><span class="tm">' + (a.allDay ? '全天' : a.at) + '</span>' +
+          '<span class="bar ev"></span><span class="c"><b>' + esc(a.ev.title) + '</b><span>' + (a.allDay ? '全天' : a.at + '–' + (seg && seg.endMin >= 1440 ? '24:00' : a.ev.end.slice(11, 16))) + ' · ' + esc(DS.calName(a.ev.cal)) + '</span></span></button>';
+      }
+      if (a.kind === 'alloc') return '<button class="m-tl-row" type="button" style="' + DS.catVars(a.todo.cal) + '" data-td="' + a.todo.id + '" data-tddate="' + date + '"><span class="tm">' + a.at + '</span>' +
+        '<span class="bar al"></span><span class="c"><b>' + esc(a.todo.title) + '</b><span>' + a.at + '–' + (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? '24:00' : a.alloc.end) + ' · 计划执行</span></span></button>';
+      return '<button class="m-tl-row due" type="button" data-td="' + a.todo.id + '" data-tddate="' + date + '"><span class="tm">' + a.at + '</span>' +
+        '<span class="bar due"></span><span class="c"><b>' + esc(a.todo.title) + '</b><span>截止 · 不占时间轴</span></span></button>';
+    }).join('') + '</div>';
+  }
+  DS.mobileTimeline = timeline;
+
+  /* ---------- Today ---------- */
   DS.mobileToday = function () {
     const g = DS.todayGroups();
     const { cur, next } = nowNext();
-    const nowCard = cur || next ? '<div class="m-nowcard" style="' + DS.catVars((cur ? (cur.ev ? cur.ev.cal : cur.todo.cal) : (next.ev ? next.ev.cal : next.todo.cal))) + '">' +
-      '<span class="k">' + I('clock', 11) + (cur ? '正在进行 · 现在 ' + U.clock(U.nowMin()) : '接下来 · ' + next.at) + '</span>' +
-      '<span class="n">' + esc(cur ? (cur.kind === 'event' ? cur.ev.title : cur.todo.title) : (next.kind === 'event' ? next.ev.title : next.todo.title)) + '</span>' +
-      '<span class="m">' + (cur ? (cur.kind === 'event' ? cur.at + '–' + cur.ev.end.slice(11, 16) : cur.kind === 'alloc' ? cur.at + '–' + cur.alloc.end + ' · 计划执行' : '截止 ' + cur.at) :
-        (next.kind === 'event' ? next.at + '–' + next.ev.end.slice(11, 16) : next.kind === 'alloc' ? next.at + '–' + next.alloc.end + ' · 计划执行' : '截止 ' + next.at)) +
-      ' · ' + esc(DS.calName(cur ? (cur.ev ? cur.ev.cal : cur.todo.cal) : (next.ev ? next.ev.cal : next.todo.cal))) + '</span>' +
-      '<span class="row2">' + (cur && cur.todo ? '<button class="btn" type="button" data-mnowopen="' + cur.todo.id + '">打开</button>' : '') +
-      (next && next.todo ? '<button class="btn" type="button" data-marrange="' + next.todo.id + '">安排时间</button>' : '') + '</span></div>'
-      : '<div class="m-nowcard" style="border-left-color:var(--border)"><span class="k" style="color:var(--muted)">现在 ' + U.clock(U.nowMin()) + '</span><span class="n">今天没有进行中的日程</span><span class="m">空白是今天的一部分，稍后再安排。</span></div>';
+    const now = U.nowMin();
+    let nowCard;
+    if (cur || next) {
+      const a = cur || next;
+      const calId = a.kind === 'event' ? a.ev.cal : a.todo.cal;
+      const title = a.kind === 'event' ? a.ev.title : a.todo.title;
+      const when = a.kind === 'event' ? a.at + '–' + (a.ev.allDay ? '全天' : a.ev.end.slice(11, 16))
+        : a.kind === 'alloc' ? a.at + '–' + a.alloc.end + ' · 计划' : '截止 ' + a.at;
+      nowCard = '<div class="m-nowcard" style="' + DS.catVars(calId) + '">' +
+        '<span class="k">' + I('clock', 11) + (cur ? '正在进行 · 现在 ' + U.clock(now) : '接下来 ' + a.at) + '</span>' +
+        '<button class="n" type="button" data-nowopen="' + (a.kind === 'event' ? 'event:' : 'todo:') + (a.kind === 'event' ? a.ev.id : a.todo.id) + '">' + esc(title) + '</button>' +
+        '<span class="m">' + when + ' · ' + esc(DS.calName(calId)) + '</span></div>';
+    } else {
+      nowCard = '<div class="m-nowcard plain"><span class="k">现在 ' + U.clock(now) + '</span><span class="n">今天没有进行中的日程</span><span class="m">空白也是今天的一部分。</span></div>';
+    }
 
-    let html = '<div class="m-app">' + mTop(U.md(U.TODAY), '周' + U.wd(U.TODAY)) + '<div class="m-scroll">' + nowCard;
-    // 今天截止 first
-    const dueT = g.dueToday.slice(0, 4);
-    if (dueT.length) {
-      html += '<div class="m-sec"><div class="m-h"><b>今天截止</b><span class="ct">' + g.dueToday.length + '</span><span class="sp"></span>' +
-        (g.dueToday.length > 4 ? '<button class="more" type="button" data-mgo="todo">全部</button>' : '') + '</div>' +
-        dueT.map((t) => mRow(t)).join('') + '</div>';
-    }
-    // missed recurring
+    const ex = (k) => S.exp['m:' + k] === true;
+    let html = '<div class="m-app">' + top(U.md(U.TODAY), '周' + U.wd(U.TODAY)) + '<div class="m-scroll" data-m-scroll>' + nowCard;
+
+    /* today's due: cap 3, expand in place */
+    const duePrev = ex('due') ? g.dueToday : g.dueToday.slice(0, 3);
+    html += '<div class="m-sec"><div class="m-h"><b>今天截止</b><span class="ct">' + g.dueToday.length + '</span><div class="sp"></div>' +
+      (g.dueToday.length > 3 ? '<button class="more" type="button" data-mexp="due">' + (ex('due') ? '收起' : '还有 ' + (g.dueToday.length - 3) + ' 项') + '</button>' : '') + '</div>' +
+      (duePrev.length ? duePrev.map((t) => mRow(t)).join('') : '<div class="m-hint">今天没有截止的事项。</div>') + '</div>';
+
     if (g.missed.length) {
-      html += '<div class="m-sec"><div class="m-h"><b>遗漏的重复待办</b><span class="ct">' + g.missed.length + '</span><span class="sp"></span>' +
-        '<button class="more" type="button" data-mgo="todo">全部</button></div>' +
-        g.missed.slice(0, 3).map((m) => mRow(m.todo, { date: m.date })).join('') + '</div>';
+      const mp = ex('missed') ? g.missed : g.missed.slice(0, 3);
+      html += '<div class="m-sec"><div class="m-h"><b>遗漏的重复待办</b><span class="ct">' + g.missed.length + '</span><div class="sp"></div>' +
+        (g.missed.length > 3 ? '<button class="more" type="button" data-mexp="missed">' + (ex('missed') ? '收起' : '还有 ' + (g.missed.length - 3) + ' 项') + '</button>' : '') + '</div>' +
+        mp.map((m) => mRow(m.todo, { date: m.date, missed: m.missed })).join('') + '</div>';
     }
-    // overdue as a summary line — never ahead of today's own work
     if (g.overdue.length) {
-      html += '<div class="m-sec"><div class="m-weak" data-mgo="todo" style="' + DS.catVars('home') + '"><span>' + I('alert', 13) + '</span><span><b style="color:var(--ink2)">' + g.overdue.length + '</b> 项已逾期，最早的 ' + U.mdShort(g.overdue[0].due.date) + '</span><span class="go">查看 ' + I('arrowR', 11) + '</span></div></div>';
+      const op = ex('overdue') ? g.overdue : g.overdue.slice(0, 3);
+      html += '<div class="m-sec"><div class="m-h"><b>已逾期</b><span class="ct">' + g.overdue.length + '</span><div class="sp"></div>' +
+        (g.overdue.length > 3 ? '<button class="more" type="button" data-mexp="overdue">' + (ex('overdue') ? '收起' : '还有 ' + (g.overdue.length - 3) + ' 项') + '</button>' : '') + '</div>' +
+        op.map((t) => mRow(t)).join('') + '</div>';
     }
-    if (g.done.length && S.showDone) {
-      html += '<div class="m-sec"><div class="m-h"><b>已完成</b><span class="ct">' + g.done.length + '</span></div>' + g.done.slice(0, 3).map((t) => mRow(t, { done: true })).join('') + '</div>';
+    /* full timeline entry — never hidden behind a jump */
+    const todayAg = DS.agenda(U.TODAY);
+    html += '<div class="m-sec"><div class="m-h"><b>今天的时间</b><span class="ct">' + todayAg.length + '</span><div class="sp"></div>' +
+      '<button class="more" type="button" data-mgo-cal>' + '打开日历' + '</button></div>' +
+      (todayAg.length ? '<div class="m-timeline-wrap">' + timeline(U.TODAY) + '</div>' : '<div class="m-hint">今天没有行程。</div>') + '</div>';
+
+    if (S.showDone && g.done.length) {
+      const dp = ex('done') ? g.done : g.done.slice(0, 3);
+      html += '<div class="m-sec"><div class="m-h"><b>已完成</b><span class="ct">' + g.done.length + '</span><div class="sp"></div>' +
+        (g.done.length > 3 ? '<button class="more" type="button" data-mexp="done">' + (ex('done') ? '收起' : '全部') + '</button>' : '') + '</div>' +
+        dp.map((t) => mRow(t, { done: true })).join('') + '</div>';
     }
-    // weak unplanned entry
     const uns = DS.unscheduled().length;
-    html += '<div class="m-sec"><div class="m-weak" data-mgo="todo"><span>' + I('layers', 13) + '</span><span>还有 <b style="color:var(--ink2)">' + uns + '</b> 个未安排待办</span><span class="go">挑一件 ' + I('arrowR', 11) + '</span></div></div>';
+    html += '<div class="m-sec"><button class="m-weak" type="button" data-mgo-uns>' + I('layers', 13) + '<span>还有 <b>' + uns + '</b> 个未安排待办</span><span class="go">去安排 ' + I('arrowR', 11) + '</span></button></div>';
     html += '<div style="height:8px"></div></div>' + DS.mobileComposerBar('today') + dock('today') + '</div>';
     return html;
   };
 
   DS.bindMobileToday = function (root) {
     bindMRows(root);
-    root.querySelectorAll('[data-mtab]').forEach((b) => b.onclick = () => { S.mobileTab = b.dataset.mtab; S.mobileStack = []; DS.render(); });
-    root.querySelectorAll('[data-ms]').forEach((b) => b.onclick = () => DS.openSearch());
-    root.querySelectorAll('[data-mgo]').forEach((b) => b.onclick = () => { S.mobileTab = b.dataset.mgo === 'todo' ? 'todo' : S.mobileTab; if (b.dataset.mgo === 'todo') S.todoMode = 'all'; DS.render(); });
-    root.querySelectorAll('[data-mnowopen]').forEach((b) => b.onclick = () => DS.pushMobile({ kind: 'todo-detail', id: b.dataset.mnowopen }));
-    root.querySelectorAll('[data-marrange]').forEach((b) => b.onclick = () => DS.arrangeTodo(DS.todo(b.dataset.marrange)));
-    bindMobileComposer(root, 'today');
+    DS.bindComposerBar(root);
+    root.querySelectorAll('[data-mexp]').forEach((b) => b.onclick = () => {
+      const k = 'm:' + b.dataset.mexp; S.exp[k] = !(S.exp[k] === true); DS.persist(); DS.render();
+    });
+    root.querySelectorAll('[data-mgo-cal]').forEach((b) => b.onclick = () => { DS.mobileSwitch('calendar'); S.mobCalView = 'day'; DS.render(); });
+    root.querySelectorAll('[data-mgo-uns]').forEach((b) => b.onclick = () => { DS.mobileSwitch('todo'); S.todoMode = 'unscheduled'; DS.render(); });
+    root.querySelectorAll('[data-mgo-todo]').forEach((b) => b.onclick = () => { DS.mobileSwitch('todo'); DS.render(); });
+    root.querySelectorAll('[data-nowopen]').forEach((b) => b.onclick = () => {
+      const [k, id] = b.dataset.nowopen.split(':');
+      if (k === 'event') DS.openEventDetail(id, U.TODAY); else DS.openTodoDetail(id);
+    });
+    root.querySelectorAll('[data-ev]').forEach((b) => b.onclick = () => DS.openEventDetail(b.dataset.ev, b.dataset.evdate));
+    root.querySelectorAll('[data-td]').forEach((b) => b.onclick = () => DS.openTodoDetail(b.dataset.td, b.dataset.tddate));
+    root.querySelectorAll('[data-search]').forEach((b) => b.onclick = () => DS.openSearch());
+    restoreScroll(root);
   };
-
-  function bindMobileComposer(root, origin) {
-    root.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => DS.openMobileComposer(b.dataset.open));
-  }
 
   /* ---------- Todo ---------- */
   DS.mobileTodo = function () {
-    const tabs = [['unscheduled', '未安排'], ['all', '全部'], ['due', '截止']];
-    let head = mTop('待办', null) + '<div class="m-tabseg" role="tablist">' + tabs.map(([k, l]) =>
-      '<button type="button" role="tab" aria-selected="' + (S.todoMode === k) + '"' + (S.todoMode === k ? ' class="on"' : '') + ' data-mtt="' + k + '">' + l + '</button>').join('') + '</div>';
-    let rail = '';
-    if (S.todoMode === 'due' || S.todoMode === 'all') {
-      const w = U.railWindow(S.browse, 5);
-      rail = '<div class="m-datebar">' + w.days.map((d) => {
-        const n = DS.D.todos.filter((t) => DS.dueDate(t) === d && !DS.isDone(t)).length;
-        return '<button class="m-rd' + (d === S.browse ? ' on' : '') + (d === U.TODAY ? ' is-today' : '') + (n ? ' has' : '') + '" type="button" data-mday="' + d + '">' +
-          '<span class="n">' + (d === U.TODAY ? '今天' : '周' + U.wd(d)) + '</span><span class="d">' + (+d.slice(8)) + '</span><span class="m"></span></button>';
-      }).join('') + '</div>';
-    }
-    let list = '';
-    if (S.todoMode === 'all') {
-      const arr = DS.D.todos.filter((t) => (t.repeat ? true : !t.done));
-      const groups = [['逾期', arr.filter((t) => DS.isOverdue(t))], ['今天截止', arr.filter((t) => DS.isDueToday(t))],
-      ['之后', arr.filter((t) => { const d = DS.dueDate(t); return d && d > U.TODAY; })], ['无截止', arr.filter((t) => !DS.dueDate(t))]];
-      groups.forEach(([l, a]) => { if (a.length) list += '<div class="m-sec"><div class="m-h"><b>' + l + '</b><span class="ct">' + a.length + '</span></div>' + a.map((t) => mRow(t)).join('') + '</div>'; });
-    } else if (S.todoMode === 'unscheduled') {
-      const arr = DS.unscheduled();
-      const wd = arr.filter((t) => DS.dueDate(t)).sort((a, b) => a.due.date.localeCompare(b.due.date));
-      const nd = arr.filter((t) => !DS.dueDate(t));
-      if (wd.length) list += '<div class="m-sec"><div class="m-h"><b>有截止但未安排</b><span class="ct">' + wd.length + '</span></div>' + wd.map((t) => mRow(t)).join('') + '</div>';
-      if (nd.length) list += '<div class="m-sec"><div class="m-h"><b>无截止未安排</b><span class="ct">' + nd.length + '</span></div>' + nd.map((t) => mRow(t)).join('') + '</div>';
-      if (!arr.length) list += '<div class="m-sec" style="padding-top:16px"><div class="empty" style="padding:12px 0"><b>全部待办都已安排</b><p>没有可放进时间的未安排项。</p></div></div>';
-    } else {
-      const arr = DS.D.todos.filter((t) => DS.dueDate(t) === S.browse);
-      const open = arr.filter((t) => !DS.isDone(t));
-      const done = arr.filter((t) => DS.isDone(t));
-      list = '<div class="m-sec"><div class="m-head" style="padding:12px 0 4px"><h2 style="font-size:18px">' + U.md(S.browse) + '</h2><span class="w">周' + U.wd(S.browse) + '</span><span class="ct">' + arr.length + ' 项</span></div>' +
-        (open.length ? open.map((t) => mRow(t)).join('') : '<div class="empty" style="padding:14px 0"><b>这天没有截止</b><p>截止是约束，不是每天必须有的事。</p></div>') +
-        (done.length ? '<div class="m-h" style="margin-top:10px"><b>已完成</b><span class="ct">' + done.length + '</span></div>' + done.map((t) => mRow(t, { done: true })).join('') : '') + '</div>';
-    }
-    return '<div class="m-app">' + head + rail + '<div class="m-scroll">' + list + '</div>' + DS.mobileComposerBar('todo') + dock('todo') + '</div>';
+    const tabs = '<div class="m-tabs cal-tabs">' + [['unscheduled', '未安排'], ['all', '全部'], ['due', '截止']].map(([k, l]) =>
+      '<button type="button" data-mode="' + k + '"' + (S.todoMode === k ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>';
+    /* 5-day rail, anchored but not recentred on every click */
+    const n = 5;
+    const start = S.mobRail || U.addD(U.TODAY, -1);
+    let st = start;
+    if (S.browse < st) st = S.browse;
+    if (S.browse > U.addD(st, n - 1)) st = U.addD(S.browse, -(n - 1));
+    S.mobRail = st;
+    const days = Array.from({ length: n }, (_, i) => U.addD(st, i));
+    const rail = S.todoMode === 'due' ? '<div class="m-rail"><button class="mrail-title" type="button" data-bp>' + I('calendar', 11) + U.md(S.browse) + '</button>' +
+      '<div class="mrail-days">' + days.map((d) => {
+        const n2 = DS.D.todos.filter((t) => !t.parentId && !DS.isDone(t, d) && (t.repeat ? DS.repMatch(t.repeat, t.occStart, d) : t.due.date === d)).length;
+        return '<button type="button" class="mr' + (d === S.browse ? ' on' : '') + (d === U.TODAY ? ' today' : '') + '" data-day="' + d + '" aria-label="' + U.ymd(d) + '"><span class="n">' + (d === U.TODAY ? '今天' : '周' + U.wd(d)) + '</span><span class="d">' + (+d.slice(8)) + '</span><span class="dm"' + (n2 ? '' : ' style="visibility:hidden"') + '></span></button>';
+      }).join('') + '</div>' +
+      '<button class="mrail-today" type="button" data-today-btn>回今天</button></div>' : '';
+    return '<div class="m-app">' + top('待办', '', '<button class="iconbtn" type="button" data-search aria-label="搜索">' + I('search', 18) + '</button>') +
+      '<div class="m-filters">' + tabs + '<button class="iconbtn" type="button" data-filter aria-label="筛选">' + I('filter', 17) + '</button></div>' + rail +
+      '<div class="m-scroll" data-m-scroll>' + (S.todoMode === 'due' ? '' : '') + '<div class="m-todo-body">' + mobileTodoList() + '</div><div style="height:8px"></div></div>' +
+      DS.mobileComposerBar('todo') + dock('todo') + '</div>';
   };
+
+  function mobileTodoList() {
+    const f = S.todoFilter;
+    const pass = (t) => (!f.cal || t.cal === f.cal) && (!f.tag || (t.tags || []).includes(f.tag));
+    const grp = (key, label, list, opts) => {
+      opts = opts || {};
+      if (!list.length) return '';
+      const def = opts.open !== false;
+      const on = S.exp['mtodo:' + key] === undefined ? def : S.exp['mtodo:' + key];
+      return '<button class="m-grp" type="button" data-mtg="' + key + '" aria-expanded="' + on + '">' + I(on ? 'chevD' : 'chevR', 12) + '<span>' + label + '</span><span class="ct">' + list.length + '</span></button>' +
+        (on ? list.map((t) => mRow(t, opts.date ? { date: opts.date } : {})).join('') : '');
+    };
+    let out = '';
+    if (S.todoMode === 'all') {
+      const active = DS.D.todos.filter((t) => !t.parentId && (t.repeat ? true : !t.done)).filter(pass);
+      const overdue = active.filter((t) => DS.isOverdue(t) && !t.repeat);
+      const today = active.filter((t) => DS.isDueToday(t));
+      const later = active.filter((t) => { const d = DS.dueDate(t); return d && d > U.TODAY; });
+      const none = active.filter((t) => !DS.dueDate(t));
+      out = grp('overdue', '逾期', overdue) + grp('today', '今天截止', today) + grp('later', '之后', later) + grp('none', '无截止', none);
+      const done = DS.D.todos.filter((t) => !t.parentId && !t.repeat && t.done).filter(pass);
+      if (S.showDone && done.length) out += grp('done', '已完成', done, { open: false, done: true });
+    } else if (S.todoMode === 'unscheduled') {
+      const arr = DS.unscheduled().filter(pass);
+      out = '<div class="m-subhead">有截止但未安排</div>' + arr.filter((t) => DS.dueDate(t)).map((t) => mRow(t)).join('') +
+        '<div class="m-subhead">无截止未安排</div>' + arr.filter((t) => !DS.dueDate(t)).map((t) => mRow(t)).join('');
+    } else {
+      const onDay = (t) => (t.repeat ? DS.repMatch(t.repeat, t.occStart, S.browse) : t.due.date === S.browse);
+      const arr = DS.D.todos.filter((t) => !t.parentId && onDay(t) && !DS.isDone(t, S.browse)).filter(pass);
+      const done = DS.D.todos.filter((t) => !t.parentId && onDay(t) && DS.isDone(t, S.browse)).filter(pass);
+      out = arr.map((t) => mRow(t, t.repeat ? { date: S.browse } : {})).join('') + (done.length ? grp('done', '已完成', done, { open: false, done: true, date: S.browse }) : '');
+    }
+    if (!out.trim()) out = '<div class="empty"><b>没有匹配的待办</b><p>' + (S.todoMode === 'due' ? U.md(S.browse) + ' 没有截止事项。可以在日历里换一天。' : '清除筛选，或从下方创建一条。') + '</p></div>';
+    return out;
+  }
 
   DS.bindMobileTodo = function (root) {
     bindMRows(root);
-    root.querySelectorAll('[data-mtab]').forEach((b) => b.onclick = () => { S.mobileTab = b.dataset.mtab; S.mobileStack = []; DS.render(); });
-    root.querySelectorAll('[data-mtt]').forEach((b) => b.onclick = () => { S.todoMode = b.dataset.mtt; DS.render(); });
-    root.querySelectorAll('[data-mday]').forEach((b) => b.onclick = () => { S.browse = b.dataset.mday; if (S.todoMode !== 'due') S.todoMode = 'due'; DS.render(); });
-    root.querySelectorAll('[data-ms]').forEach((b) => b.onclick = () => DS.openSearch());
-    bindMobileComposer(root, 'todo');
+    DS.bindComposerBar(root);
+    root.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { S.todoMode = b.dataset.mode; DS.render(); });
+    root.querySelectorAll('[data-day]').forEach((b) => b.onclick = () => { S.browse = b.dataset.day; DS.render(); });
+    root.querySelectorAll('[data-today-btn]').forEach((b) => b.onclick = () => { S.browse = U.TODAY; S.mobRail = U.addD(U.TODAY, -1); DS.render(); });
+    root.querySelectorAll('[data-bp]').forEach((b) => b.onclick = () => DS.browsePicker());
+    root.querySelectorAll('[data-filter]').forEach((b) => b.onclick = () => DS.todoFilter(b));
+    root.querySelectorAll('[data-mtg]').forEach((b) => b.onclick = () => {
+      const k = 'mtodo:' + b.dataset.mtg;
+      const cur = S.exp[k] === undefined ? (b.dataset.mtg !== 'done') : S.exp[k];
+      S.exp[k] = !cur; DS.persist(); DS.render();
+    });
+    root.querySelectorAll('[data-search]').forEach((b) => b.onclick = () => DS.openSearch());
+    restoreScroll(root);
   };
 
   /* ---------- Calendar ---------- */
-  function mCalHead(view) {
-    const t = view === 'month' ? DS.monthLabel(S.browse) : view === 'week' ? '周 · ' + U.mdShort(U.weekStart(S.browse)) + '–' + U.mdShort(U.addD(U.weekStart(S.browse), 6)) : U.md(S.browse);
-    return '<div class="m-calhead"><button class="iconbtn" type="button" data-mprev aria-label="上一页">' + I('chevL', 17) + '</button>' +
-      '<button class="iconbtn" type="button" data-mnext aria-label="下一页">' + I('chevR', 17) + '</button>' +
-      '<h2 style="text-align:center;flex:1">' + t + '</h2>' +
-      '<button class="btn sm" type="button" data-mtoday>今天</button>' +
-      '<button class="iconbtn" type="button" data-ms aria-label="搜索">' + I('search', 18) + '</button></div>';
-  }
-
-  function mSeg(view) {
-    return '<div class="m-tabseg" role="tablist" style="margin:0 16px 10px">' + [['month', '月'], ['week', '周'], ['day', '日']].map(([k, l]) =>
-      '<button type="button" role="tab" aria-selected="' + (view === k) + '"' + (view === k ? ' class="on"' : '') + ' data-mview="' + k + '">' + l + '</button>').join('') + '</div>';
-  }
-
-  function mMonth() {
-    const days = DS.monthDays(S.browse);
-    const cur = S.browse.slice(0, 7);
-    let html = '<div class="m-month">' + ['一', '二', '三', '四', '五', '六', '日'].map((w) => '<div class="m-mh">' + w + '</div>').join('');
-    days.forEach((d) => {
-      const out = d.slice(0, 7) !== cur;
-      const evN = DS.eventsOn(d).length, alN = DS.allocsOn(d).length, duN = DS.dueMarkers(d).length;
-      const marks = (!out && (evN || alN || duN)) ? '<span class="mk">' + (evN ? '<i style="background:' + DS.cat(DS.eventsOn(d)[0].cal).col + '"></i>' : '') +
-        (alN ? '<i style="border:1px solid var(--muted);background:transparent"></i>' : '') + (duN ? '<span class="ln"></span>' : '') + '</span>' : '';
-      html += '<button class="m-cell' + (out ? ' out' : '') + (d === S.browse ? ' sel' : '') + (d === U.TODAY ? ' today' : '') + '" type="button" data-mcell="' + d + '"><span class="d">' + (+d.slice(8)) + '</span>' + marks + '</button>';
-    });
-    html += '</div>';
-    return html;
-  }
-
-  function mAgendaUnder(d) {
-    const ag = DS.agenda(d);
-    let html = '<div class="m-head" style="padding:12px 16px 4px"><div><h2 style="font-size:19px">' + U.md(d) + '</h2><span class="w">周' + U.wd(d) + ' · ' + ag.length + ' 项</span></div>' +
-      '<button class="btn sm" type="button" data-mopen-day style="margin-left:auto">日视图</button></div>';
-    html += '<div class="m-sec" style="padding:0 16px 8px">' + (ag.length ? ag.map((a) => {
-      if (a.kind === 'event') return '<button class="ag-row" type="button" style="' + DS.catVars(a.ev.cal) + '" data-mev="' + a.ev.id + '"><span class="t">' + (a.allDay ? '全天' : a.at) + '</span><span><span class="n">' + esc(a.ev.title) + '</span><span class="m"><span class="c"></span>' + (a.allDay ? '全天' : a.at + '–' + a.ev.end.slice(11, 16)) + ' · ' + esc(DS.calName(a.ev.cal)) + '</span></span></button>';
-      if (a.kind === 'alloc') return '<button class="ag-row alloc" type="button" style="' + DS.catVars(a.todo.cal) + '" data-mtodo="' + a.todo.id + '"><span class="t">' + a.at + '</span><span><span class="n"><span class="sq"></span>' + esc(a.todo.title) + '</span><span class="m">' + a.at + '–' + a.alloc.end + ' · 计划执行</span></span></button>';
-      return '<button class="ag-row due' + (a.todo.due.date < U.TODAY ? ' red' : '') + '" type="button" data-mtodo="' + a.todo.id + '"><span class="t">' + a.at + '</span><span><span class="n">' + esc(a.todo.title) + '</span><span class="m">截止 · 不占时间轴</span></span></button>';
-    }).join('') : '<div class="ag-empty" style="padding:10px 0">这天没有安排。</div>') + '</div>';
-    return html;
-  }
-
-  function mWeek() {
-    const days = DS.weekDays(S.browse);
-    const sel = S.mobileCalSel && days.includes(S.mobileCalSel) ? S.mobileCalSel : S.browse;
-    let html = '<div class="m-week7">' + days.map((d) => {
-      const n = DS.eventsOn(d).length + DS.allocsOn(d).length;
-      return '<button class="m-wd' + (d === sel ? ' sel' : '') + (d === U.TODAY ? ' today' : '') + '" type="button" data-mwd="' + d + '">' +
-        '<span class="n">' + U.wd(d) + '</span><span class="d">' + (+d.slice(8)) + '</span><span class="mk">' + (n ? Array.from({ length: Math.min(3, n) }, () => '<i></i>').join('') : '') + '</span></button>';
-    }).join('') + '</div>';
-    return html + mAgendaUnder(sel);
-  }
-
-  function mDayTimeline(d) {
-    const ag = DS.agenda(d);
-    let html = '<div class="m-head"><div><h2>' + U.md(d) + '</h2><span class="w">周' + U.wd(d) + '</span></div><span class="ct">' + ag.length + ' 项</span></div>';
-    html += '<div class="m-tl"><div class="tl">';
-    const allDay = ag.filter((a) => a.allDay);
-    if (allDay.length) html += '<div class="allday"><span class="allday-label">全天</span><div class="allday-items">' + allDay.map((a) =>
-      '<button class="allday-chip" type="button" style="' + DS.catVars(a.ev.cal) + '" data-mev="' + a.ev.id + '">' + esc(a.ev.title) + '</button>').join('') + '</div></div>';
-    const timed = ag.filter((a) => !a.allDay);
-    if (!timed.length) html += '<div class="time-empty" style="padding:22px 4px"><b>这天没有安排</b>在下方创建器里新增日程或待办，或从「待办 → 未安排」安排一件。</div>';
-    let nowIn = false;
-    timed.forEach((a) => {
-      if (!nowIn && d === U.TODAY && U.mins(a.at) > U.nowMin()) { html += '<div class="now-row"><span class="t">现在 ' + U.clock(U.nowMin()) + '</span><div></div><div class="line"></div></div>'; nowIn = true; }
-      if (a.kind === 'event') html += '<div class="tl-row"><span class="tl-time">' + a.at + '</span><span class="tl-rail"><span class="dot" style="--cat:' + DS.cat(a.ev.cal).col + '"></span></span>' +
-        '<button class="tl-block event" type="button" style="' + DS.catVars(a.ev.cal) + '" data-mev="' + a.ev.id + '"><span class="bt">' + esc(a.ev.title) + '</span><span class="bm">' + a.at + '–' + a.ev.end.slice(11, 16) + ' · ' + esc(DS.calName(a.ev.cal)) + (a.ev.loc ? ' · ' + esc(a.ev.loc) : '') + '</span></button></div>';
-      else if (a.kind === 'alloc') html += '<div class="tl-row"><span class="tl-time">' + a.at + '</span><span class="tl-rail"><span class="dot" style="--cat:' + DS.cat(a.todo.cal).col + '"></span></span>' +
-        '<button class="tl-block alloc" type="button" style="' + DS.catVars(a.todo.cal) + '" data-mtodo="' + a.todo.id + '"><span class="bt"><span class="sq"></span>' + esc(a.todo.title) + '</span><span class="bm">' + a.at + '–' + a.alloc.end + ' · <span class="plan">计划</span></span></button></div>';
-      else html += '<button class="tl-due' + (a.todo.due.date < U.TODAY ? ' red' : '') + '" type="button" data-mtodo="' + a.todo.id + '"><span class="tl-time">' + a.at + '</span><span class="tl-rail"><span class="line"></span><span class="glyph"></span></span><span class="tl-label"><b>' + esc(a.todo.title) + '</b><span class="scope">截止</span></span></button>';
-    });
-    if (d === U.TODAY && !nowIn && timed.length) html += '<div class="now-row"><span class="t">现在 ' + U.clock(U.nowMin()) + '</span><div></div><div class="line"></div></div>';
-    html += '</div></div>';
-    return html;
-  }
-
   DS.mobileCalendar = function () {
-    const view = S.mobileCalView;
-    let body = view === 'month' ? mMonth() + mAgendaUnder(S.browse) : view === 'week' ? mWeek() : mDayTimeline(S.browse);
-    return '<div class="m-app">' + mCalHead(view) + mSeg(view) + '<div class="m-scroll">' + body + '<div style="height:10px"></div></div>' + DS.mobileComposerBar('calendar') + dock('calendar') + '</div>';
+    const tabs = '<div class="m-tabs cal-tabs">' + [['month', '月'], ['week', '周'], ['day', '日']].map(([k, l]) =>
+      '<button type="button" data-mview="' + k + '"' + (S.mobCalView === k ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>';
+    const title = S.mobCalView === 'month' ? DS.monthLabel(S.browse) : U.md(S.browse) + ' 周' + U.wd(S.browse);
+    const unit = S.mobCalView === 'month' ? '月' : S.mobCalView === 'week' ? '周' : '天';
+    const head = '<div class="m-top"><button class="m-cal-title" type="button" data-mbp aria-label="选择日期"><h1>' + esc(title) + '</h1>' + I('chevD', 11) + '</button>' +
+      '<div class="sp"></div>' +
+      '<button class="iconbtn" type="button" data-mtoday aria-label="回到今天">' + I('clock', 17) + '</button>' +
+      '<button class="iconbtn" type="button" data-mcalf aria-label="筛选日历">' + I('filter', 17) + '</button></div>' +
+      '<div class="m-calbar"><button class="iconbtn" type="button" data-mprev aria-label="上一' + unit + '">' + I('chevL', 18) + '</button>' + tabs +
+      '<button class="iconbtn" type="button" data-mnext aria-label="下一' + unit + '">' + I('chevR', 18) + '</button></div>';
+    let body = '';
+    if (S.mobCalView === 'month') body = mobileMonth();
+    else if (S.mobCalView === 'week') body = mobileWeek();
+    else body = '<div class="m-scroll" data-m-scroll><div class="m-day-head"><b>' + U.md(S.browse) + '</b><span>周' + U.wd(S.browse) + '</span></div>' + timeline(S.browse) +
+      /* blank hours are real actions on Mobile too: three choices, same as Desktop (E09) */
+      '<div class="m-slots"><div class="m-sec-h"><b>空白时段</b><span>点一小时新建</span></div>' +
+      Array.from({ length: 24 }, (_, h) => { const st = U.pad(h) + ':00', en = h + 1 >= 24 ? '24:00' : U.pad(h + 1) + ':00';
+        return '<button class="m-slot" type="button" data-mslot="' + h + '"><span>' + st + '–' + en + '</span><span class="go">' + I('plus', 12) + '</span></button>'; }).join('') + '</div>' +
+      '<div class="m-weak" data-mplan>' + I('squareCheck', 13) + '从待安排里挑一件 <span class="go">打开 Planning</span></div></div>';
+    return '<div class="m-app">' + head + body + DS.mobileComposerBar('calendar') + dock('calendar') + '</div>' +
+      '<button class="m-fab" type="button" data-mfab aria-label="新建日程">' + I('plus', 20) + '</button>';
   };
 
+  function mobileMonth() {
+    const days = DS.monthDays(S.browse);
+    const cur = S.browse.slice(0, 7);
+    return '<div class="m-scroll" data-m-scroll><div class="m-month"><div class="mh">' + ['一', '二', '三', '四', '五', '六', '日'].map((w) => '<span>' + w + '</span>').join('') + '</div>' +
+      '<div class="mg">' + days.map((d) => {
+        const out = d.slice(0, 7) !== cur;
+        const blocks = DS.blocksOn(d).length;
+        const dues = d === U.TODAY ? DS.dueMarkers(d).length : 0; /* due chips are today-only */
+        const n = blocks + dues;
+        return '<button type="button" class="mmc' + (out ? ' out' : '') + (d === S.browse ? ' sel' : '') + (d === U.TODAY ? ' today' : '') + '" data-mday="' + d + '" aria-label="' + U.ymd(d) + '">' +
+          '<span class="dn">' + (+d.slice(8)) + '</span><span class="mmc-dots">' + (n ? new Array(Math.min(3, n)).fill('<i></i>').join('') : '') + '</span></button>';
+      }).join('') + '</div></div>' +
+      '<div class="m-day-head"><b>' + U.md(S.browse) + '</b><span>周' + U.wd(S.browse) + '</span><button class="btn sm" type="button" data-mdayview>日视图</button></div>' + timeline(S.browse) +
+      '<div class="m-weak" data-mplan>' + I('squareCheck', 13) + '打开待安排 <span class="go">' + DS.unscheduled().length + ' 项</span></div></div>';
+  }
+
+  function mobileWeek() {
+    const days = DS.weekDays(S.browse);
+    const strip = '<div class="m-week"><div class="mwk-head">' + days.map((d) =>
+      '<button type="button" class="mwk' + (d === S.browse ? ' on' : '') + (d === U.TODAY ? ' today' : '') + '" data-mwk="' + d + '" aria-label="' + U.ymd(d) + '">' +
+      '<span class="n">' + (d === U.TODAY ? '今天' : '周' + U.wd(d)) + '</span><span class="d">' + (+d.slice(8)) + '</span><span class="wmk"' + (DS.hasContent(d) ? '' : ' style="visibility:hidden"') + '></span></button>').join('') + '</div></div>';
+    return '<div class="m-scroll" data-m-scroll>' + strip +
+      '<div class="m-day-head"><b>' + U.md(S.browse) + '</b><span>周' + U.wd(S.browse) + '</span></div>' + timeline(S.browse) +
+      '<div class="m-weak" data-mplan>' + I('squareCheck', 13) + '打开待安排 <span class="go">' + DS.unscheduled().length + ' 项</span></div></div>';
+  }
+
   DS.bindMobileCalendar = function (root) {
-    root.querySelectorAll('[data-mtab]').forEach((b) => b.onclick = () => { S.mobileTab = b.dataset.mtab; S.mobileStack = []; DS.render(); });
-    root.querySelectorAll('[data-mview]').forEach((b) => b.onclick = () => { S.mobileCalView = b.dataset.mview; DS.render(); });
+    DS.bindComposerBar(root);
+    root.querySelectorAll('[data-mview]').forEach((b) => b.onclick = () => { S.mobCalView = b.dataset.mview; DS.persist(); DS.render(); });
     root.querySelectorAll('[data-mprev]').forEach((b) => b.onclick = () => {
-      if (S.mobileCalView === 'month') { const d = U.parseISO(S.browse); d.setMonth(d.getMonth() - 1); S.browse = U.isoOf(d); }
-      else if (S.mobileCalView === 'week') S.browse = U.addD(S.browse, -7);
-      else S.browse = U.addD(S.browse, -1);
+      S.browse = S.mobCalView === 'month' ? DS.safeMonth(S.browse, -1) : DS.mobCalView === 'week' ? U.addD(S.browse, -7) : U.addD(S.browse, -1);
       DS.render();
     });
     root.querySelectorAll('[data-mnext]').forEach((b) => b.onclick = () => {
-      if (S.mobileCalView === 'month') { const d = U.parseISO(S.browse); d.setMonth(d.getMonth() + 1); S.browse = U.isoOf(d); }
-      else if (S.mobileCalView === 'week') S.browse = U.addD(S.browse, 7);
-      else S.browse = U.addD(S.browse, 1);
+      S.browse = S.mobCalView === 'month' ? DS.safeMonth(S.browse, 1) : S.mobCalView === 'week' ? U.addD(S.browse, 7) : U.addD(S.browse, 1);
       DS.render();
     });
-    root.querySelectorAll('[data-mtoday]').forEach((b) => b.onclick = () => { S.browse = U.TODAY; S.mobileCalSel = U.TODAY; DS.render(); });
-    root.querySelectorAll('[data-mcell]').forEach((b) => b.onclick = () => { S.browse = b.dataset.mcell; S.mobileCalSel = b.dataset.mcell; DS.render(); });
-    root.querySelectorAll('[data-mwd]').forEach((b) => b.onclick = () => { S.mobileCalSel = b.dataset.mwd; S.browse = b.dataset.mwd; DS.render(); });
-    root.querySelectorAll('[data-mopen-day]').forEach((b) => b.onclick = () => { S.mobileCalView = 'day'; DS.render(); });
-    root.querySelectorAll('[data-mev]').forEach((b) => b.onclick = () => DS.pushMobile({ kind: 'event-detail', id: b.dataset.mev, date: b.dataset.mevdate || S.browse }));
-    root.querySelectorAll('[data-mtodo]').forEach((b) => b.onclick = () => DS.pushMobile({ kind: 'todo-detail', id: b.dataset.mtodo }));
-    root.querySelectorAll('[data-ms]').forEach((b) => b.onclick = () => DS.openSearch());
-    bindMobileComposer(root, 'calendar');
+    root.querySelectorAll('[data-mbp]').forEach((b) => b.onclick = () => { DS.captureScroll(); DS.browsePicker(); });
+    root.querySelectorAll('[data-mtoday]').forEach((b) => b.onclick = () => { S.browse = U.TODAY; DS.render(); });
+    root.querySelectorAll('[data-mcalf]').forEach((b) => b.onclick = () => DS.dialog({
+      title: '显示日历', width: 340,
+      body: '<div class="cal-list">' + DS.D.calendars.map((c) => '<button type="button" data-hcal="' + c.id + '" class="cal-item' + (S.calHidden.includes(c.id) ? '' : ' on') + '"><span class="sw2"><i style="background:' + (DS.isDark() ? c.dcolor : c.color) + '"></i></span><span class="n">' + esc(c.name) + '</span>' +
+        (c.id === DS.D.defaultCal ? '<span class="def">默认</span>' : '') + '<span class="badge">' + (S.calHidden.includes(c.id) ? '隐藏' : '显示') + '</span></button>').join('') + '</div>',
+      foot: '<div class="sp"></div><button class="btn primary" type="button" data-ok>完成</button>',
+      onMount: (r, close) => {
+        r.querySelectorAll('[data-hcal]').forEach((b) => b.onclick = () => {
+          const id = b.dataset.hcal;
+          S.calHidden = S.calHidden.includes(id) ? S.calHidden.filter((x) => x !== id) : S.calHidden.concat([id]);
+          DS.persist(); close(); DS.render();
+        });
+        r.querySelector('[data-ok]').onclick = () => close();
+      },
+    }));
+    root.querySelectorAll('[data-mday]').forEach((b) => b.onclick = () => {
+      const d = b.dataset.mday;
+      if (d !== S.browse) { S.browse = d; DS.render(); return; }
+      S.mobCalView = 'day'; DS.render(); /* tapping the selected day enters Day */
+    });
+    root.querySelectorAll('[data-mwk]').forEach((b) => b.onclick = () => { S.browse = b.dataset.mwk; DS.render(); });
+    root.querySelectorAll('[data-mdayview]').forEach((b) => b.onclick = () => { S.mobCalView = 'day'; DS.render(); });
+    root.querySelectorAll('[data-mplan]').forEach((b) => b.onclick = () => DS.mobilePlanSheet());
+    root.querySelectorAll('[data-mslot]').forEach((b) => b.onclick = () => {
+      const h = +b.dataset.mslot, d = S.browse;
+      const st = U.pad(h) + ':00', en = h + 1 >= 24 ? '24:00' : U.pad(h + 1) + ':00';
+      DS.dialog({
+        title: U.md(d) + ' ' + st + '–' + en, width: 360,
+        body: '<div class="slot-actions"><button type="button" data-a="event"><b>新建日程</b><span>' + st + '–' + en + ' · 1 小时</span></button>' +
+          '<button type="button" data-a="todo"><b>新建待办并安排</b><span>创建待办并占用这段</span></button>' +
+          '<button type="button" data-a="pick"><b>挑选已有待办</b><span>从待安排里选一件</span></button></div>',
+        onMount: (root2, close) => {
+          root2.querySelectorAll('[data-a]').forEach((btn) => btn.onclick = () => {
+            const a = btn.dataset.a; close();
+            if (a === 'event') DS.openComposer('event', 'calendar', { date: d, slot: { start: st, end: en } });
+            else if (a === 'todo') DS.openComposer('todo', 'calendar', { date: d, slot: { start: st, end: en } });
+            else DS.mobilePlanSheet({ date: d, start: st, end: en });
+          });
+        },
+      });
+    });
+    root.querySelectorAll('[data-ev]').forEach((b) => b.onclick = () => DS.openEventDetail(b.dataset.ev, b.dataset.evdate));
+    root.querySelectorAll('[data-td]').forEach((b) => b.onclick = () => DS.openTodoDetail(b.dataset.td, b.dataset.tddate));
+    root.querySelectorAll('[data-mfab]').forEach((b) => b.onclick = () => DS.openComposer('event', 'calendar', { date: S.browse }));
+    restoreScroll(root);
   };
 
-  /* ---------- mobile detail / settings / account / ai pages ---------- */
+  /* mobile planning sheet */
+  DS.mobilePlanSheet = function (slot) {
+    slot = slot || {};
+    let q = '';
+    const paint = () => {
+      /* the plan sheet lists every unscheduled todo (search + accurate groups), and
+         remembers the tapped blank hour so picking one fills that slot (E07/E09) */
+      const list = DS.unscheduled().filter((t) => !q || t.title.toLowerCase().includes(q));
+      const groups = [['逾期', list.filter((t) => DS.isOverdue(t))], ['今天截止', list.filter((t) => DS.isDueToday(t))],
+        ['之后', list.filter((t) => { const d = DS.dueDate(t); return d && d > U.TODAY; })], ['无截止', list.filter((t) => !DS.dueDate(t))]];
+      DS.dialog({
+        title: '待安排', width: 440, mobileSheet: true,
+        body: '<label class="srch"><span class="lb">搜索</span><input data-pq placeholder="标题" value="' + esc(q) + '"></label>' +
+          '<div class="pick-list">' + (list.length ? groups.map(([l, arr]) => arr.length ? '<div class="plan-cap">' + l + '</div>' + arr.map((t) =>
+            '<button class="pick-row" type="button" data-pick="' + t.id + '"><span class="t">' + esc(t.title) + '</span><span class="m">' + esc(DS.calName(t.cal)) + '</span></button>').join('') : '').join('') :
+            '<div class="ok-note">没有可安排的待办。</div>') + '</div>',
+        foot: '<div class="sp"></div><button class="btn" type="button" data-c>关闭</button>',
+        onMount: (root, close) => {
+          const inp = root.querySelector('[data-pq]');
+          inp.oninput = () => { q = inp.value; const pos = inp.selectionStart; paint(); const el = document.querySelector('[data-pq]'); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} } };
+          root.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => {
+            close();
+            const t = DS.todo(b.dataset.pick); if (!t) return;
+            const a = DS.addAlloc(t, { date: slot.date || S.browse, start: slot.start || '09:00', end: slot.end || U.clock(U.mins(slot.start || '09:00') + 60) });
+            DS.render();
+            DS.toast('已安排「' + t.title + '」', '撤销', () => { DS.removeAlloc(t, a.id); DS.render(); });
+          });
+          root.querySelector('[data-c]').onclick = () => close(true);
+        },
+      });
+    };
+    paint();
+  };
+
+  /* ---------- sub pages ---------- */
   DS.mobileSubPage = function (page) {
     if (!page) return '';
     if (page.kind === 'todo-detail') {
       const t = DS.todo(page.id);
-      if (!t) return mobileSimpleTop('待办') + '<div class="empty" style="padding:24px">这条待办已不存在。</div>';
+      if (!t) return simpleTop('待办') + '<div class="empty" style="padding:40px 20px">这条待办已不在库存里。<div style="margin-top:14px"><button class="btn" type="button" data-back>返回</button></div></div>';
       const built = DS.todoDetail(page.id, { mobile: true, date: page.date });
-      return '<div class="m-app" style="position:relative;inset:auto;height:100%"><div class="m-sub-top"><button class="iconbtn" type="button" data-mback aria-label="返回">' + I('arrowL', 19) + '</button><b>' + (t.repeat && t.repeat !== 'none' ? '待办 · 本次' : '待办') + '</b>' +
-        '<button class="iconbtn" type="button" data-mmenu aria-label="更多">' + I('dots', 18) + '</button></div>' + built.html + '</div>';
+      if (!built) return simpleTop('待办') + '<div class="empty" style="padding:40px 20px">这条待办已不在库存里。<div style="margin-top:14px"><button class="btn" type="button" data-back>返回</button></div></div>';
+      return '<div class="m-app"><div class="m-sub-top"><button class="iconbtn" type="button" data-back aria-label="返回">' + I('arrowL', 19) + '</button>' +
+        '<b>' + (t.repeat ? (page.date ? '待办 · 本次' : '待办 · 系列') : '待办') + '</b><span class="sp"></span></div>' +
+        '<div class="m-scroll" data-m-scroll>' + built.html + '</div></div>';
     }
     if (page.kind === 'event-detail') {
       const e = DS.ev(page.id);
-      if (!e) return mobileSimpleTop('日程') + '<div class="empty" style="padding:24px">这个日程已不存在。</div>';
+      if (!e) return simpleTop('日程') + '<div class="empty" style="padding:40px 20px">这个日程已不在库存里。<div style="margin-top:14px"><button class="btn" type="button" data-back>返回</button></div></div>';
       const built = DS.eventDetail(page.id, { mobile: true, date: page.date });
-      return '<div class="m-app" style="position:relative;inset:auto;height:100%"><div class="m-sub-top"><button class="iconbtn" type="button" data-mback aria-label="返回">' + I('arrowL', 19) + '</button><b>日程</b>' +
-        '<button class="iconbtn" type="button" data-mmenu aria-label="更多">' + I('dots', 18) + '</button></div>' + built.html + '</div>';
+      if (!built) return simpleTop('日程') + '<div class="empty" style="padding:40px 20px">这个日程已不在库存里。<div style="margin-top:14px"><button class="btn" type="button" data-back>返回</button></div></div>';
+      return '<div class="m-app"><div class="m-sub-top"><button class="iconbtn" type="button" data-back aria-label="返回">' + I('arrowL', 19) + '</button>' +
+        '<b>' + (e.repeat ? (page.date ? '日程 · 本次' : '日程 · 系列') : '日程') + '</b><span class="sp"></span></div>' +
+        '<div class="m-scroll" data-m-scroll>' + built.html + '</div></div>';
     }
+    if (page.kind === 'settings') return DS.settingsMobile();
+    if (page.kind === 'account') return DS.accountView();
+    if (page.kind === 'ai') return DS.aiView();
     return '';
   };
 
-  function mobileSimpleTop(title) {
-    return '<div class="m-app"><div class="m-sub-top"><button class="iconbtn" type="button" data-mback aria-label="返回">' + I('arrowL', 19) + '</button><b>' + title + '</b><span class="sp"></span></div>';
+  function simpleTop(title) {
+    return '<div class="m-app"><div class="m-sub-top"><button class="iconbtn" type="button" data-back aria-label="返回">' + I('arrowL', 19) + '</button><b>' + esc(title) + '</b><span class="sp"></span></div>';
   }
 
   DS.bindMobileSub = function (root, page) {
-    root.querySelectorAll('[data-mback]').forEach((b) => b.onclick = () => DS.popMobile());
+    root.querySelectorAll('[data-back]').forEach((b) => b.onclick = () => DS.popMobile());
     if (!page) return;
-    const built = page.kind === 'todo-detail' ? DS.todoDetail(page.id, { mobile: true, date: page.date }) : DS.eventDetail(page.id, { mobile: true, date: page.date });
-    const hp = root.querySelector('.dp-head'), bp = root.querySelector('.dp-body');
-    if (hp) hp.style.display = 'none';
-    if (bp) bp.style.paddingTop = '0';
-    built.mount(root, { close: () => DS.popMobile() });
-    root.querySelectorAll('[data-mmenu]').forEach((b) => b.onclick = (e) => {
-      const o = page.kind === 'todo-detail' ? DS.todo(page.id) : DS.ev(page.id);
-      DS.menu(e.currentTarget, [
-        { label: '删除本次' + (page.date && o.repeat !== 'none' ? '（' + U.mdShort(page.date) + '）' : ''), icon: 'trash', danger: true, fn: () => {
-          if (page.kind === 'todo-detail' && o.repeat !== 'none') DS.completeTodo(o.id, false, page.date);
-          else if (page.kind === 'event-detail' && o.repeat !== 'none') DS.deleteEventOccurrence(o, page.date || o.start.slice(0, 10));
-          else DS.popMobile();
-        } },
-        { label: '移到回收站', icon: 'trash', danger: true, fn: () => { DS.popMobile(); if (page.kind === 'todo-detail') DS.trashTodo(page.id); else DS.trashEvent(page.id); } },
-      ], o ? o.title : '');
-    });
+    if (page.kind === 'todo-detail' || page.kind === 'event-detail') {
+      const built = page.kind === 'todo-detail' ? DS.todoDetail(page.id, { mobile: true, date: page.date }) : DS.eventDetail(page.id, { mobile: true, date: page.date });
+      if (!built) { DS.popMobile(); return; }
+      const host = root.querySelector('.m-scroll') || root;
+      built.mount(host, { close: () => DS.popMobile() });
+    } else if (page.kind === 'settings') DS.bindSettings(root);
+    else if (page.kind === 'account') DS.bindAccount(root);
+    else if (page.kind === 'ai') DS.bindAI(root);
   };
 
-  /* ---------- top-level mobile router ---------- */
+  /* ---------- tab switching keeps per-tab scroll ---------- */
+  DS.mobileSwitch = function (tab) {
+    const sc = document.querySelector('[data-m-scroll]');
+    S.mobScroll = S.mobScroll || {};
+    if (sc) S.mobScroll[S.mobTab] = sc.scrollTop;
+    if (S.mobTab === 'me' && sc) S.mobMeScroll = sc.scrollTop;
+    S.mobTab = tab; S.mobStack = [];
+  };
+
+  function restoreScroll(root) {
+    const el = root.querySelector('[data-m-scroll]');
+    if (!el) return;
+    if (S.pendingMobScroll != null) { el.scrollTop = S.pendingMobScroll; S.pendingMobScroll = null; return; }
+    if (S.mobScroll && S.mobScroll[S.mobTab] != null) el.scrollTop = S.mobScroll[S.mobTab];
+  }
+  DS.restoreMobileScroll = restoreScroll;
+
+  /* ---------- mobile router ---------- */
   DS.mobileRoot = function () {
-    const page = DS.currentMobilePage();
-    if (page) {
-      if (page.kind === 'todo-detail' || page.kind === 'event-detail') return DS.mobileSubPage(page);
-      if (page.kind === 'settings') return DS.settingsView();
-      if (page.kind === 'account') return DS.accountView();
-      if (page.kind === 'ai') return DS.aiView();
+    if (S.search.open) return DS.searchOverlay();
+    if (S.mobStack.length) {
+      const page = S.mobStack[S.mobStack.length - 1];
+      if (page.kind !== 'root') return DS.mobileSubPage(page);
     }
-    if (S.settings.open) return DS.settingsView();
-    if (S.accountOpen) return DS.accountView();
-    if (S.aiOpen) return DS.aiView();
-    if (S.mobileTab === 'todo') return DS.mobileTodo();
-    if (S.mobileTab === 'calendar') return DS.mobileCalendar();
-    if (S.mobileTab === 'me') return DS.meView();
+    if (S.mobTab === 'todo') return DS.mobileTodo();
+    if (S.mobTab === 'calendar') return DS.mobileCalendar();
+    if (S.mobTab === 'me') return DS.meView();
     return DS.mobileToday();
   };
 
   DS.bindMobileRoot = function (root) {
-    const page = DS.currentMobilePage();
-    if (page) {
-      if (page.kind === 'settings') return DS.bindSettings(root);
-      if (page.kind === 'account') return DS.bindAccount(root);
-      if (page.kind === 'ai') return DS.bindAI(root);
-      return DS.bindMobileSub(root, page);
+    if (S.search.open) return DS.bindMobileSearch(root);
+    const page = S.mobStack.length ? S.mobStack[S.mobStack.length - 1] : null;
+    if (page && page.kind !== 'root') {
+      root.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { DS.mobileSwitch(b.dataset.tab); DS.render(); });
+      DS.bindMobileSub(root, page);
+      return;
     }
-    if (S.settings.open) return DS.bindSettings(root);
-    if (S.accountOpen) return DS.bindAccount(root);
-    if (S.aiOpen) return DS.bindAI(root);
-    if (S.mobileTab === 'todo') return DS.bindMobileTodo(root);
-    if (S.mobileTab === 'calendar') return DS.bindMobileCalendar(root);
-    if (S.mobileTab === 'me') return DS.bindMe(root);
-    return DS.bindMobileToday(root);
+    root.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { DS.mobileSwitch(b.dataset.tab); DS.render(); });
+    if (S.mobTab === 'todo') DS.bindMobileTodo(root);
+    else if (S.mobTab === 'calendar') DS.bindMobileCalendar(root);
+    else if (S.mobTab === 'me') DS.bindMe(root);
+    else DS.bindMobileToday(root);
   };
 })();

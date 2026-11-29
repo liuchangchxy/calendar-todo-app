@@ -1,4 +1,4 @@
-/* DaySpark R9.1 · base UI — icons, surfaces, overlay contracts, undo. */
+/* DaySpark R9.1 · base UI — icons, surfaces, overlay lifecycle, undo. */
 (function () {
   'use strict';
   const DS = window.DS;
@@ -59,6 +59,8 @@
     lock: '<rect x="3.2" y="6.2" width="7.6" height="6" rx="1"/><path d="M5.2 6.2V4.6a1.8 1.8 0 0 1 3.6 0v1.6"/>',
     archive: '<rect x="2" y="2.6" width="10" height="3" rx="1"/><path d="M2.8 5.6v5.4c0 .6.4 1 1 1h6.4c.6 0 1-.4 1-1V5.6M5.4 7.8h3.2"/>',
     grid: '<rect x="2" y="2" width="4.4" height="4.4" rx=".8"/><rect x="7.6" y="2" width="4.4" height="4.4" rx=".8"/><rect x="2" y="7.6" width="4.4" height="4.4" rx=".8"/><rect x="7.6" y="7.6" width="4.4" height="4.4" rx=".8"/>',
+    circle: '<circle cx="7" cy="7" r="4.6"/>',
+    move: '<path d="M7 1.6v10.8M1.6 7h10.8M7 1.6l-1.6 1.8M7 1.6l1.6 1.8M7 12.4l-1.6-1.8M7 12.4l1.6-1.8M1.6 7l1.8-1.6M1.6 7l1.8 1.6M12.4 7l-1.8-1.6M12.4 7l-1.8 1.6"/>',
   };
   DS.icon = function (name, size) {
     const s = size ? '--s:' + size + 'px' : '';
@@ -77,185 +79,232 @@
     return e.slice(0, i) + '<span class="match">' + e.slice(i, i + qe.length) + '</span>' + e.slice(i + qe.length);
   };
   DS.size = (b) => (b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : (b / 1048576).toFixed(1) + ' MB');
-  DS.typeLabel = (t) => (t ? '待办' : '');
 
   /* ---------------- render hooks ---------------- */
   let renderFn = () => {};
   DS.onRender = (fn) => { renderFn = fn; };
   DS.render = () => { renderFn(); };
 
-  /* ---------------- toasts / undo ---------------- */
-  let toastEl = null;
-  DS.closeToast = () => {
-    if (toastEl) { toastEl.remove(); toastEl = null; }
+  /* ---------------- toasts ----------------
+     Each toast owns its timer. A newer toast never shortens or closes an older
+     Undo window; only its own dismissal removes it. */
+  const toasts = [];
+  function toastHost() {
+    let host = document.getElementById('toasts');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'toasts';
+      host.className = 'toasts';
+      document.body.appendChild(host);
+    }
+    return host;
+  }
+  function removeToast(t) {
+    clearTimeout(t.timer);
+    if (t.el && t.el.parentNode) t.el.parentNode.removeChild(t.el);
+    const i = toasts.indexOf(t);
+    if (i >= 0) toasts.splice(i, 1);
+  }
+  DS.closeToast = (all) => { toasts.slice().forEach((t) => { if (all !== false || t.undo == null) removeToast(t); }); };
+  DS.clearToasts = () => { toasts.slice().forEach(removeToast); };
+  DS.toast = function (msg, actionLabel, actionFn, opts) {
+    const host = toastHost();
+    const mobile = DS.isMobile();
+    const el = document.createElement('div');
+    el.className = mobile ? 'm-toast' : 'toast';
+    if (mobile) el.setAttribute('role', 'status');
+    const act = actionLabel && actionFn
+      ? '<button class="undo" type="button" data-act>' + DS.esc(actionLabel) + '</button>'
+      : '';
+    el.innerHTML = '<span class="msg">' + DS.esc(msg) + '</span>' + act + (act ? '<span class="prog"></span>' : '');
+    host.appendChild(el);
+    const t = { el, undo: actionFn || null, timer: null };
+    if (actionFn) {
+      el.querySelector('[data-act]').addEventListener('click', () => {
+        removeToast(t);
+        actionFn();
+      });
+    }
+    const ttl = (opts && opts.ttl) || (actionFn ? 5000 : 2600);
+    t.timer = setTimeout(() => removeToast(t), ttl);
+    toasts.push(t);
+    while (toasts.length > 3) removeToast(toasts[0]);
+    DS.lastUndo = actionFn || null;
+    return el;
   };
-  DS.toast = function (msg, undoLabel, undoFn) {
-    DS.closeToast();
-    const host = document.getElementById('toasts');
-    const div = document.createElement('div');
-    div.className = DS.isMobile() ? 'm-toast' : 'toast';
-    const undo = undoLabel ? '<button class="undo" type="button" data-undo>撤销</button>' : '';
-    div.innerHTML = '<span class="msg">' + DS.esc(msg) + '</span>' + undo + (undoLabel ? '<span class="prog"></span>' : '');
-    host.appendChild(div);
-    toastEl = div;
-    let timer = null;
-    const dismiss = () => { clearTimeout(timer); DS.closeToast(); };
-    const onUndo = () => { dismiss(); if (undoFn) { undoFn(); DS.render(); } };
-    const undoBtn = undoLabel ? div.querySelector('[data-undo]') : null;
-    if (undoBtn) undoBtn.addEventListener('click', onUndo);
-    timer = setTimeout(dismiss, undoLabel ? 5000 : 2400);
-    DS.lastUndo = undoFn || null;
-    return div;
-  };
+
   DS.confirmAction = function (title, body, confirmLabel, fn, opts) {
     const danger = !opts || opts.danger !== false;
-    const sheet = DS.dialog({
-      title: title,
+    return DS.dialog({
+      title,
       width: 420,
       body: '<p style="margin:0;font-size:12.5px;line-height:1.7;color:var(--muted)">' + body + '</p>',
-      foot: '<button class="btn" data-c>取消</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-ok>' + DS.esc(confirmLabel) + '</button>',
+      foot: '<button class="btn" type="button" data-c>取消</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" type="button" data-ok>' + DS.esc(confirmLabel) + '</button>',
       onMount: (root, close) => {
-        root.querySelector('[data-c]').onclick = close;
-        root.querySelector('[data-ok]').onclick = () => { close(); fn(); DS.render(); };
+        const cancel = root.querySelector('[data-c]'); if (cancel) cancel.onclick = () => close(true);
+        const ok = root.querySelector('[data-ok]'); if (ok) ok.onclick = () => { close(); fn(); DS.render(); };
       },
     });
-    return sheet;
   };
 
-  /* ---------------- overlay surfaces ---------------- */
-  function layer() { return document.getElementById('layer'); }
-  DS.closeOverlay = () => {
-    const l = layer();
-    l.innerHTML = '';
+  /* ---------------- overlay lifecycle ----------------
+     One transient surface at a time. Replacing one disposes the previous
+     listener set, so Esc never leaks to a stale dialog. */
+  let active = null;
+  function layerEl() { let l = document.getElementById('layer'); if (!l) { l = document.createElement('div'); l.id = 'layer'; document.body.appendChild(l); } return l; }
+  function dispose() {
+    if (!active) return;
+    const a = active; active = null;
+    document.removeEventListener('keydown', a.onKey, true);
+    if (a.cleanup) a.cleanup();
+    a.element && a.element.parentNode && a.element.parentNode.removeChild(a.element);
+    a.scrim && a.scrim.parentNode && a.scrim.parentNode.removeChild(a.scrim);
+    const l = layerEl(); if (!l.childElementCount) l.innerHTML = '';
     S.overlay = null;
-    const sc = document.querySelector('.search-ov');
-    if (sc) sc.remove();
-    if (S.search.open) { S.search.open = false; DS.render(); }
-  };
+  }
+  DS.closeOverlay = () => { const cb = active && active.onDismiss; dispose(); if (cb) cb(); };
 
-  /**
-   * dialog(opts): overlay that owns a draft. Esc / scrim / swipe = cancel.
-   * opts: {title, body, foot, width, full, onMount(root, close), onClose, mobileSheet, noClose}
-   */
-  DS.dialog = function (opts) {
-    const l = layer();
+  function mountSurface(o) {
+    dispose();
+    const l = layerEl();
     l.innerHTML = '';
-    const mobile = DS.isMobile();
     const scrim = document.createElement('div');
     scrim.className = 'scrim';
     const panel = document.createElement('div');
-    if (mobile) {
-      panel.className = opts.mobileSheet === false ? 'mdialog' : 'mob';
-    } else {
-      panel.className = 'ov';
-      panel.style.width = (opts.width || 420) + 'px';
-      const h = opts.height || 0;
-      if (h) { panel.style.height = h + 'px'; } else { panel.style.maxHeight = 'min(88vh,760px)'; }
-      panel.style.left = '50%';
-      panel.style.top = '50%';
-      panel.style.transform = 'translate(-50%,-50%)';
-    }
+    panel.className = o.panelClass;
+    if (o.style) Object.assign(panel.style, o.style);
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
-    if (opts.label) panel.setAttribute('aria-label', opts.label);
+    if (o.title) panel.setAttribute('aria-label', o.title);
+    panel.innerHTML = o.html;
+    l.appendChild(scrim); l.appendChild(panel);
+    let closed = false;
+    const close = (cancel) => {
+      if (closed) return; closed = true;
+      document.removeEventListener('keydown', onKey, true);
+      dispose();
+      /* a callback that opens another surface must run after this one is gone:
+         otherwise the nested mount is disposed as "the previous layer" */
+      const follow = () => {
+        if (o.onClose) o.onClose(!!cancel);
+        if (DS.onOverlayClosed) DS.onOverlayClosed(!!cancel);
+      };
+      if (o.deferClose) setTimeout(follow, 0); else follow();
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        if (o.blockEsc) return;
+        close(true);
+        return;
+      }
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && o.onMetaEnter) { e.preventDefault(); o.onMetaEnter(close); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    if (!o.blockScrim) scrim.addEventListener('mousedown', () => close(true));
+    const x = panel.querySelector('[data-x]');
+    if (x) x.addEventListener('click', () => close(true));
+    if (o.swipe) {
+      let sy = null, dy = 0;
+      panel.addEventListener('touchstart', (e) => { if (e.target.closest('input,textarea')) return; sy = e.touches[0].clientY; dy = 0; }, { passive: true });
+      panel.addEventListener('touchmove', (e) => {
+        if (sy == null) return;
+        const body = panel.querySelector('.ov-b');
+        if (body && body.scrollTop > 0) { dy = 0; return; }
+        dy = Math.max(0, e.touches[0].clientY - sy);
+        panel.style.transform = 'translateY(' + dy + 'px)';
+      }, { passive: true });
+      panel.addEventListener('touchend', () => { if (dy > 90) close(true); else panel.style.transform = ''; sy = null; });
+    }
+    active = {
+      onKey, element: panel, scrim, cleanup: o.cleanup,
+      onDismiss: o.onDismiss,
+    };
+    S.overlay = o.tag || true;
+    if (o.onMount) o.onMount(panel, (cancel) => close(cancel));
+    return panel;
+  }
+
+  /**
+   * dialog(opts): draft-owning surface. Esc / scrim / swipe = cancel.
+   * opts: {title, body, foot, width, height, label, noClose, blockScrim,
+   *        onMount(root, close), onClose(cancel), mobileSheet}
+   */
+  DS.dialog = function (opts) {
+    const mobile = DS.isMobile();
+    const panelClass = mobile
+      ? (opts.mobileSheet === false ? 'mdialog' : 'mob')
+      : 'ov';
+    const style = {};
+    if (!mobile) {
+      style.width = (opts.width || 420) + 'px';
+      if (opts.height) style.height = opts.height + 'px'; else style.maxHeight = 'min(88vh,760px)';
+      style.left = '50%'; style.top = '50%'; style.transform = 'translate(-50%,-50%)';
+    }
     const head = opts.title === false ? '' :
       '<div class="ov-h">' + (mobile ? '<div style="width:8px"></div>' : '') +
       '<b>' + DS.esc(opts.title || '') + '</b><div class="sp"></div>' +
       (opts.noClose ? '' : '<button class="x" type="button" data-x aria-label="关闭">' + I('x', 15) + '</button>') + '</div>';
-    panel.innerHTML = (mobile && opts.mobileSheet !== false ? '<div class="sheet-grip"><span></span></div>' : '') +
+    const html = (mobile && opts.mobileSheet !== false ? '<div class="sheet-grip"><span></span></div>' : '') +
       head + '<div class="ov-b">' + (opts.body || '') + '</div>' + (opts.foot ? '<div class="ov-f">' + opts.foot + '</div>' : '');
-    l.appendChild(scrim);
-    l.appendChild(panel);
-    S.overlay = opts;
-    let closed = false;
-    const close = (cancel) => {
-      if (closed) return; closed = true;
-      l.innerHTML = '';
-      S.overlay = null;
-      document.removeEventListener('keydown', onKey, true);
-      if (opts.onClose) opts.onClose(cancel);
-      if (DS.pendingSheetRestore && S.composer) {
-        DS.pendingSheetRestore = false;
-        setTimeout(() => { if (S.composer) DS.paintMobileSheet(S.composer); }, 0);
-      }
-    };
-    const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return; }
-      if (e.key === 'Enter' && e.metaKey && opts.onMetaEnter) { e.preventDefault(); opts.onMetaEnter(close); }
-    };
-    document.addEventListener('keydown', onKey, true);
-    scrim.addEventListener('mousedown', () => { if (!opts.blockScrim) close(true); });
-    const x = panel.querySelector('[data-x]');
-    if (x) x.addEventListener('click', () => close(true));
-    let sy = null, dy = 0;
-    if (mobile && opts.mobileSheet !== false) {
-      panel.addEventListener('touchstart', (e) => { sy = e.touches[0].clientY; dy = 0; }, { passive: true });
-      panel.addEventListener('touchmove', (e) => {
-        if (sy == null) return;
-        const d = e.touches[0].clientY - sy; const sc = panel.querySelector('.ov-b');
-        if (sc && sc.scrollTop > 0) { dy = 0; return; }
-        dy = Math.max(0, d); panel.style.transform = 'translateY(' + dy + 'px)';
-      }, { passive: true });
-      panel.addEventListener('touchend', () => {
-        if (dy > 90) close(true); else panel.style.transform = '';
-        sy = null;
-      });
-    }
-    if (opts.onMount) opts.onMount(panel, (cancel) => close(cancel));
-    return panel;
+    return mountSurface({
+      panelClass, style, html, title: opts.title || '', swipe: mobile && opts.mobileSheet !== false,
+      blockScrim: opts.blockScrim, cleanup: opts.cleanup, onDismiss: opts.onDismiss,
+      onMetaEnter: opts.onMetaEnter, deferClose: opts.deferClose,
+      onClose: (cancel) => {
+        if (opts.onClose) opts.onClose(cancel);
+        if (DS.pendingSheetRestore && S.composer) {
+          DS.pendingSheetRestore = false;
+          setTimeout(() => { if (S.composer && S.composer.open !== false) DS.paintMobileSheet && DS.paintMobileSheet(S.composer); }, 0);
+        }
+      },
+      onMount: opts.onMount,
+    });
   };
 
-  /* contextual popover for lightweight picking (Desktop) — mobile falls back to sheet */
+  /* light anchored surface (menu, quick pick) — same single-overlay contract */
   DS.popover = function (opts) {
     if (DS.isMobile()) return DS.dialog(opts);
-    const l = layer();
-    l.innerHTML = '';
-    const scrim = document.createElement('div');
-    scrim.className = 'scrim';
-    const panel = document.createElement('div');
-    panel.className = 'ov';
-    panel.style.width = (opts.width || 360) + 'px';
-    panel.style.maxHeight = 'min(86vh,720px)';
-    panel.style.top = Math.max(10, Math.min(opts.y || 90, window.innerHeight - 460)) + 'px';
-    panel.style.left = Math.max(12, Math.min(opts.x || 320, window.innerWidth - (opts.width || 360) - 12)) + 'px';
-    panel.innerHTML = '<div class="ov-b">' + (opts.body || '') + '</div>' + (opts.foot ? '<div class="ov-f">' + opts.foot + '</div>' : '');
-    l.appendChild(scrim); l.appendChild(panel);
-    const close = () => { l.innerHTML = ''; S.overlay = null; document.removeEventListener('keydown', onKey, true); if (opts.onClose) opts.onClose(); };
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
-    document.addEventListener('keydown', onKey, true);
-    scrim.addEventListener('mousedown', () => close());
-    if (opts.onMount) opts.onMount(panel, close);
-    return panel;
+    const style = {
+      width: (opts.width || 360) + 'px',
+      maxHeight: 'min(86vh,720px)',
+      top: Math.max(10, Math.min(opts.y || 90, window.innerHeight - 320)) + 'px',
+      left: Math.max(12, Math.min(opts.x || 320, window.innerWidth - (opts.width || 360) - 12)) + 'px',
+    };
+    return mountSurface({
+      panelClass: 'ov', style,
+      html: '<div class="ov-b">' + (opts.body || '') + '</div>' + (opts.foot ? '<div class="ov-f">' + opts.foot + '</div>' : ''),
+      title: opts.title, onMount: opts.onMount, onClose: opts.onClose, cleanup: opts.cleanup,
+    });
   };
 
-  /* one-off menu (⋯) — never stacks a second editor inside */
   DS.menu = function (anchor, items, title) {
     if (DS.isMobile()) {
-      S.overlay = { kind: 'menu' };
-      const l = layer();
-      l.innerHTML = '';
-      const sc = document.createElement('div'); sc.className = 'scrim';
-      const sheet = document.createElement('div'); sheet.className = 'mmenu';
-      sheet.innerHTML = (title ? '<div style="padding:14px 16px 10px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line2)">' + DS.esc(title) + '</div>' : '') +
+      const sheet = document.createElement('div');
+      const html = (title ? '<div class="mm-title">' + DS.esc(title) + '</div>' : '') +
         items.map((it, i) => '<button type="button" data-i="' + i + '"' + (it.danger ? ' class="dang"' : '') + '>' + (it.icon ? I(it.icon, 16) : '') + DS.esc(it.label) + '</button>').join('') +
-        '<button type="button" data-close style="font-weight:600;justify-content:center">取消</button>';
-      sheet.style.paddingBottom = 'calc(env(safe-area-inset-bottom) + 0px)';
-      l.appendChild(sc); l.appendChild(sheet);
-      const close = () => { l.innerHTML = ''; S.overlay = null; };
-      sc.onclick = close;
-      sheet.querySelector('[data-close]').onclick = close;
-      sheet.querySelectorAll('[data-i]').forEach((b) => {
-        b.onclick = () => { close(); const it = items[+b.dataset.i]; if (it.fn) { it.fn(); DS.render(); } };
+        '<button type="button" data-close class="mm-cancel">取消</button>';
+      sheet.className = 'mmenu';
+      return mountSurface({
+        panelClass: 'mmenu', html,
+        onMount: (root, close) => {
+          const c = root.querySelector('[data-close]'); if (c) c.onclick = () => close(true);
+          root.querySelectorAll('[data-i]').forEach((b) => {
+            b.onclick = () => { const it = items[+b.dataset.i]; close(true); if (it && it.fn) { it.fn(); } };
+          });
+        },
       });
-      return;
     }
     const r = anchor.getBoundingClientRect();
-    const pop = DS.popover({ x: r.right - 220, y: r.bottom + 6, width: 220, body: '<div style="display:flex;flex-direction:column;padding:4px 0">' + items.map((it, i) =>
-      '<button type="button" data-i="' + i + '" style="height:34px;padding:0 12px;border-radius:5px;font-size:12.5px;display:flex;align-items:center;gap:8px;color:' + (it.danger ? 'var(--err)' : 'var(--ink2)') + '">' + (it.icon ? I(it.icon, 13) : '') + DS.esc(it.label) + '</button>').join('') + '</div>' });
-    pop.querySelectorAll('[data-i]').forEach((b) => {
-      b.onmouseenter = () => { b.style.background = 'var(--surf2)'; };
-      b.onmouseleave = () => { b.style.background = ''; };
-      b.onclick = () => { const it = items[+b.dataset.i]; DS.closeOverlay(); if (it.fn) { it.fn(); DS.render(); } };
+    return DS.popover({
+      x: r.right - 232, y: r.bottom + 6, width: 232, title: title,
+      body: '<div class="menu-col">' + items.map((it, i) =>
+        '<button type="button" data-i="' + i + '" class="menu-item' + (it.danger ? ' dang' : '') + '">' + (it.icon ? I(it.icon, 13) : '') + DS.esc(it.label) + '</button>').join('') + '</div>',
+      onMount: (root, close) => {
+        root.querySelectorAll('[data-i]').forEach((b) => {
+          b.onclick = () => { const it = items[+b.dataset.i]; close(true); if (it && it.fn) { it.fn(); } };
+        });
+      },
     });
   };
 
@@ -265,15 +314,15 @@
     DS.dialog({
       title,
       width: 380,
-      body: '<input data-tp style="height:36px;width:100%;border:1px solid var(--border);border-radius:6px;padding:0 10px;font-size:13px;background:var(--surface)" placeholder="' + DS.esc(placeholder || '') + '" value="' + DS.esc(v) + '">',
+      body: '<label class="tp"><span>内容</span><input data-tp style="height:36px;width:100%;border:1px solid var(--border);border-radius:6px;padding:0 10px;font-size:13px;background:var(--surface)" placeholder="' + DS.esc(placeholder || '') + '" value="' + DS.esc(v) + '"></label>',
       foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>确定</button>',
       onMount: (root, close) => {
         const inp = root.querySelector('[data-tp]');
         inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
         inp.oninput = () => { v = inp.value; };
-        inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); close(); cb(v.trim()); } };
+        inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); close(); if (cb) cb(v.trim()); } };
         root.querySelector('[data-c]').onclick = () => close(true);
-        root.querySelector('[data-ok]').onclick = () => { close(); cb(v.trim()); };
+        root.querySelector('[data-ok]').onclick = () => { close(); if (cb) cb(v.trim()); };
       },
     });
   };
@@ -281,6 +330,22 @@
   DS.on = (root, sel, ev, fn) => { root.querySelectorAll(sel).forEach((el) => el.addEventListener(ev, fn)); };
   DS.q = (sel) => document.querySelector(sel);
 
-  /* mobile hit targets: every icon control gets 44px wrapper via CSS; keep labels */
-  DS.backBtn = (fn) => '<button class="iconbtn" type="button" aria-label="返回" data-back style="width:44px;height:44px">' + I('arrowL', 19) + '</button>';
+  /* ---------------- file picker ---------------- */
+  DS.pickFile = function (accept, cb, multiple) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    if (accept) input.accept = accept;
+    if (multiple) input.multiple = true;
+    input.style.position = 'fixed'; input.style.left = '-9999px';
+    document.body.appendChild(input);
+    input.onchange = () => {
+      const files = Array.from(input.files || []);
+      input.remove();
+      if (files.length) cb(multiple ? files : files[0]);
+    };
+    input.click();
+  };
+
+  /* mobile hit targets: 48dp wrappers via CSS; labels kept */
+  DS.backBtn = (fn, label) => '<button class="iconbtn" type="button" aria-label="' + DS.esc(label || '返回') + '" data-back>' + I('arrowL', 19) + '</button>';
 })();

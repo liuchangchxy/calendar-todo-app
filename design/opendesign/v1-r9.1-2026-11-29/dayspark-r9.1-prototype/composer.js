@@ -1,4 +1,4 @@
-/* DaySpark R9.1 · one composer, one draft across three workspaces. */
+/* DaySpark R9.1 · composer — one draft for Todo and Event, quick and full share it. */
 (function () {
   'use strict';
   const DS = window.DS;
@@ -6,366 +6,507 @@
   const U = DS.U;
   const I = DS.icon, esc = DS.esc;
 
-  /* ---------------- NLP: suggestions only, never guesses the type ---------------- */
-  const CN_NUM = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-  function cn2n(s) {
-    if (/^\d+$/.test(s)) return +s;
-    if (s === '十') return 10;
-    if (s.length === 2 && s[0] === '十') return 10 + (CN_NUM[s[1]] || 0);
-    if (s.length === 2 && s[1] === '十') return (CN_NUM[s[0]] || 0) * 10;
-    let n = 0; for (const c of s) n = n * 10 + (CN_NUM[c] || 0); return n;
-  }
-  function parseTitle(title, base) {
-    let text = title || '';
-    let date = null, time = null;
-    const dateRules = [
-      [/今天|今日/, 0], [/明天|明日/, 1], [/后天/, 2], [/(\d+)月(\d+)[日号]/, 'md'], [/(\d+)[日号]/, 'dom'],
+  /* ---------- NLP: only suggestions, never writes ---------- */
+  function parseNLP(text, forType) {
+    let t = String(text || '');
+    const out = { kind: null, date: null, start: null, end: null, dueTime: null, dateOnly: false, label: '' };
+    // amounts like 提醒 15 分钟 earlier
+    let m;
+
+    // relative days
+    const rel = [
+      [/大后天/g, 3], [/后天/g, 2], [/明天|明日/g, 1], [/今天|今日/g, 0],
     ];
-    for (const [re, v] of dateRules) {
-      const m = text.match(re);
-      if (!m) continue;
-      if (v === 'md') { const y = +base.slice(0, 4); let d = new Date(y, +m[1] - 1, +m[2]); if (d.getMonth() + 1 < +base.slice(5, 7)) d = new Date(y + 1, +m[1] - 1, +m[2]); date = U.isoOf(d); }
-      else if (v === 'dom') { let d = new Date(U.parseISO(base).getFullYear(), +base.slice(5, 7) - 1, +m[1]); if (+m[1] < +base.slice(8)) d = new Date(d.getFullYear(), d.getMonth() + 1, +m[1]); date = U.isoOf(d); }
-      else date = U.addD(U.TODAY, v);
-      text = text.replace(m[0], '');
-      break;
+    let dayOffset = null;
+    rel.forEach(([re, n]) => { if (re.test(t) && dayOffset == null) dayOffset = n; });
+    if (dayOffset != null) out.date = U.addD(U.TODAY, dayOffset);
+
+    if (!out.date) {
+      m = t.match(/(\d{1,4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/);
+      if (m) { out.date = m[1] + '-' + U.pad(+m[2]) + '-' + U.pad(+m[3]); }
     }
-    if (!date) {
-      const wm = text.match(/(?:下?周|星期)([一二三四五六日天])/);
-      if (wm) {
-        const target = wm[1] === '日' || wm[1] === '天' ? 0 : '一二三四五六'.indexOf(wm[1]) + 1;
-        const cur = U.mondayIndex(U.TODAY); const tgt = target === 0 ? 6 : target - 1;
-        let delta = (tgt - cur + 7) % 7; if (delta === 0) delta = 7;
-        if (wm[0].startsWith('下')) delta += 7;
-        date = U.addD(U.TODAY, delta); text = text.replace(wm[0], '');
+    if (!out.date) {
+      m = t.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/);
+      if (m) { const y = U.TODAY.slice(0, 4); const d = y + '-' + U.pad(+m[1]) + '-' + U.pad(+m[2]); out.date = d < U.TODAY ? (String(+y + 1) + '-' + U.pad(+m[1]) + '-' + U.pad(+m[2])) : d; }
+    }
+    if (!out.date) {
+      m = t.match(/(\d{1,2})\s*[日号]/);
+      if (m) { const d = U.TODAY.slice(0, 8) + U.pad(+m[1]); out.date = d < U.TODAY ? U.safeMonth(d, 1) : d; }
+    }
+    if (!out.date) {
+      const names = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0 };
+      m = t.match(/(下下|下)?周([一二三四五六日天])/);
+      if (m) {
+        const target = names[m[2]];
+        let d = U.TODAY;
+        const cur = U.parseISO(d).getDay();
+        let delta = (target - cur + 7) % 7;
+        if (delta === 0) delta = 7;
+        if (m[1] === '下' && delta < 7) delta += 7;
+        if (m[1] === '下下' && delta < 14) delta += 14;
+        out.date = U.addD(d, delta);
+      } else if (/下+周|下周/.test(t) && !/周[一二三四五六日天]/.test(t)) {
+        out.date = U.addD(U.TODAY, 7 - U.mondayIndex(U.TODAY));
+      } else if (/周末/.test(t)) {
+        /* same formula as the date quick-picks (B06): Saturday of the current week */
+        const mon = U.mondayIndex(U.TODAY);
+        out.date = U.addD(U.TODAY, ((5 - mon) % 7 + 7) % 7);
       }
     }
-    const tm = text.match(/(上午|下午|晚上|中午)?\s*([\d一二两三四五六七八九十]+)(?:[:：点时])(半|[\d一二三四五六七八九十]{1,2}|分钟)?/);
-    if (tm) {
-      let h = cn2n(tm[2]); const mer = tm[1] || '';
-      if ((mer === '下午' || mer === '晚上') && h < 12) h += 12;
-      if (mer === '中午' && h < 11) h += 12;
-      let mi = 0;
-      if (tm[3] === '半') mi = 30;
-      else if (tm[3] && tm[3] !== '分钟') mi = cn2n(tm[3]);
-      if (h >= 0 && h < 24 && mi < 60) { time = U.clock(h * 60 + mi); text = text.replace(tm[0], ''); }
-    } else {
-      const t2 = text.match(/(上午|下午|晚上)?\s*([\d一二两三四五六七八九十]{1,2})\s*点/);
-      if (t2) {
-        let h = cn2n(t2[2]); if ((t2[1] === '下午' || t2[1] === '晚上') && h < 12) h += 12;
-        time = U.clock(h * 60); text = text.replace(t2[0], '');
-      }
+    // times
+    const clockM = t.match(/(上午|下午|晚上|中午|早上|傍晚|夜里)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})(?:\s*[:：]\s*(\d{1,2})|\s*点(?:\s*(半|[\d一二两三四五六七八九十]{1,2}))?)/);
+    const cnNum = (s) => { const m = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 }; if (/^\d+$/.test(s)) return +s; if (s === '十') return 10; if (s.length === 2 && s[0] === '十') return 10 + m[s[1]]; if (s.length === 2 && s[1] === '十') return m[s[0]] * 10; if (s.length === 3 && s[1] === '十') return m[s[0]] * 10 + m[s[2]]; return m[s] || 0; };
+    if (clockM) {
+      let h = cnNum(clockM[2]);
+      const min = clockM[3] ? +clockM[3] : clockM[4] === '半' ? 30 : clockM[4] ? cnNum(clockM[4]) : 0;
+      const amp = clockM[1];
+      if ((amp === '下午' || amp === '晚上' || amp === '傍晚' || amp === '夜里') && h < 12) h += 12;
+      if (h >= 24) h = h % 24;
+      out.start = U.pad(h) + ':' + U.pad(Math.min(59, min));
+      out.dateOnly = false;
+      out.clockText = clockM[0];
     }
-    return { title: text.replace(/\s+/g, ' ').trim() || title, date, time };
+    /* a bare clock reading is not a title: 「下午三点」 left behind after the
+       preposition would otherwise become a one-character task name */
+    if (out.clockText) t = t.replace(out.clockText, ' ');
+    if (!out.date && out.start) out.date = U.TODAY;
+
+    m = t.match(/提醒\s*我?\s*(?:提前)?\s*(\d{1,3})\s*(分钟|小时)?/);
+    if (m) out.remindMin = (+m[1]) * (m[2] === '小时' ? 60 : 1);
+
+    if (!out.date && !out.start) return null;
+    if (out.date && !out.start && !forType) out.kind = 'due-date';
+    if (out.date && out.start) out.kind = forType === 'event' ? 'event-time' : 'due-time';
+    out.label = (out.date ? U.rel(out.date) : '') + (out.start ? ' ' + out.start + '（约 1 小时）' : '');
+    return out;
   }
+  DS.parseNLP = parseNLP;
 
-  /* ---------------- composer ---------------- */
-  DS.openComposer = function (type, origin, pre) {
-    const d = DS.newDraft(type, origin);
-    if (pre) Object.assign(d, pre);
-    S.composer = d;
-    DS.render();
-    setTimeout(() => { const el = document.getElementById('cmp-input'); if (el) el.focus(); }, 30);
-  };
-  DS.ensureComposer = function (type, origin) {
-    if (!S.composer) {
-      S.composer = DS.newDraft(type, origin);
-      S.composer.open = false;
-    }
-    return S.composer;
-  };
-  DS.closeComposer = function (keep) {
-    if (!S.composer) return;
-    if (keep === false) S.composer = null;
-    else S.composer.open = false;
-    DS.render();
-  };
-
-  function typeOf(c) { return c.type; }
-  function defaultOriginType(origin) { return origin === 'calendar' ? 'event' : 'todo'; }
-
-  function chipRow(c) {
-    const isTodo = c.type === 'todo';
-    const due = c.todo.due;
+  /* ---------- draft rendering ---------- */
+  function chip(label, icon, on, attrs) {
+    return '<button class="chip' + (on ? ' soft' : ' add') + '" type="button" ' + (attrs || '') + '>' + (icon ? I(icon, 11) : '') + label + '</button>';
+  }
+  function dueLabel(d) {
+    if (!d || !d.date) return null;
+    return (U.rel(d.date) === '今天' && d.hasTime ? '' : U.rel(d.date)) + (d.hasTime ? ' ' + d.time : '');
+  }
+  function draftChips(c) {
     const chips = [];
-    if (isTodo) {
-      const dueTxt = due.kind === 'none' ? '截止' : due.kind === 'date' ? '截止 ' + U.md(due.date) : '截止 ' + U.md(due.date) + ' ' + due.time;
-      chips.push('<button class="chip' + (due.kind !== 'none' ? ' soft' : ' add') + '" type="button" data-f="due">' + I('clock', 11) + dueTxt + '</button>');
+    if (c.type === 'todo') {
+      const due = c.todo.due && c.todo.due.date ? dueLabel(c.todo.due) : null;
+      chips.push(chip(due ? '截止 ' + due : '设置截止', 'calendar', !!due, 'data-f="due"'));
       const a = c.todo.alloc;
-      chips.push('<button class="chip' + (a ? ' soft' : ' add') + '" type="button" data-f="alloc">' + I('squareCheck', 11) + (a ? '已安排 ' + U.md(a.date) + ' ' + a.start : '安排时间') + '</button>');
-      if (c.todo.priority > 0) chips.push('<button class="chip soft" type="button" data-f="prio">优先级 ' + ['无', '低', '中', '高'][c.todo.priority] + '</button>');
+      chips.push(chip(a ? '安排 ' + (a.date === U.TODAY ? '今天' : U.md(a.date)) + ' ' + a.start : '安排时间', 'squareCheck', !!a, 'data-f="alloc"'));
+      chips.push(chip(['无优先级', '低', '中', '高'][c.todo.priority], 'alert', c.todo.priority > 0, 'data-f="priority"'));
+      if (c.todo.repeat) chips.push(chip(DS.repLabel(c.todo.repeat), 'repeat', true, 'data-f="repeat"'));
+      else chips.push(chip('重复', 'repeat', false, 'data-f="repeat"'));
     } else {
-      const start = c.event.allDay ? null : c.event.start;
-      chips.push('<button class="chip soft" type="button" data-f="time">' + I('calendar', 11) + (c.event.allDay ? U.md(c.event.date) + ' 全天' : U.md(c.event.date) + ' ' + start + '–' + c.event.end) + '</button>');
-      if (c.event.loc) chips.push('<button class="chip soft" type="button" data-f="loc">' + I('pin', 11) + esc(c.event.loc) + '</button>');
+      const e = c.event;
+      chips.push(chip((e.allDay ? (U.rel(e.start.slice(0, 10)) + (e.end && e.end.slice(0, 10) !== e.start.slice(0, 10) ? '–' + U.md(e.end.slice(0, 10)) : '') + ' 全天')
+        : U.rel(e.start.slice(0, 10)) + ' ' + e.start.slice(11, 16) + '–' + (e.end.slice(0, 10) !== e.start.slice(0, 10) ? U.mdShort(e.end.slice(0, 10)) + ' ' : '') + e.end.slice(11, 16)), 'calendar', true, 'data-f="time"'));
+      chips.push(chip(e.loc ? e.loc : '地点', 'pin', !!e.loc, 'data-f="loc"'));
+      if (e.repeat) chips.push(chip(DS.repLabel(e.repeat), 'repeat', true, 'data-f="repeat"'));
+      else chips.push(chip('重复', 'repeat', false, 'data-f="repeat"'));
     }
-    if (c.cal !== DS.D.defaultCal) chips.push('<button class="chip soft" type="button" data-f="cal"><span style="width:7px;height:7px;border-radius:50%;background:' + DS.cat(c.cal).col + ';display:inline-block"></span>' + esc(DS.calName(c.cal)) + '</button>');
-    c.tags.slice(0, 2).forEach((t) => chips.push('<button class="chip soft" type="button" data-f="tags"># ' + esc(t) + '</button>'));
-    if (c.todo.repeat && c.type === 'todo' && c.todo.repeat !== 'none') chips.push('<button class="chip soft" type="button" data-f="repeat">重复·' + (c.todo.repeat === 'daily' ? '每天' : c.todo.repeat === 'weekly' ? '每周' : '每月') + '</button>');
-    if (c.event.repeat && c.type === 'event' && c.event.repeat !== 'none') chips.push('<button class="chip soft" type="button" data-f="repeat">重复·' + (c.event.repeat === 'daily' ? '每天' : c.event.repeat === 'weekly' ? '每周' : '每月') + '</button>');
-    chips.push('<button class="chip add" type="button" data-f="tags">' + I('tag', 11) + '标签</button>');
-    chips.push('<button class="chip add" type="button" data-f="cal">日历</button>');
+    chips.push(chip(c.tags.length ? c.tags.length + ' 个标签' : '标签', 'tag', c.tags.length > 0, 'data-f="tags"'));
+    chips.push(chip((c.reminders || []).length ? c.reminders.length + ' 条提醒' : '提醒', 'bell', (c.reminders || []).length > 0, 'data-f="remind"'));
+    chips.push(chip((c.attachments || []).length ? c.attachments.length + ' 个附件' : '附件', 'attach', (c.attachments || []).length > 0, 'data-f="attach"'));
+    if (c.origin === 'search') chips.push(chip('来自搜索', 'search', true, 'data-noop'));
     return chips.join('');
   }
 
-  function suggRow(c) {
-    const n = c.nlp;
-    if (!n || (!n.date && !n.time)) return '';
-    const when = (n.date ? U.rel(n.date) : '') + (n.time ? ' ' + n.time : '') || '识别到时间';
+  function moreRows(c) {
+    const rows = [];
+    rows.push('<div class="mrow"><span class="k">' + I('calendar', 12) + '日历</span><button class="v link" type="button" data-f="cal">' +
+      '<span class="sw" style="background:' + DS.cat(c.cal).col + '"></span>' + esc(DS.calName(c.cal)) + (c.cal === DS.D.defaultCal ? '<span class="def">默认</span>' : '') + I('chevR', 11) + '</button></div>');
     if (c.type === 'todo') {
-      return '<div class="sugg"><span class="lb">' + I('spark', 12) + '识别到「' + esc(when.trim()) + '」</span>' +
-        '<span style="font-weight:400">这可能是截止，也可能是计划。</span>' +
-        '<button type="button" data-s="due">设为截止</button><button type="button" data-s="alloc">安排时间</button><button type="button" data-s="none">忽略</button></div>';
+      rows.push('<div class="mrow"><span class="k">' + I('alert', 12) + '优先级</span><span class="seg-mini">' +
+        [['无', 0], ['低', 1], ['中', 2], ['高', 3]].map(([l, n]) => '<button type="button" data-prio="' + n + '"' + (c.todo.priority === n ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</span></div>');
     }
-    return '<div class="sugg"><span class="lb">' + I('spark', 12) + '识别到「' + esc(when.trim()) + '」</span>' +
-      '<button type="button" data-s="etime" class="solid">设为日程时间</button><button type="button" data-s="none">忽略</button></div>';
+    rows.push('<div class="mrow col"><span class="k">' + I('note', 12) + '备注</span>' +
+      '<textarea data-notes placeholder="补充说明…" rows="2">' + esc(c.notes || '') + '</textarea></div>');
+    return rows.join('');
   }
 
   function draftHTML(c, mobile) {
     const isTodo = c.type === 'todo';
-    const title = mobile
-      ? '<textarea id="cmp-input" data-title rows="1" placeholder="要做什么？">' + esc(c.title) + '</textarea>'
-      : '<input id="cmp-input" data-title placeholder="要做什么？" value="' + esc(c.title) + '">';
-    const typeSw = '<div class="type-sw" role="group" aria-label="类型"><button type="button" data-type="todo"' + (isTodo ? ' class="on"' : '') + '>待办</button><button type="button" data-type="event"' + (c.type === 'event' ? ' class="on"' : '') + '>日程</button></div>';
-    const more = c.more ? (
-      (isTodo ? '<div class="cfields"><button class="chip add" type="button" data-f="repeat">' + I('repeat', 11) + '重复</button>' +
-        '<button class="chip add" type="button" data-f="remind">' + I('bell', 11) + '提醒</button>' +
-        '<button class="chip add" type="button" data-f="notes">' + I('note', 11) + '备注</button></div>'
-        : '<div class="cfields"><button class="chip add" type="button" data-f="repeat">' + I('repeat', 11) + '重复</button>' +
-        '<button class="chip add" type="button" data-f="remind">' + I('bell', 11) + '提醒</button>' +
-        '<button class="chip add" type="button" data-f="notes">' + I('note', 11) + '备注</button>' +
-        '<button class="chip add" type="button" data-f="loc">' + I('pin', 11) + '地点</button></div>') +
-      (c.notes !== null || c.notes ? '<div class="cfields" style="padding-top:0"><textarea class="notes" style="min-height:44px;margin:0" data-notes placeholder="备注…">' + esc(c.notes || '') + '</textarea></div>' : '')
-    ) : '';
+    const tags = (c.tags || []).map((id) => '<span class="chip sm"><span class="sw" style="background:' + DS.tagCol(id) + '"></span>' + esc(DS.tagName(id)) + '</span>').join('');
+    const cls = mobile ? 'm-cdraft' : 'cdraft';
+    return '<div class="' + cls + '" data-draft>' +
+      '<div class="cd-top">' +
+        '<div class="seg">' +
+          '<button type="button" data-t="todo"' + (isTodo ? ' class="on"' : '') + '>待办</button>' +
+          '<button type="button" data-t="event"' + (!isTodo ? ' class="on"' : '') + '>日程</button>' +
+        '</div>' +
+        '<div class="sp"></div>' +
+        '<button class="iconbtn sm" type="button" data-more aria-label="' + (c.more ? '收起更多字段' : '展开更多字段') + '">' + (c.more ? I('chevD', 13) : I('dots', 14)) + '</button>' +
+        '<button class="iconbtn sm" type="button" data-min aria-label="收起创建器">' + I('chevD', 13) + '</button>' +
+        '<button class="x" type="button" data-discard aria-label="放弃草稿">' + I('x', 13) + '</button>' +
+      '</div>' +
+      '<div class="cd-input"><input data-title placeholder="' + (isTodo ? '要做什么？' : '日程标题') + '" value="' + esc(c.title) + '" aria-label="标题"></div>' +
+      (c.nlp ? '<div class="sug" data-sug>' + c.nlp.chips.map((ch) =>
+        '<button type="button" data-sug-act="' + ch.key + '">' + esc(ch.label) + '</button>').join('') + '</div>' : '') +
+      '<div class="cd-chips">' + (tags || '') + draftChips(c) + '</div>' +
+      (c.more ? '<div class="cd-more">' + moreRows(c) + '</div>' : '') +
+      '<div class="cd-foot"><span class="hint">' + (isTodo ? 'Enter 创建待办 · 其余字段可稍后补' : 'Enter 创建日程') + '</span>' +
+        '<div class="sp"></div>' +
+        '<button class="btn sm ghost" type="button" data-cancel>取消</button>' +
+        '<button class="btn sm primary" type="button" data-create>' + (isTodo ? '创建待办' : '创建日程') + '</button></div>' +
+      '</div>';
+  }
+  DS.draftHTML = draftHTML;
 
-    if (mobile) {
-      return '<div class="m-cdraft"><div class="sheet-grip"><span></span></div>' +
-        '<div class="m-cdraft-h">' + title + typeSw + '</div>' +
-        '<div class="m-cdraft-c">' + chipRow(c) + '</div>' + suggRow(c) + more +
-        '<div class="m-cdraft-f"><button class="btn ghost" type="button" data-more>••• 更多</button><div class="sp"></div>' +
-        '<button class="btn ghost" type="button" data-discard style="color:var(--faint)">放弃</button>' +
-        '<button class="btn" type="button" data-cancel>关闭</button><button class="btn primary" type="button" data-create>创建</button></div></div>';
+  /* NLP suggestions for a text */
+  function suggestionsFor(c) {
+    const nlp = parseNLP(c.title, c.type === 'event' ? 'event' : null);
+    if (!nlp) { c.nlp = null; return; }
+    if (c.type === 'event') {
+      c.nlp = { data: nlp, chips: [
+        { key: 'event-time', label: '设为日程时间 ' + (nlp.date ? U.rel(nlp.date) : '') + (nlp.start ? ' ' + nlp.start : ''), act: 'time' },
+        { key: 'ignore', label: '忽略', act: 'ignore' },
+      ] };
+      return;
     }
-    return '<div class="cdraft"><div class="cdraft-h">' + title + typeSw + '</div>' +
-      '<div class="cfields">' + chipRow(c) + '</div>' + suggRow(c) + more +
-      '<div class="cdraft-f"><button class="more" type="button" data-more>••• 更多</button><span class="hint">⌘ ↵ 创建</span><div class="sp"></div>' +
-      '<button class="btn ghost" type="button" data-cancel>放弃草稿</button><button class="btn primary" type="button" data-create>创建</button></div></div>';
+    c.nlp = { data: nlp, chips: [
+      { key: 'due', label: '设为截止 ' + nlp.label, act: 'due' },
+      { key: 'alloc', label: '安排时间 ' + nlp.label, act: 'alloc' },
+      { key: 'ignore', label: '忽略', act: 'ignore' },
+    ] };
   }
 
-  /* fields open the same draft's editors; never a second form */
-  function fieldAction(c, f, touch) {
-    const isTodo = c.type === 'todo';
-    if (f === 'due') {
-      draftOpenField(c, () => DS.duePicker(c.todo.due, (v) => { c.todo.due = v; c.manual.due = true; DS.draftRefresh(c); }));
-    } else if (f === 'alloc') {
-      const probe = { id: '_draft', allocs: c.todo.alloc ? [c.todo.alloc] : [] };
-      draftOpenField(c, () => DS.schedulePicker(probe, (v) => {
-        c.todo.alloc = { id: DS.uid('a'), ...v }; c.manual.alloc = true; DS.draftRefresh(c);
-      }, { date: S.browse }));
-    } else if (f === 'time') {
-      draftOpenField(c, () => DS.eventTimePicker(c.event.start ? { start: c.event.start, end: c.event.end, allDay: c.event.allDay } : null, (v) => {
-        c.event.allDay = v.allDay; c.event.date = v.date; c.event.start = v.allDay ? null : v.start.slice(11, 16); c.event.end = v.allDay ? null : v.end.slice(11, 16);
-        if (v.allDay) c.event.endDate = v.endDate;
-        c.manual.time = true; DS.draftRefresh(c);
-      }));
-    } else if (f === 'prio') {
-      c.todo.priority = (c.todo.priority + 1) % 4; c.manual.prio = true; DS.draftRefresh(c);
-    } else if (f === 'cal') {
-      draftOpenField(c, () => DS.calendarPicker(c.cal, (id) => { c.cal = id; c.manual.cal = true; DS.draftRefresh(c); }, touch ? null : touch));
-    } else if (f === 'tags') {
-      const probe = { tags: c.tags };
-      draftOpenField(c, () => DS.tagEditor(probe, () => { c.tags = probe.tags; c.manual.tags = true; DS.draftRefresh(c); }));
-    } else if (f === 'repeat') {
-      draftOpenField(c, () => DS.repeatPicker(isTodo ? c.todo.repeat : c.event.repeat, (v) => { if (isTodo) c.todo.repeat = v; else c.event.repeat = v; DS.draftRefresh(c); }));
-    } else if (f === 'remind') {
-      const probe = { reminders: [] };
-      draftOpenField(c, () => DS.reminderEditor(probe, () => { c.remind = probe.reminders.length ? probe.reminders[0].offset : null; DS.draftRefresh(c); }));
-    } else if (f === 'loc') {
-      DS.textPrompt('地点', c.event.loc || '', (v) => { c.event.loc = v; DS.render(); setTimeout(() => focusCmp(), 10); }, '例如 3F 会议室');
-    } else if (f === 'notes') {
-      c.more = true; c.showNotes = true; c.notes = c.notes || ''; DS.render();
-      setTimeout(() => { const n = document.querySelector('[data-notes]'); if (n) n.focus(); }, 20);
-    }
-  }
+  /* ---------- open / close ---------- */
+  DS.composerOrigin = () => (S.view === 'calendar' ? 'calendar' : S.view === 'todo' ? 'todo' : 'today');
 
-  function focusCmp() { const el = document.getElementById('cmp-input'); if (el) el.focus(); }
-  DS.draftRefresh = function (c) {
-    if (document.querySelector('#layer .mob')) { DS.paintMobileSheet(c); return; }
-    DS.render();
-    setTimeout(focusCmp, 10);
+  DS.openComposer = function (type, origin, opts) {
+    opts = opts || {};
+    origin = origin || DS.composerOrigin();
+    if (opts.editing) {
+      /* open in place, keep same draft and switch to edit mode */
+      S.composer = opts.draft;
+      S.composer.editing = true;
+      S.composer.open = true;
+      DS.render();
+      return;
+    }
+    const existing = S.composer;
+    if (existing && !opts.keep && (existing.origin === origin || opts.reuse)) {
+      existing.open = true;
+      if (type && existing.type !== type && !existing.title && !DS.hasDraft()) existing.type = type;
+      if (opts.title && !existing.title) existing.title = opts.title;
+      if (DS.isMobile()) {
+        if (S.mobStack.length) S.mobStack = [];
+        if (S.mobTab !== existing.origin) S.mobTab = existing.origin;
+        DS.openMobileComposer(existing);
+      } else {
+        if (S.view !== existing.origin) S.view = existing.origin;
+        DS.render();
+      }
+      return;
+    }
+    /* §6.1: Today/Todo entries default to Todo, Calendar defaults to Event */
+    const d = DS.newDraft(type || (origin === 'calendar' ? 'event' : 'todo'), origin, opts);
+    if (opts.date) { d.event.start = U.stamp(opts.date, d.event.start.slice(11, 16)); d.event.end = U.stamp(opts.date, d.event.end.slice(11, 16)); }
+    /* a tapped blank hour prefills both ends, so "新建" starts on that slot */
+    if (opts.slot) {
+      const day = opts.date || S.browse || U.TODAY;
+      const st = opts.slot.start || '09:00', en = opts.slot.end || U.clock(U.mins(st) + 60);
+      d.event.start = U.stamp(day, st);
+      d.event.end = en === '24:00' ? U.stamp(U.addD(day, 1), '00:00') : U.stamp(day, en);
+      d.todo.alloc = { id: DS.uid('a'), date: day, start: st, end: en === '24:00' ? '00:00' : en };
+    }
+    if (opts.due) d.todo.due = opts.due;
+    if (opts.title) d.title = opts.title;
+    if (opts.cal) d.cal = opts.cal;
+    d.open = true;
+    S.composer = d;
+    /* The unified composer is owned by its workspace bar. If a caller opens a
+       composer for another workspace, go to that workspace so the surface is
+       actually visible — never open an invisible draft. */
+    if (DS.isMobile()) {
+      if (origin === 'calendar' || origin === 'todo' || origin === 'today') {
+        if (S.mobStack.length) S.mobStack = [];
+        S.mobTab = origin; S.view = origin;
+      }
+      DS.openMobileComposer(d);
+    } else if (origin === 'calendar' || origin === 'todo' || origin === 'today') {
+      if (S.view !== origin) { DS.captureScroll(); S.view = origin; }
+      DS.render();
+    } else {
+      DS.render();
+    }
+    setTimeout(() => { const el = document.querySelector('[data-draft] [data-title]'); if (el) el.focus(); }, 20);
   };
-  function draftOpenField(c, fn) {
-    if (DS.isMobile() && document.querySelector('#layer .mob')) DS.pendingSheetRestore = true;
-    fn();
-  }
 
-  function bindDraft(root, c) {
-    const input = root.querySelector('[data-title]');
-    if (input) {
-      input.addEventListener('input', () => {
-        c.title = input.value;
-        const p = parseTitle(c.title, S.browse || U.TODAY);
-        if ((p.date || p.time) && (!c.nlp || c.nlp.raw !== c.title)) {
-          c.nlp = { date: p.date, time: p.time, raw: c.title };
-          DS.renderDraftOnly();
-        }
-      });
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey && !DS.isMobile()) { e.preventDefault(); createFromDraft(); }
-      });
-      if (!DS.isMobile()) setTimeout(() => { input.focus(); const len = input.value.length; input.setSelectionRange(len, len); }, 10);
+  DS.discardDraft = (silent) => {
+    S.composer = null;
+    const l = document.getElementById('layer');
+    if (l && l.querySelector('.mob, .mdialog')) l.innerHTML = '';
+    DS.render();
+    if (!silent) DS.toast('草稿已放弃');
+  };
+
+  DS.closeComposer = (opts) => {
+    opts = opts || {};
+    if (!S.composer) { if (DS.isMobile() && DS.clearMobileSheet) DS.clearMobileSheet(); return; }
+    if (S.composer.editing) { S.composer = null; if (DS.isMobile() && DS.clearMobileSheet) DS.clearMobileSheet(); DS.render(); return; }
+    S.composer.open = false;
+    /* the mobile sheet lives in the layer, not in the page tree: clear it explicitly
+       so closing never leaves a ghost sheet over the workspace (C07) — the draft
+       itself is kept for reopening */
+    if (DS.isMobile() && DS.clearMobileSheet) DS.clearMobileSheet();
+    DS.render();
+    if (!opts.silent && !DS.hasDraft()) { /* nothing typed: let it go quietly */ S.composer = null; DS.render(); }
+  };
+  DS.reopenComposer = () => { if (S.composer) { S.composer.open = true; DS.render(); setTimeout(() => { const el = document.querySelector('[data-draft] [data-title]'); if (el) el.focus(); }, 15); } };
+
+  /* ---------- create ---------- */
+  function applyCreate(c) {
+    if (!c.title.trim()) {
+      const input = document.querySelector('[data-draft] [data-title]');
+      if (input) { input.focus(); input.classList.add('err'); }
+      DS.toast('先写一个标题');
+      return false;
     }
-    const notes = root.querySelector('[data-notes]');
-    if (notes) notes.addEventListener('input', () => { c.notes = notes.value; });
-    root.querySelectorAll('[data-type]').forEach((b) => b.onclick = () => {
-      if (c.type === b.dataset.type) return;
-      c.type = b.dataset.type;
-      c.more = false;
-      DS.draftRefresh(c);
-    });
-    root.querySelectorAll('[data-f]').forEach((b) => b.onclick = (e) => fieldAction(c, b.dataset.f, e.currentTarget));
-    root.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => {
-      const k = b.dataset.s; const n = c.nlp || {};
-      if (k === 'none') { c.nlp = null; DS.render(); return; }
-      if (k === 'due') {
-        c.todo.due = { kind: n.time ? 'datetime' : 'date', date: n.date || S.browse, time: n.time || null };
-        c.manual.due = true;
-      }
-      if (k === 'alloc' && n.time) {
-        const start = n.time; const end = U.clock(U.mins(start) + 60);
-        c.todo.alloc = { id: DS.uid('a'), date: n.date || S.browse, start, end }; c.manual.alloc = true;
-      }
-      if (k === 'etime') {
-        const date = n.date || S.browse; const start = n.time || '09:00';
-        c.event.allDay = false; c.event.date = date; c.event.start = start; c.event.end = U.clock(U.mins(start) + 60); c.manual.time = true;
-      }
-      c.nlp = null; DS.draftRefresh(c);
-    });
-    root.querySelector('[data-more]').onclick = () => { c.more = !c.more; DS.draftRefresh(c); };
-    root.querySelector('[data-cancel]').onclick = () => {
-      if (c.title.trim()) {
-        DS.confirmAction('放弃草稿？', '这个草稿的内容会丢失。关闭但保留草稿的选择在下次打开时仍在。', '放弃草稿', () => { S.composer = null; }, { danger: true });
-      } else { S.composer = null; DS.render(); }
-    };
-    root.querySelector('[data-create]').onclick = () => createFromDraft();
-  }
-
-  /* ---------------- commit ---------------- */
-  function createFromDraft() {
-    const c = S.composer;
-    if (!c) return;
-    const title = (c.title || '').trim();
-    if (!title) { const el = document.getElementById('cmp-input'); if (el) el.focus(); return; }
     if (c.type === 'todo') {
       const t = {
-        id: DS.uid('t'), title, notes: c.notes || '', cal: c.cal, priority: c.todo.priority, tags: c.tags.slice(),
-        due: c.todo.due && c.todo.due.kind !== 'none' ? { ...c.todo.due } : { kind: 'none', date: null, time: null },
-        repeat: c.todo.repeat || 'none', allocs: c.todo.alloc ? [c.todo.alloc] : [], reminders: c.remind != null ? [{ id: DS.uid('r'), offset: c.remind }] : [],
-        subtasks: [], attach: [], done: false,
+        id: DS.uid('t'), title: c.title.trim(), notes: c.notes || '', cal: c.cal, priority: c.todo.priority || 0,
+        tags: c.tags.slice(), due: c.todo.due && c.todo.due.date ? { ...c.todo.due } : { hasTime: false, date: null, time: null },
+        repeat: c.todo.repeat || null, allocs: c.todo.alloc ? [{ id: DS.uid('a'), date: c.todo.alloc.date, start: c.todo.alloc.start, end: c.todo.alloc.end }] : [],
+        reminders: (c.reminders || []).slice(), subtasks: [], attach: (c.attachments || []).slice(), done: false,
       };
+      if (t.repeat) { t.occStart = t.due.date || U.TODAY; t.occDone = {}; }
       DS.D.todos.unshift(t);
       DS.persist();
-      S.composer = null;
+      DS.dropDraft();
+      if (DS.closeMobileComposer) DS.closeMobileComposer();
       DS.render();
-      DS.toast('已创建待办「' + title + '」', '撤销', () => { DS.D.todos = DS.D.todos.filter((x) => x.id !== t.id); DS.persist(); DS.render(); });
-    } else {
-      const e = {
-        id: DS.uid('e'), title, notes: c.notes || '', loc: c.event.loc || '', cal: c.cal, tags: c.tags.slice(),
-        start: c.event.allDay ? c.event.date + 'T00:00' : c.event.date + 'T' + (c.event.start || '09:00'),
-        end: c.event.allDay ? (c.event.endDate || c.event.date) + 'T23:59' : c.event.date + 'T' + (c.event.end || U.clock(U.mins(c.event.start || '09:00') + 60)),
-        allDay: c.event.allDay, repeat: c.event.repeat || 'none', reminders: c.remind != null ? [{ id: DS.uid('r'), offset: c.remind }] : [], exdates: [], attach: [],
-      };
-      DS.D.events.unshift(e);
-      DS.persist();
-      S.composer = null;
-      DS.render();
-      DS.toast('已创建日程「' + title + '」', '撤销', () => { DS.D.events = DS.D.events.filter((x) => x.id !== e.id); DS.persist(); DS.render(); });
+      DS.toast('已创建「' + t.title + '」', '查看', () => { DS.openDetail('todo', t.id); });
+      return true;
     }
+    const e = {
+      id: DS.uid('e'), title: c.title.trim(), notes: c.notes || '', loc: c.event.loc || '', cal: c.cal, tags: c.tags.slice(),
+      start: c.event.start, end: c.event.end, allDay: c.event.allDay, repeat: c.event.repeat || null,
+      reminders: (c.reminders || []).slice(), exdates: [], attach: (c.attachments || []).slice(),
+    };
+    if (e.repeat) e.occStart = e.start.slice(0, 10);
+    if (e.allDay) { e.start = e.start.slice(0, 10) + 'T00:00'; e.end = e.end.slice(0, 10) + 'T23:59'; }
+    DS.D.events.push(e);
+    DS.persist();
+    DS.dropDraft();
+    if (DS.closeMobileComposer) DS.closeMobileComposer();
+    DS.render();
+    DS.toast('已创建日程「' + e.title + '」', '查看', () => { DS.openDetail('event', e.id); });
+    return true;
   }
-  DS.createFromDraft = createFromDraft;
+  DS.applyCreate = applyCreate;
 
-  /* ---------------- desktop composer bar ---------------- */
-  DS.composerBar = function (origin) {
-    const c = S.composer;
-    if (c && c.open !== false && (c.origin === origin || origin === 'inline-open')) {
-      return '<div class="cbar">' + draftHTML(c, false) + '</div>';
+  /* ---------- bind the draft surface ---------- */
+  function bindDraft(root, c, opts) {
+    opts = opts || {};
+    const q = (sel) => root.querySelector(sel);
+    const paint = () => DS.paintDraft(root, c);
+    const title = q('[data-title]');
+    if (title) {
+      title.oninput = () => {
+        c.title = title.value;
+        suggestionsFor(c);
+        DS.paintDraft(root, c);
+        const el = root.querySelector('[data-title]');
+        if (el) { el.focus(); try { el.setSelectionRange(title.value.length, title.value.length); } catch (e) {} }
+      };
+      title.onkeydown = (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); DS.applyCreate(c); }
+        if (e.key === 'Escape') { e.preventDefault(); DS.closeComposer(); }
+      };
+      if (opts.focus) setTimeout(() => title.focus(), 30);
     }
-    const ph = origin === 'calendar' ? '记一件事…… 默认创建日程' : '记一件事……';
-    return '<div class="cbar"><div class="cbar-in" data-open="' + origin + '" role="button" tabindex="0" aria-label="打开创建器">' +
-      '<span class="plus">' + I('plus', 13) + '</span><span style="flex:1;font-size:13px;color:var(--faint)">' + ph + '</span><span class="n">N</span></div></div>';
+    root.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => {
+      if (c.type === b.dataset.t) return;
+      c.type = b.dataset.t; suggestionsFor(c); DS.paintDraft(root, c);
+    });
+    const more = q('[data-more]');
+    if (more) more.onclick = () => { c.more = !c.more; DS.paintDraft(root, c); };
+    const min = q('[data-min]');
+    if (min) min.onclick = () => DS.closeComposer();
+    const dis = q('[data-discard]');
+    if (dis) dis.onclick = () => {
+      if (!DS.hasDraft()) { DS.discardDraft(true); return; }
+      DS.confirmAction('放弃草稿？', '当前未提交的内容会被丢弃，关闭创建器后也不会保留。', '放弃草稿', () => DS.discardDraft(true));
+    };
+    const cancel = q('[data-cancel]');
+    if (cancel) cancel.onclick = () => DS.closeComposer();
+    const create = q('[data-create]');
+    if (create) create.onclick = () => DS.applyCreate(c);
+
+    root.querySelectorAll('[data-sug-act]').forEach((b) => b.onclick = () => {
+      const key = b.dataset.sugAct;
+      const nlp = c.nlp && c.nlp.data;
+      if (!nlp) return;
+      if (key === 'ignore') { c.nlp = null; DS.paintDraft(root, c); return; }
+      if (key === 'due') {
+        c.todo.due = { hasTime: !!nlp.start, date: nlp.date, time: nlp.start || null };
+        c.manual.due = true;
+      }
+      if (key === 'alloc') {
+        const start = nlp.start || '09:00';
+        c.todo.alloc = { id: DS.uid('a'), date: nlp.date, start, end: U.clock(U.mins(start) + 60) };
+        c.manual.alloc = true;
+      }
+      if (key === 'time') {
+        const start = nlp.start || '09:00';
+        c.event.start = U.stamp(nlp.date, start);
+        c.event.end = U.stamp(nlp.date, U.clock(U.mins(start) + 60));
+        c.event.allDay = false;
+      }
+      c.nlp = null; DS.paintDraft(root, c);
+    });
+
+    root.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => {
+      const f = b.dataset.f;
+      if (f === 'due') {
+        DS.duePicker(c.todo.due, (v) => { c.todo.due = v; c.manual.due = true; DS.paintDraft(root, c); });
+      } else if (f === 'alloc') {
+        const base = c.todo.due && c.todo.due.date ? c.todo.due.date : S.browse;
+        DS.schedulePicker({ date: base, start: c.todo.due && c.todo.due.hasTime ? c.todo.due.time : '', end: '', title: '计划执行' }, (v) => {
+          c.todo.alloc = { id: DS.uid('a'), date: v.date, start: v.start, end: v.end, endDate: v.endDate };
+          c.manual.alloc = true; DS.paintDraft(root, c);
+        });
+      } else if (f === 'priority') {
+        DS.menu(b, [['无', 0], ['低', 1], ['中', 2], ['高', 3]].map(([l, n]) => ({ label: l + (c.todo.priority === n ? ' ✓' : ''), fn: () => { c.todo.priority = n; c.manual.priority = true; DS.paintDraft(root, c); } })), '优先级');
+      } else if (f === 'repeat') {
+        DS.repeatPicker(c.type === 'todo' ? c.todo.repeat : c.event.repeat, (rep) => {
+          if (c.type === 'todo') c.todo.repeat = rep; else c.event.repeat = rep;
+          DS.paintDraft(root, c);
+        }, { baseDate: c.type === 'todo' ? (c.todo.due && c.todo.due.date ? c.todo.due.date : U.TODAY) : c.event.start.slice(0, 10) });
+      } else if (f === 'time') {
+        DS.eventTimePicker({ allDay: c.event.allDay, start: c.event.start, end: c.event.end }, (v) => {
+          c.event.start = v.start; c.event.end = v.end; c.event.allDay = v.allDay; DS.paintDraft(root, c);
+        });
+      } else if (f === 'loc') {
+        DS.textPrompt('地点', c.event.loc || '', (v) => { c.event.loc = v; DS.paintDraft(root, c); }, '例如 3F 会议室');
+      } else if (f === 'tags') {
+        DS.tagEditor(c.tags, (ids) => { c.tags = ids; DS.paintDraft(root, c); });
+      } else if (f === 'remind') {
+        const anchor = c.type === 'todo'
+          ? (c.todo.due && c.todo.due.date ? U.stamp(c.todo.due.date, c.todo.due.hasTime ? c.todo.due.time : '09:00') : null)
+          : c.event.start;
+        if (!anchor) { DS.toast('先设置截止或日程时间，再添加提醒'); return; }
+        DS.reminderEditor(anchor, c.reminders, (list) => { c.reminders = list; DS.paintDraft(root, c); });
+      } else if (f === 'attach') {
+        DS.attachEditor(false, null, (list) => { c.attachments = list; DS.paintDraft(root, c); });
+      } else if (f === 'cal') {
+        DS.calendarPicker(c.cal, (id) => { c.cal = id; DS.paintDraft(root, c); }, b);
+      } else if (f === 'notes') {
+        /* handled below */
+      }
+    });
+    clamp(root);
+    const notes = q('[data-notes]');
+    if (notes) notes.oninput = () => { c.notes = notes.value; };
+    root.querySelectorAll('[data-prio]').forEach((b) => b.onclick = () => { c.todo.priority = +b.dataset.prio; c.manual.priority = true; DS.paintDraft(root, c); });
+  }
+
+  /* Keep a long draft scrollable on narrow screens without jumping */
+  function clamp(root) {
+    const body = root.querySelector('.ov-b');
+    if (body) body.style.overscrollBehavior = 'contain';
+  }
+  DS.bindDraft = bindDraft;
+
+  /* repaint only the draft DOM so text stays in place */
+  DS.paintDraft = function (root, c) {
+    const host = root.querySelector('[data-draft]');
+    if (!host) { DS.render(); return; }
+    const fresh = document.createElement('div');
+    fresh.innerHTML = draftHTML(c, host.classList.contains('m-cdraft'));
+    const next = fresh.firstElementChild;
+    const wasFocused = document.activeElement && document.activeElement.hasAttribute && document.activeElement.hasAttribute('data-title');
+    host.parentNode.replaceChild(next, host);
+    bindDraft(next.parentNode, c);
+    if (wasFocused) { const el = next.querySelector('[data-title]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
   };
 
-  DS.renderDraftOnly = function () {
+  /* ---------- composer bar ---------- */
+  DS.composerBar = function (origin) {
     const c = S.composer;
-    if (!c) return;
-    const host = document.querySelector('.cbar, .m-cbar');
-    if (!host) { DS.render(); return; }
-    const wrap = host.querySelector('.cdraft, .m-cdraft');
-    if (!wrap) { DS.render(); return; }
-    const parent = wrap.parentElement;
-    const idx = Array.from(parent.children).indexOf(wrap);
-    const tmp = document.createElement('div');
-    tmp.innerHTML = draftHTML(c, DS.isMobile());
-    const fresh = tmp.firstElementChild;
-    parent.replaceChild(fresh, wrap);
-    bindDraft(fresh, c);
-    const input = fresh.querySelector('[data-title]');
-    if (input && document.activeElement !== input) { /* keep typing position */ }
+    if (c && c.open !== false && c.origin === origin) return '<div class="cbar">' + draftHTML(c, false) + '</div>';
+    const draft = c && c.open === false && DS.hasDraft() && !c.editing;
+    return '<div class="cbar"><div class="cbar-in" data-compose="' + origin + '" role="button" tabindex="0" aria-label="打开创建器">' +
+      '<span class="plus">' + I('plus', 13) + '</span>' +
+      '<span class="ph">' + (draft ? '继续未完成的草稿' : origin === 'calendar' ? '记一件事…… 默认创建日程' : '记一件事……') + '</span>' +
+      (draft ? '<span class="draftdot" aria-label="有未完成草稿"></span>' : '<span class="n">N</span>') + '</div></div>';
+  };
+
+  DS.mobileComposerBar = function (origin) {
+    const c = S.composer;
+    if (c && c.open !== false && c.origin === origin) return '';
+    const draft = c && c.open === false && DS.hasDraft() && !c.editing;
+    return '<div class="m-cbar"><div class="m-cbar-in" data-compose="' + origin + '" role="button" tabindex="0" aria-label="打开创建器">' +
+      '<span class="plus">' + I('plus', 14) + '</span><span class="ph">' + (draft ? '继续未完成的草稿' : '记一件事……') + '</span>' +
+      (draft ? '<span class="draftdot"></span>' : '') + '</div></div>';
   };
 
   DS.bindComposerBar = function (root) {
-    const c = S.composer;
-    root.querySelectorAll('[data-open]').forEach((b) => {
-      b.onclick = () => DS.openComposer(defaultOriginType(b.dataset.open), b.dataset.open);
+    root.querySelectorAll('[data-compose]').forEach((b) => {
+      b.onclick = () => { DS.openComposer(null, b.dataset.compose); };
+      b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); DS.openComposer(null, b.dataset.compose); } };
     });
-    const draft = root.querySelector('.cdraft, .m-cdraft');
-    if (draft && c) { c.open = true; bindDraft(draft, c); }
+    const draftEl = root.querySelector('.cdraft, .m-cdraft, [data-draft]');
+    if (draftEl && S.composer) { S.composer.open = true; bindDraft(draftEl.parentNode, S.composer); }
   };
 
-  /* helpers used by pages */
-  DS.composerOrigin = () => (S.view === 'calendar' ? 'calendar' : S.view === 'todo' ? 'todo' : 'today');
-  DS.mobileComposerBar = function (origin) {
-    return '<div class="m-cbar"><div class="m-cbar-in" data-open="' + origin + '" role="button" tabindex="0" aria-label="打开创建器"><span class="plus">' + I('plus', 14) + '</span>' +
-      '<span style="flex:1;font-size:13.5px;color:var(--faint)">记一件事……</span></div></div>';
+  /* ---------- mobile sheet ---------- */
+  DS.openMobileComposer = function (c) {
+    const mobile = DS.isMobile();
+    if (!mobile) { DS.render(); return; }
+    DS.paintMobileSheet(c);
   };
-
   DS.paintMobileSheet = function (c) {
     const l = document.getElementById('layer');
     l.innerHTML = '';
-    const sc = document.createElement('div'); sc.className = 'scrim';
+    const scrim = document.createElement('div');
+    scrim.className = 'scrim';
     const host = document.createElement('div');
-    host.style.position = 'fixed'; host.style.inset = '0'; host.style.zIndex = '75'; host.style.display = 'flex'; host.style.alignItems = 'flex-start'; host.style.justifyContent = 'center'; host.style.paddingTop = '3vh';
-    const inner = document.createElement('div'); inner.style.width = '100%'; inner.style.maxWidth = '520px'; inner.style.padding = '0 6px';
-    inner.innerHTML = '<div class="mob" style="position:relative;left:auto;right:auto;bottom:auto;max-height:94vh;border-radius:14px">' + draftHTML(c, true) + '</div>';
-    host.appendChild(inner); l.appendChild(sc); l.appendChild(host);
-    const closeKeep = () => { l.innerHTML = ''; if (S.composer) S.composer.open = false; DS.render(); };
-    const discard = () => { l.innerHTML = ''; S.composer = null; DS.render(); };
-    sc.onclick = closeKeep;
-    bindDraft(inner, c);
-    inner.querySelector('[data-cancel]').onclick = closeKeep;
-    const dc = inner.querySelector('[data-discard]');
-    if (dc) dc.onclick = () => {
-      if ((c.title || '').trim()) DS.confirmAction('放弃草稿？', '标题和已填字段会丢失。仅关闭会保留草稿。', '放弃草稿', discard);
-      else discard();
-    };
-    inner.querySelector('[data-create]').onclick = () => { l.innerHTML = ''; createFromDraft(); };
-    const ta = inner.querySelector('[data-title]');
-    if (ta) {
-      ta.style.height = 'auto'; ta.style.height = Math.min(100, Math.max(24, ta.scrollHeight)) + 'px';
-      ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(100, Math.max(24, ta.scrollHeight)) + 'px'; });
-      ta.focus(); const n = ta.value.length; try { ta.setSelectionRange(n, n); } catch (e) {}
-    }
-  };
-  DS.openMobileComposer = function (origin) {
-    const d = DS.newDraft(defaultOriginType(origin), origin);
-    S.composer = d;
-    DS.paintMobileSheet(d);
-  };
+    host.className = 'msheet-host';
+    host.innerHTML = '<div class="msheet m-cdraft-wrap">' + draftHTML(c, true) + '</div>';
+    l.appendChild(scrim); l.appendChild(host);
+    scrim.onclick = () => { if (c.editing) { S.composer = null; l.innerHTML = ''; DS.render(); } else DS.closeComposer(); };
+    const root = host;
+    bindDraft(root, c, { focus: false });
+    const panel = root.querySelector('.msheet');
+    if (panel) panel.style.maxHeight = '92vh';
+        const closeKeep = () => { l.innerHTML = ''; S.composer.open = false; DS.render(); };
+    /* Esc closes the sheet (and keeps the draft), matching scrim tap */
 
-  /* create helpers used by calendar/other surfaces */
-  /* create helpers used by calendar/other surfaces */
-  DS.createTodoAt = function (opts) {
-    const t = { id: DS.uid('t'), title: opts.title, notes: '', cal: opts.cal || DS.D.defaultCal, priority: opts.priority || 0, tags: [], due: { kind: 'none' }, repeat: 'none', allocs: opts.alloc ? [opts.alloc] : [], reminders: [], subtasks: [], attach: [], done: false };
-    DS.D.todos.unshift(t); DS.persist(); DS.render(); return t;
+    const onEsc = (e) => {
+      if (e.key !== 'Escape' || document.querySelector('#layer > .ov, #layer > .mdialog')) return;
+      if (!document.querySelector('.msheet-host')) return;
+      e.preventDefault(); e.stopPropagation();
+      closeKeep();
+    };
+    document.addEventListener('keydown', onEsc, true);
+    DS._sheetEsc = onEsc;
+    const x = root.querySelector('[data-cancel]'); if (x) x.onclick = closeKeep;
+    const min = root.querySelector('[data-min]'); if (min) min.onclick = closeKeep;
+    root.querySelectorAll('[data-f]').forEach((b) => {
+      b.onclick = () => { DS.pendingSheetRestore = true; };
+    });
+    /* any field that opens a deeper surface: the sheet collapses while that surface is open,
+       and comes back with its draft intact (never a stale ghost sheet underneath) */
+    root.querySelectorAll('[data-f]').forEach((b) => {
+      b.addEventListener('click', () => { setTimeout(() => { if (document.querySelector('#layer > .ov, #layer > .mdialog, #layer > .mmenu')) { host.style.display = 'none'; scrim.style.display = 'none'; } }, 0); }, true);
+    });
+    /* bindDraft already wired type switching and suggestion actions; do not
+       overwrite them with a no-op repaint (that made them look dead on mobile). */
+  };
+  DS.clearMobileSheet = () => {
+    if (!DS.isMobile()) return;
+    const l = document.getElementById('layer');
+    if (l && l.querySelector('.msheet-host')) l.innerHTML = '';
+  };
+  DS.closeMobileComposer = () => {
+    if (!DS.isMobile()) return;
+    DS.clearMobileSheet();
+    S.composer = null;
   };
 })();

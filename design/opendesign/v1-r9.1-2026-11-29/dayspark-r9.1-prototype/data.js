@@ -1,4 +1,5 @@
-/* DaySpark R9.1 · Data — ICS import/export and Backup, with real file IO. */
+/* DaySpark R9.1 · data — ICS import/export and JSON backup/restore.
+   Real file IO; honest about what this prototype cannot do. */
 (function () {
   'use strict';
   const DS = window.DS;
@@ -6,58 +7,333 @@
   const U = DS.U;
   const I = DS.icon, esc = DS.esc;
 
-  /* ---------------- ICS escaping / folding ---------------- */
-  function escICS(s) {
-    return String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+  /* ---------------- ICS helpers ---------------- */
+  function escICS(s) { return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
+  function unescICS(s) { return String(s == null ? '' : s).replace(/\\n/g, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\'); }
+  function icsStamp(stamp) { return String(stamp).replace(/[-:]/g, ''); }
+  function icsDateOnly(date) { return String(date).replace(/-/g, ''); }
+  function icsUtcNow() {
+    const d = new Date();
+    return d.getUTCFullYear() + U.pad(d.getUTCMonth() + 1) + U.pad(d.getUTCDate()) + 'T' + U.pad(d.getUTCHours()) + U.pad(d.getUTCMinutes()) + U.pad(d.getUTCSeconds()) + 'Z';
   }
-  function fold(line) {
-    let out = '';
-    while (line.length > 73) { out += line.slice(0, 73) + '\r\n '; line = line.slice(73); }
-    return out + line;
-  }
-  function icsDate(isoDateTime) {
-    const d = isoDateTime.replace(/[-:]/g, '');
-    if (d.length === 13) return d + '00';
-    return d;
-  }
-  function dateOnly(iso) { return iso.replace(/-/g, ''); }
+  function stableUid(kind, obj) { return obj.icsUid || (kind + '-' + obj.id + '@dayspark'); }
+  /* UTC→local minutes for the current browser (the prototype has no tz database) */
+  function localShift() { return -new Date().getTimezoneOffset(); }
 
-  DS.buildICS = function () {
+  /* ---------------- build ICS ---------------- */
+  DS.buildICS = function (scope) {
+    scope = scope || {};
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DaySpark//R9.1//CN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
-    DS.D.events.forEach((e) => {
-      const uid = e.id + '@dayspark.app';
-      lines.push('BEGIN:VEVENT', 'UID:' + uid, 'DTSTAMP:' + icsDate(new Date().toISOString().slice(0, 16)));
+    const events = scope.events || DS.D.events;
+    const todos = scope.todos || DS.D.todos.filter((t) => !t.parentId);
+    events.forEach((e) => {
+      lines.push('BEGIN:VEVENT', 'UID:' + stableUid('event', e), 'DTSTAMP:' + icsUtcNow());
       if (e.allDay) {
-        lines.push('DTSTART;VALUE=DATE:' + dateOnly(e.start.slice(0, 10)));
-        lines.push('DTEND;VALUE=DATE:' + dateOnly(U.addD(e.end.slice(0, 10), 1)));
+        lines.push('DTSTART;VALUE=DATE:' + icsDateOnly(e.start.slice(0, 10)));
+        lines.push('DTEND;VALUE=DATE:' + icsDateOnly(U.addD(e.end.slice(0, 10), 1)));
       } else {
-        lines.push('DTSTART:' + icsDate(e.start));
-        lines.push('DTEND:' + icsDate(e.end));
+        lines.push('DTSTART:' + icsStamp(e.start) + '00');
+        lines.push('DTEND:' + icsStamp(e.end) + '00');
       }
       lines.push('SUMMARY:' + escICS(e.title));
       if (e.loc) lines.push('LOCATION:' + escICS(e.loc));
       if (e.notes) lines.push('DESCRIPTION:' + escICS(e.notes));
-      if (e.repeat && e.repeat !== 'none') {
-        lines.push('RRULE:FREQ=' + ({ daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY' }[e.repeat] || 'DAILY'));
+      if (e.repeat) lines.push('RRULE:' + rruleOf(e.repeat));
+      if ((e.exdates || []).length) {
+        const t = e.start.slice(11, 16);
+        lines.push((e.allDay ? 'EXDATE;VALUE=DATE:' : 'EXDATE:') + e.exdates.map((d) => e.allDay ? icsDateOnly(d) : icsStamp(d + 'T' + t) + '00').join(','));
       }
-      if (e.exdates && e.exdates.length) lines.push('EXDATE;VALUE=DATE:' + e.exdates.map(dateOnly).join(','));
-      if (e.reminders && e.reminders.length) {
-        e.reminders.forEach((r) => lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT' + r.offset + 'M', 'DESCRIPTION:' + escICS(e.title), 'END:VALARM'));
-      }
+      (e.reminders || []).forEach((r) => {
+        const minsBefore = U.durMin(r.at, e.start);
+        if (minsBefore < 0) return;
+        lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT' + minsBefore + 'M', 'DESCRIPTION:' + escICS(e.title), 'END:VALARM');
+      });
       lines.push('END:VEVENT');
     });
-    DS.D.todos.filter((t) => t.due && t.due.kind !== 'none' && !t.done).forEach((t) => {
-      lines.push('BEGIN:VTODO', 'UID:todo-' + t.id + '@dayspark.app', 'DTSTAMP:' + icsDate(new Date().toISOString().slice(0, 16)));
-      if (t.due.kind === 'datetime') lines.push('DUE:' + icsDate(t.due.date + 'T' + t.due.time));
-      else lines.push('DUE;VALUE=DATE:' + dateOnly(t.due.date));
+    todos.forEach((t) => {
+      lines.push('BEGIN:VTODO', 'UID:' + stableUid('todo', t), 'DTSTAMP:' + icsUtcNow());
+      if (t.due && t.due.date) {
+        if (t.due.hasTime) lines.push('DUE:' + icsStamp(t.due.date + 'T' + t.due.time) + '00');
+        else lines.push('DUE;VALUE=DATE:' + icsDateOnly(t.due.date));
+      }
+      if (t.repeat) lines.push('RRULE:' + rruleOf(t.repeat));
       lines.push('SUMMARY:' + escICS(t.title));
       if (t.notes) lines.push('DESCRIPTION:' + escICS(t.notes));
-      lines.push('STATUS:' + (t.done ? 'COMPLETED' : 'TODAY'));
+      lines.push('STATUS:' + (t.done ? 'COMPLETED' : 'OPEN'));
+      if (t.done && t.doneAt) lines.push('COMPLETED:' + icsStamp(t.doneAt + 'T12:00') + '00');
+      (t.reminders || []).forEach((r) => {
+        /* a reminder on a repeating todo belongs to its first occurrence after now;
+           measuring it against a past due date would silently drop it */
+        let base = null;
+        if (t.due && t.due.date) {
+          base = U.stamp(t.due.date, t.due.hasTime ? t.due.time : '09:00');
+          if (t.repeat) {
+            /* ONLY resnap when the stored reminder actually belongs to a later occurrence;
+               an absolute reminder on the due date itself must be exported as-is */
+            const from = base.slice(0, 10) > U.TODAY ? base.slice(0, 10) : U.TODAY;
+            const occs = DS.todoOccDates(t, from, U.addD(from, 60));
+            const dueBase = U.stamp(t.due.date, t.due.hasTime ? t.due.time : '09:00');
+            const offsetFromDue = U.durMin(r.at, dueBase);
+            /* resnap only when the reminder sits after the due moment (a stale absolute reminder) */
+            if (occs.length && offsetFromDue < 0) base = U.stamp(occs[0], t.due.hasTime ? t.due.time : '09:00');
+          }
+        }
+        if (!base) return;
+        const minsBefore = U.durMin(r.at, base);
+        if (minsBefore < 0 || minsBefore > 6999) return; /* a reminder days off its own occurrence is not this occurrence's */
+        lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT' + minsBefore + 'M', 'DESCRIPTION:' + escICS(t.title), 'END:VALARM');
+      });
       lines.push('END:VTODO');
     });
     lines.push('END:VCALENDAR');
-    return lines.map(fold).join('\r\n');
+    return lines.join('\r\n') + '\r\n';
   };
+
+  function rruleOf(rep) {
+    const parts = ['FREQ=' + ({ daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' }[rep.freq] || 'DAILY')];
+    if (rep.interval && rep.interval > 1) parts.push('INTERVAL=' + rep.interval);
+    if (rep.freq === 'weekly' && (rep.byWeekday || []).length) parts.push('BYDAY=' + rep.byWeekday.map((n) => ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][n - 1]).join(','));
+    if (rep.until) parts.push('UNTIL=' + icsDateOnly(rep.until));
+    return parts.join(';');
+  }
+
+  /* ---------------- parse ICS ---------------- */
+  function unfold(text) { return String(text).replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').split(/\r\n|\n|\r/); }
+  function parseDateVal(v) {
+    const m = String(v).match(/(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);
+    if (!m) return null;
+    return { date: m[1] + '-' + m[2] + '-' + m[3], time: m[4] ? m[4] + ':' + m[5] : null, hasTime: !!m[4], utc: !!m[7] };
+  }
+  function parseRRule(v, startDate) {
+    const out = { freq: null, interval: 1, byWeekday: [], until: null, unsupported: [] };
+    v.split(';').forEach((seg) => {
+      const [k, val] = seg.split('=');
+      const K = (k || '').toUpperCase();
+      if (K === 'FREQ') {
+        const map = { DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', YEARLY: 'yearly' };
+        if (map[(val || '').toUpperCase()]) out.freq = map[val.toUpperCase()]; else out.unsupported.push('FREQ=' + val);
+      } else if (K === 'INTERVAL') out.interval = Math.max(1, +val || 1);
+      else if (K === 'BYDAY') {
+        const map = { MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6, SU: 7 };
+        out.byWeekday = val.split(',').map((s) => map[s.replace(/[1-9]/g, '').toUpperCase()]).filter(Boolean);
+      } else if (K === 'UNTIL') { const p = parseDateVal(val); if (p) out.until = p.date; }
+      else if (K === 'COUNT' || K === 'BYMONTHDAY' || K === 'BYSETPOS' || K === 'WKST') out.unsupported.push(K + '=' + val);
+    });
+    if (!out.freq) return null;
+    if (out.freq === 'weekly' && !out.byWeekday.length && startDate) out.byWeekday = [U.weekDayIdx(startDate)];
+    return out;
+  }
+
+  function parseICS(text) {
+    const lines = unfold(text);
+    const events = [], todos = [], problems = [];
+    let cur = null, kind = null, inAlarm = false;
+    lines.forEach((raw, i) => {
+      const line = raw.trim();
+      if (!line) return;
+      if (line === 'BEGIN:VEVENT') { cur = { reminders: [], exdates: [] }; kind = 'event'; inAlarm = false; return; }
+      if (line === 'BEGIN:VTODO') { cur = { reminders: [], exdates: [] }; kind = 'todo'; return; }
+      if (line === 'BEGIN:VALARM') { inAlarm = true; return; }
+      if (line === 'END:VALARM') { inAlarm = false; return; }
+      if (line === 'END:VEVENT' || line === 'END:VTODO') {
+        if (cur) {
+          const label = cur.summary || '未命名';
+          if (!cur.uid) problems.push({ line: i + 1, name: label, msg: '缺少 UID，已跳过' });
+          else if (kind === 'event' && !cur.start) problems.push({ line: i + 1, name: label, msg: '日程缺少开始时间' });
+          else { if (kind === 'event') events.push(cur); else todos.push(cur); }
+        }
+        cur = null; kind = null; return;
+      }
+      if (!cur) return;
+      const idx = line.indexOf(':');
+      if (idx < 0) return;
+      const left = line.slice(0, idx), val = line.slice(idx + 1);
+      const key = left.split(';')[0].toUpperCase();
+      const params = left.split(';').slice(1).join(';').toUpperCase();
+      if (inAlarm) {
+        if (key === 'TRIGGER') {
+          const m = val.match(/-?PT(?:(\d+)H)?(?:(\d+)M)?/);
+          if (m) cur.reminders.push({ minsBefore: (+m[1] || 0) * 60 + (+m[2] || 0) });
+          else if (!/PT0S/.test(val)) cur.reminderUnsupported = true;
+        }
+        return;
+      }
+      if (key === 'UID') cur.uid = val;
+      else if (key === 'SUMMARY') cur.summary = unescICS(val);
+      else if (key === 'DESCRIPTION') cur.desc = unescICS(val);
+      else if (key === 'LOCATION') cur.loc = unescICS(val);
+      else if (key === 'DTSTART') { const p = parseDateVal(val); if (p) cur.start = p; if (p && p.utc) cur.tz = 'UTC'; if (params.indexOf('TZID=') >= 0) cur.tz = 'TZID'; }
+      else if (key === 'DTEND') { const p = parseDateVal(val); if (p) cur.end = p; }
+      else if (key === 'DUE') { const p = parseDateVal(val); if (p) cur.due = p; }
+      else if (key === 'RRULE') cur.repeat = parseRRule(val, cur.start ? cur.start.date : (cur.due ? cur.due.date : null));
+      else if (key === 'EXDATE') { cur.exdates = (cur.exdates || []).concat(val.split(',').map((x) => parseDateVal(x)).filter(Boolean).map((p) => p.date)); }
+      else if (key === 'STATUS') cur.status = val;
+    });
+    if (!events.length && !todos.length && lines.some((l) => l.indexOf('BEGIN:VCALENDAR') >= 0)) {
+      problems.push({ line: 1, name: '文件', msg: '没有可导入的 VEVENT / VTODO' });
+    }
+    return { events, todos, problems };
+  }
+  DS.parseICS = parseICS;
+
+  /* ---------------- import flow ---------------- */
+  DS.dataFlow = function (task) {
+    if (task === 'import') importFlow();
+    else if (task === 'export') exportICS();
+    else if (task === 'backup') exportBackup();
+    else if (task === 'restore') restoreFlow();
+  };
+
+  function importFlow() {
+    DS.pickFile('.ics', (file) => {
+      const reader = new FileReader();
+      reader.onerror = () => DS.toast('读取文件失败；请确认文件仍在本机');
+      reader.onload = () => previewImport(file.name, String(reader.result || ''));
+      reader.readAsText(file);
+    });
+  }
+
+  function previewImport(name, text) {
+    let parsed;
+    try { parsed = parseICS(text); } catch (e) { parsed = { events: [], todos: [], problems: [{ line: 1, name: '文件', msg: '无法解析：' + e.message }] }; }
+    let target = DS.D.defaultCal;
+    /* every live object already owns a stable UID (`event-<id>@dayspark`), whether or
+       not it came from an import; otherwise a re-import of our own export duplicates (I01) */
+    const seen = new Set(DS.D.importedUIDs || []);
+    DS.D.events.forEach((e) => seen.add(e.icsUid || ('event-' + e.id + '@dayspark')));
+    DS.D.todos.forEach((t) => seen.add(t.icsUid || ('todo-' + t.id + '@dayspark')));
+    parsed.events.forEach((e) => { if (e.uid) { if (seen.has(e.uid)) e.dup = true; else seen.add(e.uid); } });
+    parsed.todos.forEach((t) => { if (t.uid) { if (seen.has(t.uid)) t.dup = true; else seen.add(t.uid); } });
+    const dup = parsed.events.filter((e) => e.dup).length + parsed.todos.filter((t) => t.dup).length;
+    const unsupported = parsed.events.filter((e) => !e.dup && e.repeat && e.repeat.unsupported.length).length +
+      parsed.todos.filter((t) => !t.dup && t.repeat && t.repeat.unsupported.length).length +
+      parsed.events.filter((e) => !e.dup && e.tz === 'TZID').length;
+    const cleanE = parsed.events.filter((e) => !e.dup && !(e.repeat && e.repeat.unsupported.length) && e.tz !== 'TZID');
+    const cleanT = parsed.todos.filter((t) => !t.dup && !(t.repeat && t.repeat.unsupported.length));
+    const total = parsed.events.length + parsed.todos.length;
+    const fail = parsed.problems.length + unsupported;
+
+    const paint = () => DS.dialog({
+      title: '导入 ICS', width: 464,
+      body: '<div class="fileline">' + I('file', 14) + '<b>' + esc(name) + '</b><span>' + total + ' 个对象</span></div>' +
+        '<div class="section-h"><b>导入到日历</b></div>' +
+        '<div class="cal-list compact">' + DS.D.calendars.map((c) => '<button type="button" data-t="' + c.id + '" class="cal-item' + (c.id === target ? ' on' : '') + '"><span class="sw2"><i style="background:' + (DS.isDark() ? c.dcolor : c.color) + '"></i></span><span class="n">' + esc(c.name) + '</span>' +
+          (c.id === DS.D.defaultCal ? '<span class="def">默认</span>' : '') + (c.id === target ? '<span class="tick">' + I('check', 12) + '</span>' : '') + '</button>').join('') + '</div>' +
+        '<div class="section-h" style="margin-top:12px"><b>预览</b></div>' +
+        '<div class="imp-stats"><div class="stat"><b>' + parsed.events.length + '</b><span>日程</span></div><div class="stat"><b>' + parsed.todos.length + '</b><span>待办</span></div>' +
+        '<div class="stat warn"><b>' + dup + '</b><span>重复</span></div><div class="stat bad"><b>' + fail + '</b><span>失败/跳过</span></div></div>' +
+        (dup ? '<div class="ok-note">' + dup + ' 个对象的 UID 已存在，会被跳过，不会生成副本。</div>' : '') +
+        (unsupported ? '<div class="ok-note warn">' + unsupported + ' 个对象含原型不支持的重复规则或时区，列为失败，不会静默改义。</div>' : '') +
+        (parsed.problems.length ? '<div class="preview-issues"><div class="h"><b>问题明细</b><span>' + parsed.problems.length + '</span></div>' +
+          parsed.problems.map((p) => '<div class="issue"><b>' + esc(p.name || '对象') + '</b><span>' + esc(p.msg) + (p.line ? ' · 第 ' + p.line + ' 行' : '') + '</span></div>').join('') + '</div>' : ''),
+      foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div>' +
+        '<button class="btn primary" type="button" data-ok' + (cleanE.length + cleanT.length ? '' : ' disabled') + '>导入 ' + (cleanE.length + cleanT.length) + ' 个</button>',
+      onMount: (root, close) => {
+        root.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { target = b.dataset.t; paint(); });
+        root.querySelector('[data-c]').onclick = () => close(true);
+        root.querySelector('[data-ok]').onclick = () => { close(); runImport(name, cleanE, cleanT, target, dup, parsed.problems, total, unsupported); };
+      },
+    });
+    paint();
+  }
+
+  function runImport(name, evs, tds, target, dup, problems, total, unsupported) {
+    const added = [];
+    evs.forEach((p) => {
+      /* UTC values must be shown in local time, not stored as if they were local (I02) */
+      const shift = p.start.utc || (p.end && p.end.utc) ? localShift() : 0;
+      let startIso = p.start.date + (p.start.time ? 'T' + p.start.time : 'T00:00');
+      const allDay = !p.start.hasTime;
+      let endIso;
+      if (allDay) endIso = (p.end ? U.addD(p.end.date, -1) : p.start.date) + 'T23:59';
+      else if (p.end) endIso = p.end.date + 'T' + (p.end.time || p.start.time || '10:00');
+      else endIso = p.start.date + 'T' + U.clock(U.mins(p.start.time || '09:00') + 60);
+      if (shift) {
+        const s2 = U.stampAddMin(startIso, shift);
+        const e2 = U.stampAddMin(endIso, shift);
+        startIso = s2; endIso = e2;
+      }
+      if (endIso < startIso) endIso = allDay ? startIso : U.stampAddMin(startIso, 60);
+      const e = {
+        id: DS.uid('e'), title: p.summary || '未命名日程', notes: p.desc || '', loc: p.loc || '', cal: target, tags: [],
+        start: startIso, end: endIso, allDay,
+        repeat: p.repeat ? { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: p.repeat.byWeekday || [], until: p.repeat.until || null } : null,
+        reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: U.stampAddMin(startIso, -(r.minsBefore || 0) || 0) })),
+        exdates: p.exdates || [], attach: [], icsUid: p.uid,
+      };
+      if (e.repeat) e.occStart = p.start.date;
+      DS.D.events.push(e);
+      added.push({ kind: 'event', obj: e, uid: p.uid });
+    });
+    tds.forEach((p) => {
+      const src = p.due || p.start;
+      const due = src ? { hasTime: !!src.hasTime, date: src.date, time: src.hasTime ? src.time : null } : { hasTime: false, date: null, time: null };
+      const base = src ? U.stamp(src.date, src.hasTime ? src.time : '09:00') : (U.TODAY + 'T09:00');
+      const t = {
+        id: DS.uid('t'), title: p.summary || '未命名待办', notes: p.desc || '', cal: target, priority: 0, tags: [],
+        due, repeat: p.repeat ? { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: p.repeat.byWeekday || [], until: p.repeat.until || null } : null,
+        allocs: [], reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: U.stampAddMin(base, -(r.minsBefore || 0)) })),
+        subtasks: [], attach: [], done: p.status === 'COMPLETED', doneAt: p.status === 'COMPLETED' ? U.TODAY : null, icsUid: p.uid,
+      };
+      if (t.repeat) { t.occStart = due.date || U.TODAY; t.occDone = {}; }
+      DS.D.todos.push(t);
+      added.push({ kind: 'todo', obj: t, uid: p.uid });
+    });
+    /* record only the UIDs actually written; skipped duplicates/unsupported rows never enter */
+    DS.D.importedUIDs = Array.from(new Set([].concat(DS.D.importedUIDs || [], added.map((a) => a.uid).filter(Boolean))));
+    DS.persist(); DS.render();
+    resultImport(name, added, dup, problems, total, unsupported);
+  }
+
+  function resultImport(name, added, dup, problems, total, unsupported) {
+    const nE = added.filter((a) => a.kind === 'event').length;
+    const nT = added.filter((a) => a.kind === 'todo').length;
+    const fail = problems.length + (unsupported || 0);
+    DS.dialog({
+      title: '导入完成', width: 444,
+      body: '<div class="fileline">' + I('file', 14) + '<b>' + esc(name) + '</b><span>' + total + ' 个对象</span></div>' +
+        '<div class="imp-stats"><div class="stat ok"><b>' + (nE + nT) + '</b><span>已导入</span></div>' +
+        '<div class="stat warn"><b>' + dup + '</b><span>跳过重复</span></div>' +
+        '<div class="stat bad"><b>' + fail + '</b><span>失败</span></div></div>' +
+        (problems.length ? '<div class="preview-issues"><div class="h"><b>失败明细</b><span>' + problems.length + '</span></div>' +
+          problems.map((p) => '<div class="issue"><b>' + esc(p.name || '对象') + '</b><span>' + esc(p.msg) + '</span></div>').join('') + '</div>' :
+          '<div class="ok-note ok">全部可处理对象都已导入，没有失败项。</div>') +
+        '<div class="ok-note">重复判定按稳定 UID；同一文件再次导入不会生成第二份。</div>',
+      foot: '<div class="sp"></div><button class="btn primary" type="button" data-ok>完成</button>',
+      onMount: (root, close) => { root.querySelector('[data-ok]').onclick = () => close(); },
+    });
+  }
+
+  /* ---------------- export ICS ---------------- */
+  function exportICS() {
+    DS.dialog({
+      title: '导出 ICS', width: 404,
+      body: '<p class="p-note">导出全部日程与待办为 .ics 文件，可在其他日历应用里打开。</p>' +
+        '<div class="ok-note">附件与计划执行不包含在 ICS 里；重复规则只导出原型原生支持的类型。</div>',
+      foot: '<button class="btn" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>导出</button>',
+      onMount: (root, close) => {
+        root.querySelector('[data-c]').onclick = () => close(true);
+        root.querySelector('[data-ok]').onclick = () => {
+          download('dayspark-' + U.TODAY + '.ics', DS.buildICS(), 'text/calendar;charset=utf-8');
+          close();
+          DS.toast('已导出 ' + DS.D.events.length + ' 个日程、' + DS.D.todos.filter((t) => !t.parentId).length + ' 条待办');
+        };
+      },
+    });
+  }
+
+  /* ---------------- backup ---------------- */
+  function exportBackup() {
+    const text = JSON.stringify({
+      app: 'DaySpark', version: 'R9.1', exportedAt: U.TODAY + 'T' + U.clock(U.nowMin()),
+      data: {
+        todos: DS.D.todos, events: DS.D.events, calendars: DS.D.calendars, tags: DS.D.tags, trash: DS.D.trash,
+        defaultCal: DS.D.defaultCal, importedUIDs: DS.D.importedUIDs,
+      },
+    }, null, 2);
+    download('dayspark-backup-' + U.TODAY + '.json', text, 'application/json');
+    DS.toast('已导出备份：' + DS.D.todos.filter((t) => !t.parentId).length + ' 条待办、' + DS.D.events.length + ' 个日程');
+  }
 
   function download(name, text, mime) {
     const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
@@ -65,308 +341,77 @@
     const a = document.createElement('a');
     a.href = url; a.download = name; a.style.display = 'none';
     document.body.appendChild(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 800);
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 900);
   }
-
-  /* ---------------- ICS parse ---------------- */
-  function unfold(text) { return text.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').split(/\r\n|\n|\r/); }
-  function unescICS(s) { return s.replace(/\\n/g, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\'); }
-  function parseDateVal(v) {
-    const m = String(v).match(/(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);
-    if (!m) return null;
-    const iso = m[1] + '-' + m[2] + '-' + m[3];
-    const hasTime = !!m[4];
-    return { date: iso, time: hasTime ? m[4] + ':' + m[5] : null, hasTime };
-  }
-
-  function parseICS(text) {
-    const lines = unfold(text);
-    const events = [], todos = [], problems = [];
-    let cur = null, kind = null, inAlarm = false;
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trim();
-      if (!line) continue;
-      if (line === 'BEGIN:VEVENT') { cur = {}; kind = 'event'; inAlarm = false; continue; }
-      if (line === 'BEGIN:VTODO') { cur = {}; kind = 'todo'; continue; }
-      if (line === 'BEGIN:VALARM') { inAlarm = true; continue; }
-      if (line === 'END:VALARM') { inAlarm = false; continue; }
-      if (line === 'END:VEVENT' || line === 'END:VTODO') {
-        if (cur) {
-          if (!cur.uid) problems.push({ line: i + 1, msg: (kind === 'event' ? '日程' : '待办') + '缺少 UID，已跳过' });
-          else if (kind === 'event' && !cur.start) problems.push({ line: i + 1, msg: '「' + (cur.summary || '未命名') + '」缺少开始时间' });
-          else if (kind === 'todo' && !cur.due && !cur.start) problems.push({ line: i + 1, msg: '「' + (cur.summary || '未命名') + '」缺少截止或开始时间' });
-          else if (kind === 'event') events.push(cur); else todos.push(cur);
-        }
-        cur = null; kind = null; continue;
-      }
-      if (!cur) continue;
-      const idx = line.indexOf(':');
-      if (idx < 0) continue;
-      const left = line.slice(0, idx), val = line.slice(idx + 1);
-      const [key, ...params] = left.split(';');
-      const K = key.toUpperCase();
-      if (inAlarm) {
-        if (K === 'TRIGGER') {
-          const m = val.match(/-?PT(\d+)M/); if (m) (cur.reminders = cur.reminders || []).push({ id: DS.uid('r'), offset: +m[1] });
-        }
-        continue;
-      }
-      if (K === 'UID') cur.uid = val;
-      else if (K === 'SUMMARY') cur.summary = unescICS(val);
-      else if (K === 'DESCRIPTION') cur.desc = unescICS(val);
-      else if (K === 'LOCATION') cur.loc = unescICS(val);
-      else if (K === 'DTSTART') { const p = parseDateVal(val); if (p) cur.start = p; cur.startTz = params.join('').includes('Z'); }
-      else if (K === 'DTEND') { const p = parseDateVal(val); if (p) cur.end = p; }
-      else if (K === 'DUE') { const p = parseDateVal(val); if (p) cur.due = p; }
-      else if (K === 'RRULE') { const m = val.match(/FREQ=(\w+)/); if (m) cur.rrule = m[1]; }
-      else if (K === 'EXDATE') { const parts = val.split(','); cur.exdates = parts.map((v) => parseDateVal(v)).filter(Boolean).map((p) => p.date); }
-      else if (K === 'STATUS') cur.status = val;
-      else if (K === 'SUMMARY;LANGUAGE') cur.summary = unescICS(val);
-    }
-    if (!events.length && !todos.length && lines.some((l) => l.includes('BEGIN:VCALENDAR'))) {
-      problems.push({ line: 1, msg: '文件里没有可导入的 VEVENT / VTODO' });
-    }
-    return { events, todos, problems };
-  }
-
-  DS.parseICS = parseICS;
-
-  /* ---------------- import flow ---------------- */
-  DS.dataFlow = function (task) {
-    if (task === 'import') startImport();
-    else if (task === 'export') {
-      const n = DS.D.events.length;
-      const m = DS.D.todos.filter((t) => t.due && t.due.kind !== 'none').length;
-      DS.dialog({
-        title: '导出 ICS', width: 420,
-        body: '<p style="margin:0 0 10px;font-size:12.5px;line-height:1.7;color:var(--muted)">导出当前本地数据里的所有日程与带截止的待办。</p>' +
-          '<div class="ics-sum" style="grid-template-columns:1fr 1fr"><div class="kv"><div class="k">日程</div><div class="v">' + n + '</div></div><div class="kv"><div class="k">待办（含截止）</div><div class="v">' + m + '</div></div></div>' +
-          '<div class="ok-note">重复日程带 RRULE 与 EXDATE；全天日程写 VALUE=DATE，不靠 00:00 推断。</div>',
-        foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>' + I('download', 13) + '下载 .ics</button>',
-        onMount: (r, close) => {
-          r.querySelector('[data-c]').onclick = () => close(true);
-          r.querySelector('[data-ok]').onclick = () => {
-            close();
-            download('dayspark-' + U.TODAY + '.ics', DS.buildICS(), 'text/calendar;charset=utf-8');
-            DS.toast('已导出 ' + n + ' 个日程与 ' + m + ' 条待办');
-          };
-        },
-      });
-    } else if (task === 'backup') backupFlow();
-    else if (task === 'restore') restoreFlow();
-  };
-
-  function startImport() {
-    DS.pickFile('.ics,.ical,.ifb', (file) => {
-      const reader = new FileReader();
-      reader.onload = () => previewImport(file.name, String(reader.result || ''));
-      reader.onerror = () => DS.toast('读取文件失败，请重试');
-      reader.readAsText(file);
-    });
-  }
-
-  function previewImport(name, text) {
-    let parsed;
-    try { parsed = parseICS(text); } catch (e) { parsed = { events: [], todos: [], problems: [{ line: 1, msg: '无法解析：' + e.message }] }; }
-    const seen = new Set(DS.D.importedUIDs || []);
-    DS.D.events.forEach((e) => { if (e.icsUid) seen.add(e.icsUid); });
-    DS.D.todos.forEach((t) => { if (t.icsUid) seen.add(t.icsUid); });
-    const dupEvents = parsed.events.filter((e) => seen.has(e.uid));
-    const dupTodos = parsed.todos.filter((t) => seen.has(t.uid));
-    const freshE = parsed.events.filter((e) => !seen.has(e.uid));
-    const freshT = parsed.todos.filter((t) => !seen.has(t.uid));
-    let target = DS.D.defaultCal;
-    const paint = () => {
-      const dup = dupEvents.length + dupTodos.length, ok = freshE.length + freshT.length, bad = parsed.problems.length;
-      const step = (i) => '<div class="stepper">' + ['选文件', '选日历', '预览', '导入', '结果'].map((l, j) =>
-        '<span class="step' + (j < i ? ' done' : j === i ? ' on' : '') + '"><span class="n">' + (j < i ? '✓' : j + 1) + '</span>' + l + '</span>' + (j < 4 ? '<span class="ln"></span>' : '')).join('') + '</div>';
-      DS.dialog({
-        title: '导入 ICS', width: 520, body: step(2) +
-          '<div class="ics-file">' + I('file', 14) + '<span style="flex:1;min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b><span style="font-size:10.5px;color:var(--muted)">' + (text.length / 1024).toFixed(1) + ' KB · ' + (parsed.events.length + parsed.todos.length) + ' 个对象</span></span>' +
-          '<button class="btn sm" type="button" data-re>换一个文件</button></div>' +
-          '<div class="section-h" style="margin-top:14px"><b>目标日历</b></div><div class="quick">' +
-          DS.D.calendars.map((c) => '<button type="button" data-tc="' + c.id + '"' + (target === c.id ? ' class="on"' : '') + '><span style="width:7px;height:7px;border-radius:50%;background:' + (DS.isDark() ? c.dcolor : c.color) + ';display:inline-block"></span>' + esc(c.name) + '</button>').join('') + '</div>' +
-          '<div class="section-h" style="margin-top:14px"><b>预览</b></div>' +
-          '<div class="ics-sum">' +
-          '<div class="kv ok"><div class="k">可导入</div><div class="v">' + ok + '</div></div>' +
-          '<div class="kv"><div class="k">日程</div><div class="v">' + freshE.length + '</div></div>' +
-          '<div class="kv"><div class="k">待办</div><div class="v">' + freshT.length + '</div></div>' +
-          '<div class="kv warn"><div class="k">重复跳过</div><div class="v">' + dup + '</div></div>' +
-          '<div class="kv ' + (bad ? 'err' : '') + '"><div class="k">失败</div><div class="v">' + bad + '</div></div>' +
-          '</div>' +
-          (parsed.problems.length ? '<div class="ics-errs">' + parsed.problems.slice(0, 6).map((p) => '<div class="ics-err">' + I('alert', 12) + '<span class="tt"><b>第 ' + p.line + ' 行</b><div class="l">' + esc(p.msg) + '</div></span></div>').join('') + '</div>' : '') +
-          (dup ? '<div class="ok-note">同一个 ICS 再次导入会自动识别并跳过重复（按稳定的 UID），不会复制第二份。重复项会在确认后一并计入结果。</div>' : '') +
-          (parsed.problems.length ? '<div class="ok-note" style="color:var(--err)">部分失败不会被挤成一句 toast；导入后会逐条列出。</div>' : ''),
-        foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok' + (ok || dup ? '' : ' disabled') + '>导入 ' + ok + ' 个对象</button>',
-        onMount: (r, close) => {
-          r.querySelectorAll('[data-tc]').forEach((b) => b.onclick = () => { target = b.dataset.tc; paint(); });
-          r.querySelector('[data-re]').onclick = () => { close(); startImport(); };
-          r.querySelector('[data-c]').onclick = () => close(true);
-          const okBtn = r.querySelector('[data-ok]');
-          if (!(ok || dup)) return;
-          okBtn.onclick = () => {
-            close();
-            const importedE = importEvents(freshE, target);
-            const importedT = importTodos(freshT, target);
-            DS.D.importedUIDs = Array.from(new Set((DS.D.importedUIDs || []).concat(parsed.events.map((e) => e.uid), parsed.todos.map((t) => t.uid))));
-            DS.persist(); DS.render();
-            resultImport(name, importedE, importedT, dup, parsed.problems, target);
-          };
-        },
-      });
-    };
-    paint();
-  }
-
-    function importEvents(list, cal) {
-    const names = new Set(DS.D.events.map((e) => e.title + '|' + e.start));
-    const added = [];
-    list.forEach((p) => {
-      const startIso = p.start.date + (p.start.time ? 'T' + p.start.time : 'T00:00');
-      const allDay = !p.start.hasTime;
-      let endIso;
-      if (allDay) {
-        endIso = (p.end ? U.addD(p.end.date, -1) : p.start.date) + 'T23:59';
-        if (endIso < startIso) endIso = p.start.date + 'T23:59';
-      } else if (p.end) {
-        endIso = p.end.date + 'T' + (p.end.time || p.start.time || '10:00');
-      } else {
-        endIso = p.start.date + 'T' + U.clock(U.mins(p.start.time || '09:00') + 60);
-      }
-      const sig = (p.summary || '未命名') + '|' + startIso;
-      if (names.has(sig)) return;
-      names.add(sig);
-      const e = {
-        id: DS.uid('e'), title: p.summary || '未命名日程', notes: p.desc || '', loc: p.loc || '', cal, tags: [],
-        start: startIso, end: endIso, allDay,
-        repeat: p.rrule === 'DAILY' ? 'daily' : p.rrule === 'WEEKLY' ? 'weekly' : p.rrule === 'MONTHLY' ? 'monthly' : 'none',
-        reminders: p.reminders || [], exdates: p.exdates || [], attach: [], icsUid: p.uid,
-      };
-      if (e.repeat !== 'none') { e.occStart = p.start.date; if (allDay) e.seriesEnd = endIso.slice(0, 10); }
-      DS.D.events.push(e);
-      added.push(e);
-    });
-    return added;
-  }
-  function importTodos(list, cal) {
-    const added = [];
-    list.forEach((p) => {
-      const dueSrc = p.due || p.start;
-      const due = dueSrc && dueSrc.date ? { kind: dueSrc.hasTime ? 'datetime' : 'date', date: dueSrc.date, time: dueSrc.hasTime ? dueSrc.time : null } : { kind: 'none', date: null, time: null };
-      const t = { id: DS.uid('t'), title: p.summary || '未命名待办', notes: p.desc || '', cal, priority: 0, tags: [],
-        due, repeat: p.rrule === 'DAILY' ? 'daily' : p.rrule === 'WEEKLY' ? 'weekly' : 'none',
-        allocs: [], reminders: p.reminders || [], subtasks: [], attach: [], done: p.status === 'COMPLETED', icsUid: p.uid };
-      DS.D.todos.push(t); added.push(t);
-    });
-    return added;
-  }
-
-  function resultImport(name, evs, tds, dup, problems, cal) {
-    const total = evs.length + tds.length;
-    DS.dialog({
-      title: '导入结果', width: 520,
-      body: '<div class="stepper">' + ['选文件', '选日历', '预览', '导入', '结果'].map((l, j) =>
-        '<span class="step' + (j < 4 ? ' done' : ' on') + '"><span class="n">' + (j < 4 ? '✓' : 5) + '</span>' + l + '</span>' + (j < 4 ? '<span class="ln"></span>' : '')).join('') + '</div>' +
-        '<div class="ics-sum" style="grid-template-columns:repeat(4,1fr)">' +
-        '<div class="kv ok"><div class="k">已导入</div><div class="v">' + total + '</div></div>' +
-        '<div class="kv"><div class="k">日程</div><div class="v">' + evs.length + '</div></div>' +
-        '<div class="kv"><div class="k">待办</div><div class="v">' + tds.length + '</div></div>' +
-        '<div class="kv warn"><div class="k">跳过重复</div><div class="v">' + dup + '</div></div></div>' +
-        '<div style="display:flex;align-items:center;gap:7px;margin-top:10px;font-size:11px;color:var(--muted)"><span style="width:7px;height:7px;border-radius:50%;background:' + DS.cat(cal).col + '"></span>目标日历：' + esc(DS.calName(cal)) + '</div>' +
-        (problems.length ? '<div class="ics-errs" style="margin-top:12px"><div style="padding:8px 11px;border-bottom:1px solid var(--line2);font-size:11px;font-weight:600;color:var(--err)">失败明细 · ' + problems.length + ' 项</div>' +
-          problems.map((p) => '<div class="ics-err">' + I('alert', 12) + '<span class="tt"><b>第 ' + p.line + ' 行</b><div class="l">' + esc(p.msg) + '</div></span></div>').join('') + '</div>' : '') +
-        '<div class="ok-note">重复项已按 UID 跳过。原文件中无法解析的对象没有写入。</div>',
-      foot: '<div class="sp"></div><button class="btn primary" type="button" data-ok>完成</button>',
-      onMount: (r, close) => { r.querySelector('[data-ok]').onclick = () => close(); },
-    });
-  }
-
-  /* ---------------- backup ---------------- */
-  function backupFlow() {
-    const payload = { app: 'DaySpark', version: 'R9.1', exportedAt: new Date().toISOString(), counts: {}, data: cloneData() };
-    const t = DS.D.todos.length, e = DS.D.events.length, a = DS.D.todos.reduce((n, x) => n + (x.allocs || []).length, 0);
-    DS.dialog({
-      title: '导出 DaySpark Backup', width: 440,
-      body: '<p style="margin:0 0 10px;font-size:12.5px;line-height:1.7;color:var(--muted)">完整迁移用备份，不是 ICS。包含对象身份、系列与实例状态。</p>' +
-        '<div class="ics-sum" style="grid-template-columns:repeat(3,1fr)"><div class="kv"><div class="k">待办</div><div class="v">' + t + '</div></div><div class="kv"><div class="k">日程</div><div class="v">' + e + '</div></div><div class="kv"><div class="k">计划执行</div><div class="v">' + a + '</div></div></div>' +
-        '<div class="det-list" style="margin-top:12px">' + [
-          ['待办与子任务', '含完成状态与重复实例状态', true], ['日程与重复', '含 EXDATE 与系列范围', true],
-          ['计划执行 TaskAllocation', '含本次执行时段', true], ['标签 / 日历 / 默认日历', '含 identity 与颜色', true],
-          ['提醒（多条）', '绝对触发时间', true], ['附件', '只含索引与远端状态；二进制不进入备份', false]].map(([n, d, ok]) =>
-          '<div class="det-li ' + (ok ? 'ok' : 'bad') + '"><span class="i">' + I(ok ? 'check' : 'alert', 12) + '</span><span class="tt"><b>' + n + '</b><span>' + d + '</span></span></div>').join('') + '</div>' +
-        '<div class="ok-note">附件二进制不在备份内，所以界面不宣称「完整备份」。</div>',
-      foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>' + I('download', 13) + '下载 .json</button>',
-      onMount: (r, close) => {
-        r.querySelector('[data-c]').onclick = () => close(true);
-        r.querySelector('[data-ok]').onclick = () => {
-          close();
-          const json = JSON.stringify(payload, null, 2);
-          download('dayspark-backup-' + U.TODAY + '.json', json, 'application/json');
-          DS.D.meta.backupAt = U.TODAY + ' ' + U.clock(U.nowMin());
-          DS.persist(); DS.render();
-          DS.toast('备份已下载（' + (json.length / 1024).toFixed(0) + ' KB）');
-        };
-      },
-    });
-  }
-
-    function cloneData() { return JSON.parse(JSON.stringify({ todos: DS.D.todos, events: DS.D.events, tags: DS.D.tags, calendars: DS.D.calendars, defaultCal: DS.D.defaultCal, trash: DS.D.trash, importedUIDs: DS.D.importedUIDs })); }
 
   function restoreFlow() {
     DS.pickFile('.json', (file) => {
       const reader = new FileReader();
-      reader.onload = () => {
-        let obj;
-        try { obj = JSON.parse(String(reader.result || '{}')); } catch (e) {
-          DS.dialog({ title: '无法恢复', width: 400, body: '<p style="margin:0;font-size:12.5px;line-height:1.7;color:var(--err)">这个文件不是有效的 JSON 备份：' + esc(e.message) + '</p><div class="ok-note">没有写入任何数据。原数据保持原样。</div>', foot: '<div class="sp"></div><button class="btn" type="button" data-c>关闭</button>', onMount: (r, c) => r.querySelector('[data-c]').onclick = () => c() });
-          return;
-        }
-        if (obj.app !== 'DaySpark' || !obj.data || !Array.isArray(obj.data.todos)) {
-          DS.dialog({ title: '无法恢复', width: 400, body: '<p style="margin:0 0 8px;font-size:12.5px;line-height:1.7;color:var(--err)">文件缺少 DaySpark 备份标识或数据结构不完整。</p><div class="ok-note">校验失败，未写入任何数据。</div>', foot: '<div class="sp"></div><button class="btn" type="button" data-c>关闭</button>', onMount: (r, c) => r.querySelector('[data-c]').onclick = () => c() });
-          return;
-        }
-        confirmRestore(obj, file.name);
-      };
+      reader.onerror = () => DS.toast('读取备份失败；请确认文件仍在本机');
+      reader.onload = () => validateBackup(file.name, String(reader.result || ''));
       reader.readAsText(file);
     });
   }
 
-    function confirmRestore(obj, filename) {
-    const c = obj.counts && Object.keys(obj.counts).length ? obj.counts : { 待办: obj.data.todos.length, 日程: obj.data.events.length };
+  function validateBackup(name, text) {
+    let parsed;
+    try { parsed = JSON.parse(text); } catch (e) {
+      DS.dialog({ title: '备份文件无效', width: 420, body: '<div class="field-err" role="alert">不是有效的 JSON：' + esc(e.message) + '。当前数据没有被修改。</div>', foot: '<button class="btn primary" type="button" data-ok>知道了</button>', onMount: (r, c) => { r.querySelector('[data-ok]').onclick = () => c(); } });
+      return;
+    }
+    const d = parsed && parsed.data;
+    const errs = [];
+    if (!parsed || parsed.app !== 'DaySpark') errs.push('缺少 DaySpark 标识');
+    if (!d) errs.push('缺少 data 结构');
+    else {
+      if (!Array.isArray(d.todos)) errs.push('todos 不是数组');
+      if (!Array.isArray(d.events)) errs.push('events 不是数组');
+      if (!Array.isArray(d.calendars) || !d.calendars.length) errs.push('缺少 calendars');
+      if (!Array.isArray(d.tags)) errs.push('缺少 tags');
+      if (!d.defaultCal) errs.push('缺少 defaultCal');
+    }
+    if (errs.length) {
+      DS.dialog({
+        title: '备份无法恢复', width: 440,
+        body: '<div class="field-err" role="alert">这个文件不是完整的 R9.1 备份。当前数据没有被修改。</div>' +
+          '<div class="preview-issues"><div class="h"><b>问题</b><span>' + errs.length + '</span></div>' + errs.map((e) => '<div class="issue"><span>' + esc(e) + '</span></div>').join('') + '</div>',
+        foot: '<div class="sp"></div><button class="btn primary" type="button" data-ok>关闭</button>',
+        onMount: (r, c) => { r.querySelector('[data-ok]').onclick = () => c(); },
+      });
+      return;
+    }
+    const sum = {
+      todos: d.todos.filter((t) => !t.parentId).length,
+      events: d.events.length, calendars: d.calendars.length, tags: d.tags.length, trash: (d.trash || []).length,
+      allocs: d.todos.reduce((n, t) => n + (t.allocs || []).length, 0),
+      reminders: d.todos.reduce((n, t) => n + (t.reminders || []).length, 0) + d.events.reduce((n, t) => n + (t.reminders || []).length, 0),
+      exportedAt: parsed.exportedAt || '未知',
+    };
     DS.dialog({
-      title: '恢复 Backup', width: 460,
-      body: '<div class="stepper">' + ['选文件', '校验', '摘要', '确认', '恢复'].map((l, j) =>
-        '<span class="step' + (j < 3 ? ' done' : j === 3 ? ' on' : '') + '"><span class="n">' + (j < 3 ? '✓' : 4) + '</span>' + l + '</span>' + (j < 4 ? '<span class="ln"></span>' : '')).join('') + '</div>' +
-        '<div class="det-list" style="margin-top:12px">' + [
-          ['版本', obj.version || '未知', true], ['导出于', esc((obj.exportedAt || '').replace('T', ' ').slice(0, 16)), true],
-          ['待办', String(obj.data.todos.length), true], ['日程', String(obj.data.events.length), true],
-          ['标签 / 日历', String((obj.data.tags || []).length) + ' / ' + String((obj.data.calendars || []).length), true],
-          ['回收站', String((obj.data.trash || []).length), true]].map(([n, v, ok]) =>
-          '<div class="det-li ' + (ok ? 'ok' : 'bad') + '"><span class="i">' + I(ok ? 'check' : 'alert', 12) + '</span><span class="tt"><b>' + n + '</b><span>' + v + '</span></span></div>').join('') + '</div>' +
-        '<div class="page-card" style="margin-top:12px;border-color:var(--warn-soft);background:var(--warn-soft);color:var(--warn);font-size:11.5px;line-height:1.6">这不是「合并」。恢复会用备份内容替换本机当前的待办、日程、标签、日历、回收站与默认日历。当前数据会先作为一份快照留在回收站，可撤销。</div>' +
-        '<div class="ok-note">文件：' + esc(filename) + ' · ' + (JSON.stringify(obj).length / 1024).toFixed(1) + ' KB</div>',
-      foot: '<button class="btn ghost" type="button" data-c>取消</button><div class="sp"></div><button class="btn danger" type="button" data-ok>确认恢复</button>',
-      onMount: (r, close) => {
-        r.querySelector('[data-c]').onclick = () => close(true);
-        r.querySelector('[data-ok]').onclick = () => {
+      title: '恢复备份', width: 460,
+      body: '<div class="fileline">' + I('archive', 14) + '<b>' + esc(name) + '</b><span>' + esc(String(sum.exportedAt).replace('T', ' ')) + '</span></div>' +
+        '<div class="section-h"><b>这份备份包含</b></div>' +
+        '<div class="kvx"><div class="kv"><span class="k">待办</span><span class="v">' + sum.todos + '</span></div>' +
+        '<div class="kv"><span class="k">日程</span><span class="v">' + sum.events + '</span></div>' +
+        '<div class="kv"><span class="k">计划执行</span><span class="v">' + sum.allocs + ' 段</span></div>' +
+        '<div class="kv"><span class="k">提醒</span><span class="v">' + sum.reminders + ' 条</span></div>' +
+        '<div class="kv"><span class="k">日历 / 标签</span><span class="v">' + sum.calendars + ' / ' + sum.tags + '</span></div>' +
+        '<div class="kv"><span class="k">回收站</span><span class="v">' + sum.trash + '</span></div></div>' +
+        '<div class="warn-box">恢复会用这份备份替换当前全部数据。当前数据不会进入回收站；替换前请先导出自己的备份。</div>' +
+        '<div class="ok-note">附件二进制不含在备份里；恢复后附件只保留文件名与大小。</div>',
+      foot: '<button class="btn" type="button" data-c>取消</button><div class="sp"></div><button class="btn danger" type="button" data-ok>替换当前数据</button>',
+      onMount: (root, close) => {
+        root.querySelector('[data-c]').onclick = () => close(true);
+        root.querySelector('[data-ok]').onclick = () => {
           close();
-          const snapshot = cloneData();
-          const d = obj.data;
-          DS.D.todos = d.todos; DS.D.events = d.events; DS.D.tags = d.tags || []; DS.D.calendars = d.calendars || []; DS.D.defaultCal = d.defaultCal || (d.calendars && d.calendars[0] && d.calendars[0].id) || 'personal';
-          DS.D.trash = d.trash || []; DS.D.importedUIDs = d.importedUIDs || [];
-          S.detail = null; S.browse = U.TODAY;
-          DS.persist(); DS.render();
-          DS.dialog({ title: '恢复完成', width: 400, body: '<p style="margin:0;font-size:12.5px;line-height:1.7">已从备份恢复 <b>' + DS.D.todos.length + '</b> 条待办、<b>' + DS.D.events.length + '</b> 个日程。</p><div class="ok-note">当前视图已回到今天。</div>', foot: '<div class="sp"></div><button class="btn primary" type="button" data-c>完成</button>', onMount: (r2, c2) => r2.querySelector('[data-c]').onclick = () => c2() });
-          DS.toast('已从备份恢复', '撤销', () => {
-            DS.D.todos = snapshot.todos; DS.D.events = snapshot.events; DS.D.tags = snapshot.tags; DS.D.calendars = snapshot.calendars;
-            DS.D.defaultCal = snapshot.defaultCal; DS.D.trash = snapshot.trash; DS.D.importedUIDs = snapshot.importedUIDs;
-            DS.persist(); DS.render();
+          DS.confirmAction('确认替换全部数据？', '当前 ' + DS.D.todos.filter((t) => !t.parentId).length + ' 条待办与 ' + DS.D.events.length + ' 个日程会被这份备份覆盖。', '替换', () => {
+            const before = DS.snapshot();
+            DS.applyData(JSON.parse(JSON.stringify(d)));
+            DS.render();
+            DS.toast('已恢复备份', '撤销本次恢复', () => { DS.applyData(before); DS.render(); DS.toast('已回到恢复前的数据'); });
           });
         };
       },
     });
   }
-
-  /* data view (desktop page used when Settings Data selected — the flow opens dialogs) */
-  DS.dataPageNote = function () { return ''; };
 })();
