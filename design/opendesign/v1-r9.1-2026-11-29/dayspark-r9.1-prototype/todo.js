@@ -54,12 +54,15 @@
     const on = S.exp['todo:' + key] === undefined ? def : S.exp['todo:' + key];
     return '<button class="grp" type="button" data-tg="' + key + '" aria-expanded="' + on + '">' + I('chevR', 11) +
       '<span>' + label + '</span><span class="ct">' + list.length + '</span></button>' +
-      (on ? list.map((t) => DS.todoRowHTML(t, opts.date ? { date: opts.date } : {})).join('') : '');
+      (on ? list.map((t) => DS.todoRowHTML(t, opts.date ? { date: opts.date, group: key } : { group: key })).join('') : '');
   }
 
   /* §8.4: just-completed rows stay in place for ~5s, rendered completed */
+  /* U115: a pinned row is still subject to the active calendar/tag filter —
+     completing an item must never make it punch through the filter it fails. */
   function recentFor(groupKey, date) {
-    return (DS.recentDone(date) || []).filter((r) => r.group === groupKey).map((r) => DS.todo(r.id)).filter(Boolean);
+    return (DS.recentDone(date) || []).filter((r) => r.group === groupKey)
+      .map((r) => DS.todo(r.id)).filter((t) => t && pass(t));
   }
 
   function listHTML() {
@@ -111,11 +114,15 @@
           const at = a.due.hasTime ? a.due.time : '23:59', bt = b.due.hasTime ? b.due.time : '23:59';
           return at === bt ? b.priority - a.priority : at.localeCompare(bt);
         });
-      const pinned = recent.map((r) => DS.todo(r.id)).filter((t) => t && onDay(t));
-      const done = DS.D.todos.filter((t) => !t.parentId && onDay(t) && DS.isDone(t, date) && (t.repeat || t.done) && !recent.some((r) => r.id === t.id)).filter(pass);
-      out = arr.map((t) => DS.todoRowHTML(t, t.repeat ? { date } : {})).join('') +
-        pinned.map((t) => DS.todoRowHTML(t, { done: DS.isDone(t, t.repeat ? date : undefined), date: t.repeat ? date : null })).join('') +
-        (done.length ? group('done', '已完成', done, { open: false, done: true, date }) : '');
+      /* U114/U116: the record carries the surface date; the pinned list and the
+         active list never both contain the same object. */
+      const pinned = recent.filter((r) => (r.date || r.occ || null) === date)
+        .map((r) => ({ r, t: DS.todo(r.id) })).filter((x) => x.t && onDay(x.t) && pass(x.t));
+      const pinIds = pinned.map((x) => x.t.id);
+      const done = DS.D.todos.filter((t) => !t.parentId && onDay(t) && DS.isDone(t, date) && (t.repeat || t.done) && !pinIds.includes(t.id)).filter(pass);
+      out = arr.filter((t) => !pinIds.includes(t.id)).map((t) => DS.todoRowHTML(t, t.repeat ? { date, group: 'today' } : { group: 'today' })).join('') +
+        pinned.map((x) => DS.todoRowHTML(x.t, { done: DS.isDone(x.t, x.t.repeat ? date : undefined), date: x.r.occ || x.r.date || null, group: x.r.group })).join('') +
+        (S.showDone !== false && done.length ? group('done', '已完成', done, { open: false, done: true, date }) : '');
     }
     if (!out) {
       out = S.todoMode === 'due'

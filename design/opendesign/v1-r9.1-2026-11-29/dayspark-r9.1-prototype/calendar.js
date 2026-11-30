@@ -67,7 +67,7 @@
         const total = blocks.length;
         const shown = blocks.slice(0, 3);
         let items = shown.map((b) => b.type === 'event'
-          ? '<button class="mcel ev" type="button" style="' + DS.catVars(b.cal) + '" data-ev="' + b.ref.id + '" data-evdate="' + d + '">' + esc(b.title) + '</button>'
+          ? '<button class="mcel ev" type="button" style="' + DS.catVars(b.cal) + '" data-ev="' + b.ref.id + '" data-evdate="' + ((b.occStart) || d) + '">' + esc(b.title) + '</button>'
           : '<button class="mcel alloc" type="button" style="' + DS.catVars(b.cal) + '" data-td="' + b.ref.id + '" data-tddate="' + d + '" data-alloc="' + (b.alloc && b.alloc.id || '') + '" data-occ="' + (b.alloc && b.alloc.occDate || '') + '"><span class="sq"></span>' + b.start + ' ' + esc(b.title) + '</button>').join('');
         if (total > 3) items += '<span class="mc-more">+' + (total - 3) + '</span>';
         return '<div class="mc' + (out ? ' out' : '') + (d === S.browse ? ' sel' : '') + (d === U.TODAY ? ' today' : '') + '" data-mday="' + d + '" role="button" tabindex="0" aria-label="' + U.ymd(d) + '">' +
@@ -82,9 +82,9 @@
     return '<div class="agenda"><div class="ag-h"><b>' + U.md(S.browse) + '</b><span class="wd">周' + U.wd(S.browse) + '</span><div class="sp"></div>' +
       '<button class="btn sm" type="button" data-dayview>日视图 ' + I('chevR', 11) + '</button></div>' +
       '<div class="ag-scroll" data-agscroll>' + (ag.length ? ag.map((a) => {
-        if (a.kind === 'event') return '<button class="ag-row" type="button" style="' + DS.catVars(a.ev.cal) + '" data-ev="' + a.ev.id + '" data-evdate="' + S.browse + '"><span class="t">' + (a.allDay ? '全天' : a.at) + '</span>' +
+        if (a.kind === 'event') return '<button class="ag-row" type="button" style="' + DS.catVars(a.ev.cal) + '" data-ev="' + a.ev.id + '" data-evdate="' + (a.occDate || S.browse) + '"><span class="t">' + (a.allDay ? '全天' : a.at) + '</span>' +
           '<span class="c"><span class="n">' + esc(a.ev.title) + '</span><span class="m"><span class="sw"></span>' + (a.allDay ? '全天' : a.at + '–' + (a.seg && a.seg.endMin >= 1440 ? '24:00' : a.ev.end.slice(11, 16))) + ' · ' + esc(DS.calName(a.ev.cal)) + '</span></span></button>';
-        if (a.kind === 'alloc') return '<button class="ag-row alloc' + (DS.isDone(a.todo, S.browse) ? ' done' : '') + '" type="button" style="' + DS.catVars(a.todo.cal) + '" data-td="' + a.todo.id + '" data-tddate="' + S.browse + '" data-alloc="' + (a.alloc && a.alloc.id || '') + '" data-occ="' + (a.alloc && a.alloc.occDate || '') + '"><span class="t">' + a.at + '</span>' +
+        if (a.kind === 'alloc') return '<button class="ag-row alloc' + (DS.planDone(a.todo, a.alloc, S.browse) ? ' done' : '') + '" type="button" style="' + DS.catVars(a.todo.cal) + '" data-td="' + a.todo.id + '" data-tddate="' + S.browse + '" data-alloc="' + (a.alloc && a.alloc.id || '') + '" data-occ="' + (a.alloc && a.alloc.occDate || '') + '"><span class="t">' + a.at + '</span>' +
           '<span class="c"><span class="n"><span class="sq"></span>' + esc(a.todo.title) + '</span><span class="m">' + a.at + '–' + (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? '24:00' : a.alloc.end) + ' · 计划执行</span></span></button>';
         return '<button class="ag-row due' + (DS.isOverdue(a.todo, S.browse) ? ' red' : '') + '" type="button" data-td="' + a.todo.id + '" data-tddate="' + S.browse + '"><span class="t">' + a.at + '</span>' +
           '<span class="c"><span class="n">' + esc(a.todo.title) + '</span><span class="m">截止 · 不占时间轴</span></span></button>';
@@ -134,11 +134,11 @@
             : ';left:2px;width:calc(100% - 4px)';
           if (b.type === 'event') {
             const drag = !b.ref.repeat;
-            return '<button class="blk ev" type="button"' + (drag ? ' draggable="true"' : ' draggable="false"') + ' style="' + DS.catVars(b.cal) + ';top:' + top + 'px;height:' + h + 'px' + place + '" data-ev="' + b.ref.id + '" data-blk="' + b.ref.id + '" data-evdate="' + d + '"' + (drag ? ' data-drag-ev' : '') + '>' +
+            return '<button class="blk ev" type="button"' + (drag ? ' draggable="true"' : ' draggable="false"') + ' style="' + DS.catVars(b.cal) + ';top:' + top + 'px;height:' + h + 'px' + place + '" data-ev="' + b.ref.id + '" data-blk="' + b.ref.id + '" data-evdate="' + (b.occStart || d) + '"' + (drag ? ' data-drag-ev' : '') + '>' +
               '<span class="bt">' + esc(b.title) + '</span><span class="bm">' + b.start + (h > 30 ? '–' + (e >= 1440 ? '24:00' : U.clock(e)) : '') + '</span>' +
               (drag ? '<span class="rz" data-rz-ev aria-label="调整结束时间"></span>' : '') + '</button>';
           }
-          const done = DS.isDone(b.ref, d);
+          const done = DS.planDone(b.ref, b.alloc, d);
           return '<button class="blk al' + (done ? ' isdone' : '') + '" type="button" draggable="true" style="' + DS.catVars(b.cal) + ';top:' + top + 'px;height:' + h + 'px' + place + '" data-td="' + b.ref.id + '" data-tddate="' + d + '" data-occ="' + (b.alloc.occDate || '') + '" data-alloc="' + b.alloc.id + '" data-drag-alloc>' +
             '<span class="bt"><span class="sq"></span>' + esc(b.title) + '</span><span class="bm">' + (h > 30 ? '<span class="plan">计划</span> ' + b.start + '–' + (e >= 1440 ? '24:00' : U.clock(e)) : b.start) + '</span><span class="rz" data-rz-alloc aria-label="调整结束时间"></span></button>';
         }).join('') +
@@ -155,7 +155,7 @@
       '<span class="n">周' + U.wd(d) + '</span><span class="d">' + (+d.slice(8)) + '</span></button>').join('');
     const alldays = days.some((d) => DS.allDayOn(d).length)
       ? '<div class="g-allday"><div class="g-gut">全天</div><div class="g-cols" style="grid-template-columns:repeat(' + days.length + ',minmax(0,1fr))">' +
-        days.map((d) => '<div class="col">' + DS.allDayOn(d).map((e) => '<button class="g-ad" type="button" style="' + DS.catVars(e.cal) + '" data-ev="' + e.id + '" data-evdate="' + d + '">' + esc(e.title) + '</button>').join('') + '</div>').join('') + '</div></div>'
+        days.map((d) => '<div class="col">' + DS.allDayOn(d).map((e) => DS.evInstances(e, d).map((inst) => '<button class="g-ad" type="button" style="' + DS.catVars(e.cal) + '" data-ev="' + e.id + '" data-evdate="' + (inst.occStart || d) + '">' + esc(e.title) + '</button>').join('')).join('') + '</div>').join('') + '</div></div>'
       : '';
 
     return '<div class="grid"><div class="g-head"><div class="g-gut"></div><div class="g-cols" style="grid-template-columns:repeat(' + days.length + ',minmax(0,1fr))">' + headCols + '</div></div>' + alldays +
@@ -441,8 +441,24 @@
           const startS = U.stamp(startD, U.clock(minAt));
           const endS = U.stampAddMin(startS, durMin);
           ev.start = startS; ev.end = endS;
-          DS.persist(); DS.render();
-          DS.toast('已移动「' + ev.title + '」到 ' + U.mdShort(startD) + ' ' + U.clock(minAt), '撤销', () => { ev.start = prev.start; ev.end = prev.end; DS.persist(); DS.render(); });
+          /* R8-F: one commit, and a refused write restores the original interval
+             instead of claiming a move that never reached storage. */
+          if (!DS.persist()) {
+            ev.start = prev.start; ev.end = prev.end; DS.render();
+            DS.toast('本地存储写入失败：日程没有移动，已恢复原时间。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
+            return;
+          }
+          DS.render();
+          DS.toast('已移动「' + ev.title + '」到 ' + U.mdShort(startD) + ' ' + U.clock(minAt), '撤销', () => {
+            const shifted = { start: ev.start, end: ev.end };
+            ev.start = prev.start; ev.end = prev.end;
+            if (!DS.persist()) {
+              ev.start = shifted.start; ev.end = shifted.end; DS.render();
+              DS.toast('撤销未写入：日程保持移动后的时间', null, null, { ttl: 7000 });
+              return;
+            }
+            DS.render();
+          });
           void fromDate;
           return;
         }
@@ -468,8 +484,21 @@
         const up = () => {
           document.removeEventListener('mousemove', moved);
           document.removeEventListener('mouseup', up);
-          DS.persist();
-          DS.toast('已调整「' + ev.title + '」结束时间', '撤销', () => { ev.end = orig; DS.persist(); DS.render(); });
+          const next = ev.end;
+          /* R8-F: a cancelled drag (no change) commits nothing; a refused write
+             restores the original end and does not announce success. */
+          if (next === orig) { DS.render(); return; }
+          if (!DS.persist()) {
+            ev.end = orig; DS.render();
+            DS.toast('本地存储写入失败：结束时间没有调整，已恢复原值。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
+            return;
+          }
+          DS.toast('已调整「' + ev.title + '」结束时间', '撤销', () => {
+            const after = ev.end;
+            ev.end = orig;
+            if (!DS.persist()) { ev.end = after; DS.render(); DS.toast('撤销未写入：结束时间保持调整后的值', null, null, { ttl: 7000 }); return; }
+            DS.render();
+          });
         };
         document.addEventListener('mousemove', moved);
         document.addEventListener('mouseup', up);
@@ -494,8 +523,19 @@
         const up = () => {
           document.removeEventListener('mousemove', moved);
           document.removeEventListener('mouseup', up);
-          DS.persist();
-          DS.toast('已调整计划结束时间', '撤销', () => { a.end = orig.end; if (orig.endDate) a.endDate = orig.endDate; else delete a.endDate; DS.persist(); DS.render(); });
+          const next = { end: a.end, endDate: a.endDate || null };
+          const same = next.end === orig.end && (next.endDate || null) === (orig.endDate || null);
+          if (same) { DS.render(); return; } /* no movement: no write */
+          /* R8-F: the resize goes through the public allocation writer; a refused
+             write puts the original end back and says so. */
+          a.end = orig.end; if (orig.endDate) a.endDate = orig.endDate; else delete a.endDate;
+          const r = DS.updateAlloc(t, a.id, { end: next.end, endDate: next.endDate });
+          DS.render();
+          if (!r) { DS.toast('本地存储写入失败：计划结束时间没有调整，已恢复原值', null, null, { ttl: 7000 }); return; }
+          DS.toast('已调整计划结束时间', '撤销', () => {
+            if (!DS.updateAlloc(t, a.id, orig)) { DS.toast('撤销未写入：计划保持调整后的结束时间', null, null, { ttl: 7000 }); DS.render(); return; }
+            DS.render();
+          });
         };
         document.addEventListener('mousemove', moved);
         document.addEventListener('mouseup', up);

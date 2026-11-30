@@ -1,24 +1,24 @@
 R43 REVIEW {"title":"Review 提案","text":"Review 提案\n明天下午三点写论文\n待办·截止\n个人\n标题\n截止\n日历\n个人\n工作\n家事\n健康\n生活\n学习\n提醒\n逐项应用；不会静默写入。日历、时间、提醒可直接改；无法解析的目标不会猜第一条。\n取消\n应用到应用"}
 R43 AFTER CLEAR {"text":"待办·截止\n个人\n标题\n截止\n日历\n个人\n工作\n家事\n健康\n生活\n学习\n提醒","err":""}
-R43 APPLIED [{"id":"t1","title":"写论文第三章","due":{"hasTime":true,"date":"2026-11-30","time":"17:00"}},{"id":"t-mx2pmxzb-1","title":"写论文","due":{"hasTime":false,"date":null,"time":null}}]
-R43 AFTER REFRESH [{"id":"t1","due":{"hasTime":true,"date":"2026-11-30","time":"17:00"}},{"id":"t-mx2pmxzb-1","due":{"hasTime":false,"date":null,"time":null}}]
+R43 APPLIED [{"id":"t1","title":"写论文第三章","due":{"hasTime":true,"date":"2026-11-30","time":"17:00"}},{"id":"t-mx2x17yx-1","title":"写论文","due":{"hasTime":false,"date":null,"time":null}}]
+R43 AFTER REFRESH [{"id":"t1","due":{"hasTime":true,"date":"2026-11-30","time":"17:00"}},{"id":"t-mx2x17yx-1","due":{"hasTime":false,"date":null,"time":null}}]
 R47 EMPTY TITLE {"err":"标题不能为空；请填写标题，或点右侧 × 去掉这一项。"}
 R47 BLOCKED {"stillOpen":true,"placeholder":false,"toasts":[]}
 R47 APPLIED {"n":2,"titles":["写论文第三章","写论文","写论文第三章"]}
 R44 REVIEW {"title":"Review 提案","text":"Review 提案\n明天下午三点设计评审会议\n日程\n个人\n标题\n开始\n结束\n地点\n日历\n个人\n工作\n家事\n健康\n生活\n学习\n提醒\n逐项应用；不会静默写入。日历、时间、提醒可直接改；无法解析的目标不会猜第一条。\n取消\n应用到应用"}
 R44 EDITED {"text":"日程 个人 标题 开始 结束 地点 日历 个人 工作 家事 健康 生活 学习 提醒","err":""}
-R44 APPLIED [{"id":"e2","start":"2026-11-30T10:00","end":"2026-11-30T11:00","allDay":false},{"id":"e-mx2pn0yd-2","start":"2026-12-01T22:30","end":"2026-12-02T00:30","allDay":false}]
+R44 APPLIED [{"id":"e2","start":"2026-11-30T10:00","end":"2026-11-30T11:00","allDay":false},{"id":"e-mx2x1axj-2","start":"2026-12-01T22:30","end":"2026-12-02T00:30","allDay":false}]
 R44 AFTER REFRESH [{"start":"2026-11-30T10:00","end":"2026-11-30T11:00"},{"start":"2026-12-01T22:30","end":"2026-12-02T00:30"}]
 R45 REVIEW {"text":"安排 工作 目标 每周复盘 这一次 11 月 23 日 · 周一 11 月 16 日 · 周一 11 月 9 日 · 周一 11 月 30 日 · 周一 12 月 7 日 · 周一 12 月 14 日 · 周一 12 月 21 日 · 周一 12 月 28 日 · 周一 1 月 4 日 · 周一 1 月 11 日 · 周一 1 月 18 日 · 周一 1 月 25 日 · 周一 2 月 1 日 · 周一 2 月 8 日 · 周一 2 月 15 日 · 周一 2 月 22 日 · 周一 3 月 1 日 · 周一 3 ","hasOcc":true,"occVal":"2026-11-30"}
 R45 EDITED {"text":"安排 工作 目标 每周复盘 这一次 11 月 23 日 · 周一 11 月 16 日 · 周一 11 月 9 日 · 周一 11 月 30 日 · 周一 12 月 7 日 · 周一 12 月 14 日 · 周一 12 月 21 日 · 周一 12 月 28 日 · 周一 1 月 4 日 · 周一 1 月 11 日 · 周一 1 月 18 日 · 周一 1 月 25 日 · 周一 2 月 1 日 · 周一 2 月 8 日 · 周一 2 月 15 日 · 周一 2 月 22 日 · 周一 3 月 1 日 · 周一 3 "}
 R45 OCC PICK {"chosen":"2026-11-16","opts":["2026-11-23","2026-11-16","2026-11-09"]}
-R45/R46 APPLIED {"occPick":"x","allocs":[{"id":"a-mx2pn2h5-1","date":"2026-12-02","start":"23:00","end":"00:30","endDate":"2026-12-03","occDate":"2026-11-16"}]}
+R45/R46 APPLIED {"occPick":"x","allocs":[{"id":"a-mx2x1cg8-1","date":"2026-12-02","start":"23:00","end":"00:30","endDate":"2026-12-03","occDate":"2026-11-16"}]}
 R45 TOASTS ["已应用 1 项提案"]
 R45 UNDO KEEPS OTHER {"afterUndo":["2026-12-03:2026-11-30"]}
 MIX REVIEW "Review 提案\n安排每周复盘\n安排\n工作\n目标\n每周复盘\n这一次\n11 月 23 日 · 周一\n11 月 16 日 · 周一\n11 月 9 日 · 周一\n11 月 30 日 · 周一\n12 月 7 日 · 周一\n12 月 14 日 · 周一\n12 月 21 日 · 周一\n12 月 28 日 · 周一\n1 月 4 日 · 周一\n1 月 11 日 · 周一\n1 月 18 日 · 周一\n1 月 25 日 · 周一\n2 月 1 日 · 周一\n2 月 8 日 · 周一\n2 月 15 日 · 周一\n2 月 22 日 · 周一\n3 月 1 日 · 周一\n3 月 8 日 · 周一\n3 月 15 日 · 周"
 MIX OCC "2026-11-16"
 MIX SETUP {"occDone":["2026-11-16"],"allocsBefore":1}
-MIX OUTCOME {"allocs":["2026-12-03:2026-11-30"],"n":1,"toasts":["已撤销本次提案","提案没有可写入的项：「每周复盘」：这次已经完成，不能再安排，未写入。"],"named":true,"wroteNothing":true}
+MIX OUTCOME {"allocs":["2026-12-03:2026-11-30"],"n":1,"toasts":["已撤销本次提案，记录已标记为已撤销","提案没有可写入的项：「每周复盘」：这次已经完成，不能再安排，未写入。"],"named":true,"wroteNothing":true}
 MIX APPLIED {"toasts":["提案没有可写入的项：「每周复盘」：这次已经完成，不能再安排，未写入。","已应用 1 项提案"],"before":25,"after":26,"applied":2}
 AI UNDO {"manualStill":true,"copies":1}
 ERRORS []

@@ -24,7 +24,8 @@
   /* ---------- one mobile row ---------- */
   function mRow(t, o) {
     o = o || {};
-    const occ = o.date || null;
+    const occ = o.occ !== undefined ? o.occ : (t.repeat ? (o.date || null) : null);
+    const viewDate = o.viewDate || o.date || U.TODAY;
     const done = o.done != null ? o.done : DS.isDone(t, occ || undefined);
     const isSeries = !!t.repeat;
     const due = DS.dueChip(t, occ || (isSeries ? U.TODAY : null));
@@ -41,7 +42,7 @@
     if (a && o.showAlloc !== false) addMeta(U.mdShort(a.date) + ' ' + a.start + ' 已安排');
     if (o.missed) addMeta('遗漏 ' + o.missed + ' 次');
     const dueRow = showDue && due ? '<span class="due' + (due.red ? ' red' : '') + '">' + esc(due.txt) + '</span>' : '';
-    return '<div class="m-row-wrap' + (done ? ' done' : '') + '" data-mrow="' + t.id + '"' + (occ ? ' data-mocc="' + occ + '"' : '') + '>' +
+    return '<div class="m-row-wrap' + (done ? ' done' : '') + '" data-mrow="' + t.id + '"' + (occ ? ' data-mocc="' + occ + '"' : '') + ' data-mview="' + viewDate + '"' + (o.group ? ' data-mgroup="' + o.group + '"' : '') + '>' +
       '<button class="ck' + (done ? ' on' : '') + '" type="button" data-mck aria-label="' + (done ? '取消完成 ' : '完成 ') + esc(t.title) + '">' + (done ? I('check', 10) : '') + '</button>' +
       '<button class="txt" type="button" data-mopen aria-label="打开 ' + esc(t.title) + '"><span class="t">' + esc(t.title) + '</span><span class="m">' + meta + '</span>' + dueRow + '</button>' +
       '<button class="act" type="button" data-marr aria-label="安排 ' + esc(t.title) + '">' + I('squareCheck', 14) + '</button></div>';
@@ -50,7 +51,8 @@
   function bindMRows(root) {
     root.querySelectorAll('[data-mrow]').forEach((row) => {
       const id = row.dataset.mrow, occ = row.dataset.mocc || null;
-      const ck = row.querySelector('[data-mck]'); if (ck) ck.onclick = () => DS.completeViaUI(id, occ);
+      const view = row.dataset.mview || null, grp = row.dataset.mgroup || null;
+      const ck = row.querySelector('[data-mck]'); if (ck) ck.onclick = () => DS.completeViaUI(id, occ, view || occ || U.TODAY, grp);
       const open = row.querySelector('[data-mopen]'); if (open) open.onclick = () => DS.openTodoDetail(id, occ);
       const ar = row.querySelector('[data-marr]'); if (ar) ar.onclick = () => { const t = DS.todo(id); if (t) DS.arrangeViaUI(t, occ); };
     });
@@ -79,7 +81,7 @@
     return '<div class="m-tl">' + ag.map((a) => {
       if (a.kind === 'event') {
         const seg = a.seg || DS.eventSegment(a.ev, date);
-        return '<button class="m-tl-row" type="button" style="' + DS.catVars(a.ev.cal) + '" data-ev="' + a.ev.id + '" data-evdate="' + date + '"><span class="tm">' + (a.allDay ? '全天' : a.at) + '</span>' +
+        return '<button class="m-tl-row" type="button" style="' + DS.catVars(a.ev.cal) + '" data-ev="' + a.ev.id + '" data-evdate="' + (a.occDate || date) + '"><span class="tm">' + (a.allDay ? '全天' : a.at) + '</span>' +
           '<span class="bar ev"></span><span class="c"><b>' + esc(a.ev.title) + '</b><span>' + (a.allDay ? '全天' : a.at + '–' + (seg && seg.endMin >= 1440 ? '24:00' : a.ev.end.slice(11, 16))) + ' · ' + esc(DS.calName(a.ev.cal)) + '</span></span></button>';
       }
       if (a.kind === 'alloc') return '<button class="m-tl-row" type="button" style="' + DS.catVars(a.todo.cal) + '" data-td="' + a.todo.id + '" data-tddate="' + date + '" data-alloc="' + (a.alloc && a.alloc.id || '') + '" data-occ="' + (a.alloc && a.alloc.occDate || '') + '"><span class="tm">' + a.at + '</span>' +
@@ -100,8 +102,10 @@
       const a = cur || next;
       const calId = a.kind === 'event' ? a.ev.cal : a.todo.cal;
       const title = a.kind === 'event' ? a.ev.title : a.todo.title;
-      const when = a.kind === 'event' ? a.at + '–' + (a.ev.allDay ? '全天' : a.ev.end.slice(11, 16))
-        : a.kind === 'alloc' ? a.at + '–' + a.alloc.end + ' · 计划' : '截止 ' + a.at;
+      const seg = DS.itemSeg(a, U.TODAY);
+      const whenNow = (x) => (x ? x.at + '–' + x.endTxt : '');
+      const when = a.kind === 'event' ? (a.ev.allDay ? '全天' : whenNow(seg))
+        : a.kind === 'alloc' ? whenNow(seg) + ' · 计划' : '截止 ' + a.at;
       const nowOcc = a.kind === 'event' ? (a.occDate || '') : a.kind === 'alloc' ? (a.alloc.occDate || '') : U.TODAY;
       const nowAlloc = a.kind === 'alloc' ? (a.alloc.id || '') : '';
       nowCard = '<div class="m-nowcard" style="' + DS.catVars(calId) + '">' +
@@ -115,23 +119,33 @@
     const ex = (k) => S.exp['m:' + k] === true;
     let html = '<div class="m-app">' + top(U.md(U.TODAY), '周' + U.wd(U.TODAY)) + '<div class="m-scroll" data-m-scroll>' + nowCard;
 
-    /* today's due: cap 3, expand in place */
-    const duePrev = ex('due') ? g.dueToday : g.dueToday.slice(0, 3);
-    html += '<div class="m-sec"><div class="m-h"><b>今天截止</b><span class="ct">' + g.dueToday.length + '</span><div class="sp"></div>' +
-      (g.dueToday.length > 3 ? '<button class="more" type="button" data-mexp="due">' + (ex('due') ? '收起' : '还有 ' + (g.dueToday.length - 3) + ' 项') + '</button>' : '') + '</div>' +
-      (duePrev.length ? duePrev.map((t) => mRow(t)).join('') : '<div class="m-hint">今天没有截止的事项。</div>') + '</div>';
+    /* U113: a row completed from Today keeps its place for the window, in the
+       group it was completed from — the same contract as Desktop, on one record. */
+    const pinRows = (key) => DS.recentDone(U.TODAY).filter((r) => r.group === key)
+      .map((r) => ({ r, t: DS.todo(r.id) })).filter((x) => x.t);
+    const pinHTML = (key) => pinRows(key).map((x) => mRow(x.t, { date: x.r.occ || x.r.date, done: true, group: key })).join('');
 
-    if (g.missed.length) {
+    /* today's due: cap 3, expand in place. U110: a repeating row carries today's
+       real instance so completing/opening/arranging targets that occurrence. */
+    const duePrev = ex('due') ? g.dueToday : g.dueToday.slice(0, 3);
+    const pinDue = pinHTML('today');
+    html += '<div class="m-sec"><div class="m-h"><b>今天截止</b><span class="ct">' + (g.dueToday.length + pinRows('today').length) + '</span><div class="sp"></div>' +
+      (g.dueToday.length > 3 ? '<button class="more" type="button" data-mexp="due">' + (ex('due') ? '收起' : '还有 ' + (g.dueToday.length - 3) + ' 项') + '</button>' : '') + '</div>' +
+      (duePrev.length || pinDue ? pinDue + duePrev.map((t) => mRow(t, { date: U.TODAY, group: 'today' })).join('') : '<div class="m-hint">今天没有截止的事项。</div>') + '</div>';
+
+    const pinMissed = pinHTML('missed');
+    if (g.missed.length || pinMissed) {
       const mp = ex('missed') ? g.missed : g.missed.slice(0, 3);
-      html += '<div class="m-sec"><div class="m-h"><b>遗漏的重复待办</b><span class="ct">' + g.missed.length + '</span><div class="sp"></div>' +
+      html += '<div class="m-sec"><div class="m-h"><b>遗漏的重复待办</b><span class="ct">' + (g.missed.length + pinRows('missed').length) + '</span><div class="sp"></div>' +
         (g.missed.length > 3 ? '<button class="more" type="button" data-mexp="missed">' + (ex('missed') ? '收起' : '还有 ' + (g.missed.length - 3) + ' 项') + '</button>' : '') + '</div>' +
-        mp.map((m) => mRow(m.todo, { date: m.date, missed: m.missed })).join('') + '</div>';
+        pinMissed + mp.map((m) => mRow(m.todo, { date: m.date, missed: m.missed, group: 'missed' })).join('') + '</div>';
     }
-    if (g.overdue.length) {
+    const pinOver = pinHTML('overdue');
+    if (g.overdue.length || pinOver) {
       const op = ex('overdue') ? g.overdue : g.overdue.slice(0, 3);
-      html += '<div class="m-sec"><div class="m-h"><b>已逾期</b><span class="ct">' + g.overdue.length + '</span><div class="sp"></div>' +
+      html += '<div class="m-sec"><div class="m-h"><b>已逾期</b><span class="ct">' + (g.overdue.length + pinRows('overdue').length) + '</span><div class="sp"></div>' +
         (g.overdue.length > 3 ? '<button class="more" type="button" data-mexp="overdue">' + (ex('overdue') ? '收起' : '还有 ' + (g.overdue.length - 3) + ' 项') + '</button>' : '') + '</div>' +
-        op.map((t) => mRow(t)).join('') + '</div>';
+        pinOver + op.map((t) => mRow(t, { date: U.TODAY, group: 'overdue' })).join('') + '</div>';
     }
     /* full timeline entry — never hidden behind a jump */
     const todayAg = DS.agenda(U.TODAY);
@@ -239,11 +253,15 @@
     } else {
       const onDay = (t) => (t.repeat ? DS.repMatch(t.repeat, t.occStart, S.browse) : t.due.date === S.browse);
       const arr = DS.D.todos.filter((t) => !t.parentId && onDay(t) && !DS.isDone(t, S.browse)).filter(pass);
-      const pinned = recentAll.filter((r) => r.occ === S.browse).map((r) => DS.todo(r.id)).filter((t) => t && onDay(t) && pass(t));
-      const done = DS.D.todos.filter((t) => !t.parentId && onDay(t) && DS.isDone(t, S.browse) && !pinned.includes(t)).filter(pass);
-      out = arr.map((t) => mRow(t, t.repeat ? { date: S.browse } : {})).join('') +
-        pinned.map((t) => mRow(t, { date: S.browse, done: true })).join('') +
-        (done.length ? grp('done', '已完成', done, { open: false, done: true, date: S.browse }) : '');
+      /* U114: a plain todo completed while browsing a due date keeps its place on
+         that date; the record now carries the surface date. */
+      const pinned = recentAll.filter((r) => (r.date || r.occ || null) === S.browse)
+        .map((r) => ({ r, t: DS.todo(r.id) })).filter((x) => x.t && onDay(x.t) && pass(x.t));
+      const pinIds = pinned.map((x) => x.t.id);
+      const done = DS.D.todos.filter((t) => !t.parentId && onDay(t) && DS.isDone(t, S.browse) && !pinIds.includes(t.id)).filter(pass);
+      out = arr.map((t) => mRow(t, t.repeat ? { date: S.browse, group: 'due' } : { date: S.browse, group: 'due' })).join('') +
+        pinned.map((x) => mRow(x.t, { date: S.browse, done: true, group: x.r.group })).join('') +
+        (S.showDone !== false && done.length ? grp('done', '已完成', done, { open: false, done: true, date: S.browse }) : '');
     }
     if (!out.trim()) out = '<div class="empty"><b>没有匹配的待办</b><p>' + (S.todoMode === 'due' ? U.md(S.browse) + ' 没有截止事项。可以在日历里换一天。' : '清除筛选，或从下方创建一条。') + '</p></div>';
     return out;

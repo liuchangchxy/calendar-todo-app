@@ -398,8 +398,14 @@
       if (c.todo.alloc && DS.allocValid(c.todo.alloc)) {
         const a = { id: DS.uid('a'), date: c.todo.alloc.date, start: c.todo.alloc.start, end: c.todo.alloc.end };
         if (c.todo.alloc.endDate && c.todo.alloc.endDate !== a.date) a.endDate = c.todo.alloc.endDate;
-        if (t.repeat) a.occDate = DS.repMatch(t.repeat, t.occStart, a.date) ? a.date : t.occStart;
-        t.allocs.push(a);
+        /* U130: link the plan to a real instance. The series anchor itself may be a
+           weekday the rule excludes, so it is never used as a fake occurrence. */
+        if (t.repeat) {
+          const occ = DS.nearestOcc(t, a.date);
+          if (occ) a.occDate = occ;
+          else { c._planDropped = true; }
+        }
+        if (!t.repeat || a.occDate) t.allocs.push(a);
       }
       DS.D.todos.unshift(t);
       /* a failed write must keep the input and never claim success (B09) */
@@ -413,7 +419,7 @@
       DS.dropDraft();
       if (DS.closeMobileComposer) DS.closeMobileComposer();
       DS.render();
-      DS.toast('已创建「' + t.title + '」', '查看', () => { DS.openDetail('todo', t.id); });
+      DS.toast('已创建「' + t.title + '」' + (c._planDropped ? '；计划日期不在重复规则内，未绑定实例，创建后可在详情里为某一次安排' : ''), '查看', () => { DS.openDetail('todo', t.id); });
       c._saving = false;
       return true;
     }

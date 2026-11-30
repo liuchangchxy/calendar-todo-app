@@ -98,10 +98,11 @@
         /* U76: each proposal item shows its own real outcome. A partially applied
            batch must not label failed/skipped entries as applied. */
         const st = p.status === 'failed' ? '<span class="ai-st bad">未写入</span>'
-          : p.status === 'skipped' ? '<span class="ai-st skip">跳过</span>' : '';
+          : p.status === 'skipped' ? '<span class="ai-st skip">跳过</span>'
+          : p.status === 'revoked' ? '<span class="ai-st skip">已撤销</span>' : '';
         return '<div class="proposal' + (p.status === 'failed' ? ' failed' : '') + '"><span class="kind">' + esc(p.kindLabel) + '</span><span class="t">' + esc(p.text) + '</span>' + st + '</div>';
       }).join('') +
-      (it.applied ? '<span class="ok-tag">' + I('check', 10) + '已应用</span>' : '<span class="ai-st skip">未应用</span>') + '</div>').join('')
+      (it.undone ? '<span class="ai-st skip">已撤销</span>' : it.applied ? '<span class="ok-tag">' + I('check', 10) + '已应用</span>' : '<span class="ai-st skip">未应用</span>') + '</div>').join('')
       : '<div class="empty small"><b>还没有提案</b><p>输入一句话，例如「明天下午三点写论文，提醒我提前 15 分钟」。所有结果都先进入 Review，确认后才写入。</p></div>';
     return '<div class="acc-head"><h1>AI 助手</h1><p>把自然语言变成可审阅的提案。当前是本地规则解析演示，不调用远端模型。</p></div>' +
       '<div class="ai-box"><label class="srch"><span class="lb">一句话</span><input id="ai-input" placeholder="明天下午三点写论文，提醒我提前 15 分钟" value="' + esc(S.aiDraft || '') + '"></label>' +
@@ -454,13 +455,13 @@
           if (t.due.date && t.due.hasTime) t.reminders = [{ id: DS.uid('r'), at: U.stampAddMin(U.stamp(t.due.date, t.due.time), -it.remindMin) }];
           else fails.push({ kindLabel: '提醒', text: '「' + it.data.title + '」没有定时截止，相对提醒未写入；可改为绝对提醒。' });
         }
-        DS.D.todos.push(t); changes.push({ type: 'todo', obj: t, copy: JSON.parse(JSON.stringify(t)) });
+        DS.D.todos.push(t); changes.push({ type: 'todo', obj: t, copy: JSON.parse(JSON.stringify(t)), itemIndex: items.indexOf(it) });
         status.set(it, 'applied');
       } else if (it.kind === 'event') {
         const e = { id: DS.uid('e'), title: it.data.title, notes: '', loc: it.data.loc || '', cal: it.cal, tags: [],
           start: it.data.start, end: it.data.end, allDay: it.data.allDay, repeat: null, reminders: [], exdates: [], attach: [] };
         if (it.remindMin != null) e.reminders = [{ id: DS.uid('r'), at: U.stampAddMin(e.start, -it.remindMin) }];
-        DS.D.events.push(e); changes.push({ type: 'event', obj: e, copy: JSON.parse(JSON.stringify(e)) });
+        DS.D.events.push(e); changes.push({ type: 'event', obj: e, copy: JSON.parse(JSON.stringify(e)), itemIndex: items.indexOf(it) });
         status.set(it, 'applied');
       } else if (it.kind === 'alloc') {
         const target = DS.todo(it.forId);
@@ -474,7 +475,7 @@
         if (target.repeat && DS.occDone(target, it.occDate)) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」这一次已完成，不能安排。' }); status.set(it, 'failed'); return; }
         const a = DS.addAlloc(target, { date: it.data.date, start: it.data.start, end: it.data.end, endDate: it.data.endDate, occDate: it.occDate || null });
         if (!a) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：时间区间无效，未写入。' }); status.set(it, 'failed'); return; }
-        changes.push({ type: 'alloc', todoId: target.id, allocId: a.id, copy: JSON.parse(JSON.stringify(a)) });
+        changes.push({ type: 'alloc', todoId: target.id, allocId: a.id, copy: JSON.parse(JSON.stringify(a)), itemIndex: items.indexOf(it) });
         status.set(it, 'applied');
       } else if (it.kind === 'remind') {
         const target = DS.todo(it.forId);
@@ -485,7 +486,7 @@
         const base = U.stamp(target.due.date, target.due.time);
         const r = { id: DS.uid('r'), at: U.stampAddMin(base, -it.remindMin) };
         target.reminders = (target.reminders || []).concat([r]);
-        changes.push({ type: 'remind', todoId: target.id, remId: r.id, copy: JSON.parse(JSON.stringify(r)) });
+        changes.push({ type: 'remind', todoId: target.id, remId: r.id, copy: JSON.parse(JSON.stringify(r)), itemIndex: items.indexOf(it) });
         status.set(it, 'applied');
       } else if (it.kind === 'warn') {
         fails.push({ kindLabel: it.kindLabel, text: it.text });
@@ -501,7 +502,7 @@
       };
       if (changes.length) {
         S.aiLog = (S.aiLog || []).concat([logEntry]).slice(-8);
-        S.lastAppliedAI = { changes, text };
+        S.lastAppliedAI = { changes, text, logEntry };
       }
     } finally {
       landed = DS.endBatch(changes.length > 0);
@@ -563,6 +564,8 @@
       /* U79: one batch, one commit. A refused write restores the pre-undo dataset —
          never a half-removed proposal reported as success. */
       const snap = DS.snapshot();
+      const logSnap = JSON.parse(JSON.stringify(S.aiLog || []));
+      const entry = S.lastAppliedAI && S.lastAppliedAI.logEntry;
       DS.beginBatch();
       let undoOk = true;
       try {
@@ -572,17 +575,28 @@
           else if (c.type === 'alloc') { const tt = DS.todo(c.todoId); if (tt) DS.removeAlloc(tt, c.allocId); }
           else if (c.type === 'remind') { const tt = DS.todo(c.todoId); if (tt) tt.reminders = (tt.reminders || []).filter((r) => r.id !== c.remId); }
         });
+        /* R8-H: the proposal history must say what actually happened. Applied items
+           this Undo really removed become 已撤销; failed/skipped keep their status.
+           Written in the same commit as the objects. */
+        if (entry && entry.items) {
+          changes.forEach((c) => {
+            const row = entry.items[c.itemIndex];
+            if (row && row.status === 'applied') row.status = 'revoked';
+          });
+          entry.undone = entry.items.length > 0 && entry.items.every((x) => x.status === 'revoked' || x.status === 'failed' || x.status === 'skipped');
+        }
       } finally {
         undoOk = DS.endBatch(changes.length > 0);
       }
       if (!undoOk) {
         DS.restoreSnapshot(snap);
+        S.aiLog = logSnap;
         DS.render();
-        DS.toast('本地存储写入失败：本次撤销没有生效，提案内容保持原样', null, null, { ttl: 8000 });
+        DS.toast('本地存储写入失败：本次撤销没有生效，提案内容与记录保持原样', null, null, { ttl: 8000 });
         return;
       }
       DS.render();
-      DS.toast('已撤销本次提案');
+      DS.toast('已撤销本次提案，记录已标记为已撤销');
     }, { ttl: 6000 });
     if (fails.length) DS.toast('有 ' + fails.length + ' 项未写入：' + fails[0].text, null, null, { ttl: 7000 });
     return true;

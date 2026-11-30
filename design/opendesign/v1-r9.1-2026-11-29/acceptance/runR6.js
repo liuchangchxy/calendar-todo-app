@@ -331,26 +331,36 @@ module.exports = async (b) => {
   ok('U83 undo of enabling repeat restores the plain todo and its plans',
     u83.on.repeat === true && u83.on.occ === true && u83.clicked === true && u83.repeat === false && u83.occ === true, u83);
 
-  /* U84: an edited rule removes only plan links that are no longer instances */
+  /* U84 / R8-A: an edited rule must never leave an active plan with no instance.
+     The fixture uses a REAL weekly instance (next same weekday), and the change is
+     confirmed through the same dialog a user sees. */
   const u84 = await E(`(function(){
     DS.closeDetail(); DS.clearToasts();
+    const anchor=U.TODAY, next=U.addD(U.TODAY,7), off=U.addD(U.TODAY,1);
     const t=__mk({ id:'u84', title:'U84系列',
-      repeat:{freq:'weekly',interval:1,byWeekday:[U.weekDayIdx(U.TODAY)],until:null,count:null},
-      occStart:U.TODAY, occDone:{},
-      allocs:[{ id:'u84a', date:U.TODAY, start:'09:00', end:'10:00', occDate:U.TODAY },
-              { id:'u84b', date:U.addD(U.TODAY,1), start:'11:00', end:'12:00', occDate:U.addD(U.TODAY,1) }] });
+      repeat:{freq:'weekly',interval:1,byWeekday:[U.weekDayIdx(anchor)],until:null,count:null},
+      occStart:anchor, occDone:{},
+      allocs:[{ id:'u84a', date:anchor, start:'09:00', end:'10:00', occDate:anchor },
+              { id:'u84b', date:next, start:'11:00', end:'12:00', occDate:next },
+              { id:'u84c', date:off, start:'13:00', end:'14:00', occDate:off }] });
     DS.D.todos.push(t); DS.persist(); DS.render();
     DS.openTodoDetail('u84'); DS.render();
     document.querySelector('[data-f="repeat"]').click();
     document.querySelector('[data-r="monthly"]').click();
     document.querySelector('[data-ok]').click();
+    const ask=!!document.querySelector('.ov');
+    const askText=ask?document.querySelector('.ov').textContent:'';
+    if(ask){ const ok=document.querySelector('.ov [data-ok]'); if(ok) ok.click(); }
     const linked=t.allocs.filter(function(a){return a.occDate;});
     const bad=linked.filter(function(a){return !DS.repMatch(t.repeat,t.occStart,a.occDate);});
-    const out={ rule:t.repeat&&t.repeat.freq, allocs:t.allocs.length, bad:bad.length, keptPlain:t.allocs.filter(function(a){return !a.occDate;}).length };
+    const unowned=t.allocs.filter(function(a){return !a.occDate && !DS.repMatch(t.repeat,t.occStart,a.date);});
+    const out={ rule:t.repeat&&t.repeat.freq, ask:ask, askNamed:/不再属于任何实例/.test(askText),
+      allocs:t.allocs.length, bad:bad.length, unowned:unowned.length };
     DS.closeDetail(); return out;
   })()`);
-  ok('U84 editing a rule leaves no plan pointing at a non-instance',
-    u84.rule === 'monthly' && u84.allocs === 2 && u84.bad === 0 && u84.keptPlain >= 1, u84);
+  ok('U84/R8-A an edited rule keeps every remaining plan on a real instance',
+    u84.rule === 'monthly' && u84.ask === true && u84.askNamed === true &&
+    u84.bad === 0 && u84.unowned === 0, u84);
 
   /* U85: clearing an event title never saves an empty title */
   const u85 = await E(`(function(){

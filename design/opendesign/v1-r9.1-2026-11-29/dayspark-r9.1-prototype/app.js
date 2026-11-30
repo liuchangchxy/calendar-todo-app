@@ -137,8 +137,13 @@
 
   function idle() {
     const typing = document.activeElement && /input|textarea|select/i.test(document.activeElement.tagName || '');
-    return !S.search.open && !S.aux && !S.overlay && !S.detail && !(S.composer && S.composer.open !== false) && !typing;
+    /* U110/U111/U113: on mobile a detail is a page on the stack, not S.detail.
+       A midnight or timer repaint must not rebuild a sub-page the user is
+       reading/editing — but the root list itself is idle and may repaint. */
+    const mobilePage = DS.isMobile() && (S.mobStack || []).some((p) => p && /-detail$/.test(p.kind || ''));
+    return !S.search.open && !S.aux && !S.overlay && !S.detail && !mobilePage && !(S.composer && S.composer.open !== false) && !typing;
   }
+  DS.isIdle = idle;
 
   /* R21: current/next items must roll over at the minute boundary, not every five
      minutes — but never re-render under the user's cursor or inside an editor. */
@@ -158,6 +163,12 @@
     if (S.pendingRollover && idle()) {
       S.pendingRollover = false;
       DS.captureScroll(); DS.restoreScroll(S.scroll); DS.render(); return;
+    }
+    /* U132: the 5s row sweep was deferred while editing; repaint once it is safe */
+    if (S.recentDoneExpired && idle()) {
+      S.recentDoneExpired = false;
+      S.recentDone = (S.recentDone || []).filter((r) => Date.now() - r.at < DS.RECENT_MS);
+      DS.render(); return;
     }
     refreshClock();
     const now = U.nowMin();

@@ -498,11 +498,35 @@
         DS.D.defaultCal = nc;
       }
       const chosenDefault = DS.D.defaultCal;
-      DS.persist();
+      /* R8-G: the deletion is one commit; a refused write restores the dataset
+         exactly (objects, trash, default calendar) and claims no success. */
+      const snap = DS.snapshot();
+      const draft = S.composer ? JSON.parse(JSON.stringify(S.composer)) : null;
+      const committed = DS.persist();
+      if (!committed) {
+        DS.restoreSnapshot(snap);
+        if (draft) S.composer = draft;
+        DS.render();
+        DS.toast('本地存储写入失败：没有删除日历，内容与默认日历保持原样。请检查浏览器存储权限后重试。', null, null, { ttl: 8000 });
+        return;
+      }
       if (S.settings.edit === id) S.settings.edit = null;
       DS.render();
       const first = DS.D.calendars[0];
       DS.toast('已删除日历「' + c.name + '」' + (isDefault ? '，默认改为「' + DS.calName(DS.D.defaultCal) + '」' : ''), '撤销', () => {
+        /* U133: a permanently deleted trash entry cannot be resurrected by an old Undo */
+        if (target === '__trash' && items.some((item) => !DS.D.trash.some((x) => x.id === item.id))) {
+          DS.toast('其中一些内容已在回收站被永久删除；撤销会恢复一个不完整的日历，因此不再可用');
+          return;
+        }
+        const undoSnap = DS.snapshot();
+        const undoDraft = S.composer ? JSON.parse(JSON.stringify(S.composer)) : null;
+        const fail = () => {
+          DS.restoreSnapshot(undoSnap);
+          if (undoDraft) S.composer = undoDraft;
+          DS.render();
+          DS.toast('本地存储写入失败：撤销没有生效，日历保持删除状态', null, null, { ttl: 7000 });
+        };
         if (!DS.cal(id)) DS.D.calendars.push(c);
         if (target === '__trash') {
           /* restore in a deterministic order: events and single todos first, then the
@@ -524,7 +548,8 @@
         }
         /* likewise, do not overwrite a default the user picked after the deletion */
         if (isDefault && DS.D.defaultCal === chosenDefault) DS.D.defaultCal = prevDefault;
-        DS.persist(); DS.render();
+        if (!DS.persist()) { fail(); return; }
+        DS.render();
         DS.toast('已恢复日历「' + c.name + '」');
       });
       void descend; void first;
@@ -533,11 +558,15 @@
       if (isDefault) { pickDefault((ndef) => { if (ndef) proceed(null, ndef); }); return; }
       proceed(null); return;
     }
+    /* U88 补充要求：确认框必须说明跨日历子任务会随父任务一起进入回收站 */
+    const ownIds = new Set(DS.D.todos.filter((t) => t.cal === id).map((t) => t.id));
+    const crossKids = DS.D.todos.filter((t) => t.parentId && ownIds.has(t.parentId) && t.cal !== id).length;
     DS.dialog({
       title: '删除「' + c.name + '」', width: 420, deferClose: true,
       body: '<p class="p-note">这个日历里还有 ' + n + ' 项内容。删除日历前先决定如何处理它们。</p>' +
         '<div class="del-choices"><button type="button" data-move><b>移动内容</b><span>' + others.length + ' 个候选日历</span></button>' +
         '<button type="button" data-trash><b>连同内容移入回收站</b><span>可逐项恢复</span></button></div>' +
+        (crossKids ? '<div class="ok-note">其中 ' + crossKids + ' 个子任务属于其他日历，但父任务在这里，会随父任务一起移入回收站（撤销时完整恢复原归属）。</div>' : '') +
         '<div class="ok-note">删除会在 5 秒内提供撤销；撤销时日历与里面的内容一起恢复。</div>',
       onMount: (root, close) => {
         root.querySelector('[data-move]').onclick = () => {
@@ -554,7 +583,7 @@
           });
           chooseTarget();
         };
-        root.querySelector('[data-trash]').onclick = () => { close(); DS.confirmAction('连同内容移入回收站？', n + ' 项内容会进入回收站，日历本身被删除。', '确认', () => pickDefault((ndef) => { if (isDefault && !ndef) return; proceed('__trash', ndef); })); };
+        root.querySelector('[data-trash]').onclick = () => { close(); DS.confirmAction('连同内容移入回收站？', n + ' 项内容会进入回收站，日历本身被删除。' + (crossKids ? '其中 ' + crossKids + ' 个子任务属于其他日历，会随父任务一起移入。' : ''), '确认', () => pickDefault((ndef) => { if (isDefault && !ndef) return; proceed('__trash', ndef); })); };
       },
     });
   }
@@ -675,7 +704,16 @@
         inserted = DS.restoreTodoTree({ ...x, todo: obj }, calId);
       } else { DS.D.events.unshift(obj); inserted = [obj.id]; }
       DS.D.trash = DS.D.trash.filter((y) => y.id !== id);
-      DS.persist(); DS.render();
+      /* R8-G: a refused restore puts the item back exactly where it was */
+      if (!DS.persist()) {
+        if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => !inserted.includes(y.id));
+        else DS.D.events = DS.D.events.filter((y) => y.id !== obj.id);
+        DS.D.trash.unshift(x);
+        DS.render();
+        DS.toast('本地存储写入失败：没有恢复，回收站保持原样。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
+        return;
+      }
+      DS.render();
       if (opts.quiet) return;
       const n = 1 + (x.children || []).length;
       DS.toast('已恢复「' + obj.title + '」' + (n > 1 ? '及 ' + (x.children || []).length + ' 个子任务' : ''), '撤销', () => {
@@ -694,9 +732,16 @@
         }
         /* S09: remove exactly what this restore inserted — a child that already
            existed before the restore must survive the undo */
+        const undoSnap = DS.snapshot();
         if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => !inserted.includes(y.id));
         else DS.D.events = DS.D.events.filter((y) => y.id !== obj.id);
-        DS.D.trash.unshift(x); DS.persist(); DS.render();
+        DS.D.trash.unshift(x);
+        if (!DS.persist()) {
+          DS.restoreSnapshot(undoSnap); DS.render();
+          DS.toast('本地存储写入失败：撤销没有生效，对象保持恢复状态', null, null, { ttl: 7000 });
+          return;
+        }
+        DS.render();
       });
     };
     const pickCal = (detach) => {
