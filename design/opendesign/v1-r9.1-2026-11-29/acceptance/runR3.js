@@ -439,6 +439,12 @@ module.exports = async (b) => {
   /* B / S12 — the Now card carries the real object, occurrence and plan id */
   const s12 = await E(`(function(){
     DS.clearToasts(); DS.closeDetail();
+    /* test isolation: the UI renders ONE Now card, so another live item that also
+       covers "now" (e.g. the 10:00–11:00 seed event) could take the slot depending
+       on the wall clock. Park all other events/plans for this assertion only. */
+    const savedEvents=DS.D.events; DS.D.events=[];
+    const savedAllocs=DS.D.todos.map(function(t){return {t:t, a:t.allocs};});
+    DS.D.todos.forEach(function(t){ t.allocs=[]; });
     const now=DS.U.nowMin();
     const a={ id:'q-a12', date:DS.U.TODAY, start:DS.U.clock(Math.max(0,now-30)), end:DS.U.clock(Math.min(1439,now+30)), occDate:null };
     const t={ id:'q-t12', title:'现在进行', notes:'', cal:DS.D.defaultCal, priority:0, tags:[], repeat:null,
@@ -451,6 +457,8 @@ module.exports = async (b) => {
     card.click();
     out.detail=DS.getS().detail && { kind:DS.getS().detail.kind, id:DS.getS().detail.id, occ:DS.getS().detail.date, alloc:DS.getS().detail.allocId };
     DS.closeDetail();
+    DS.D.events=savedEvents;
+    savedAllocs.forEach(function(x){ x.t.allocs=x.a; });
     DS.D.todos=DS.D.todos.filter(function(x){return x.id!=='q-t12';}); DS.persist(); DS.render();
     return out;
   })()`);

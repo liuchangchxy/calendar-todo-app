@@ -215,6 +215,9 @@
       if (o.deferClose) setTimeout(follow, 0); else follow();
     };
     const onKey = (e) => {
+      /* U77: Esc/Enter during IME composition belong to the candidate window, not
+         to the dialog. Capturing them here would close the editor mid-word. */
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') {
         e.preventDefault(); e.stopPropagation();
         if (o.blockEsc) return;

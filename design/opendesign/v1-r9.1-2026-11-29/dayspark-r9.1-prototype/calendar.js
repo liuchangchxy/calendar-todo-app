@@ -393,8 +393,11 @@
           const prev = { date: a.date, start: a.start, end: a.end, endDate: a.endDate || null };
           const r = DS.updateAlloc(t, a.id, { date: d, start: U.clock(minAt), end: endS.slice(11, 16), endDate: endS.slice(0, 10) !== d ? endS.slice(0, 10) : null });
           DS.render();
-          if (!r) { DS.toast('这段计划的时间无效，未移动'); return; }
-          DS.toast('计划已移动', '撤销', () => { DS.updateAlloc(t, a.id, prev); DS.render(); });
+          if (!r) { DS.toast('这段计划未能移动：时间无效或本地存储写入失败'); return; }
+          DS.toast('计划已移动', '撤销', () => {
+            if (!DS.updateAlloc(t, a.id, prev)) DS.toast('撤销未写入：计划保持移动后的时间', null, null, { ttl: 7000 });
+            DS.render();
+          });
         }
       };
     });

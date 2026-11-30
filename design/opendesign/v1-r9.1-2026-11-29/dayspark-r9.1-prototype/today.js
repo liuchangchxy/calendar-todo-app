@@ -15,17 +15,25 @@
     const done = o.done != null ? o.done : DS.isDone(t, occ || undefined);
     const isSeries = !!t.repeat;
     const due = DS.dueChip(t, occ || (isSeries ? U.TODAY : null));
-    let meta = '<span class="cat">' + (o.showCal !== false ? '<span class="c"></span>' + esc(DS.calName(t.cal)) : '') + '</span>';
+    /* U52: the list preferences are real switches, not decoration. Both the desktop
+       Today list and the mobile list read the same values. */
+    const pref = S.todoPref || {};
+    const showCal = o.showCal !== false && pref.meta !== false;
+    const showDue = pref.due !== false;
+    let meta = showCal ? '<span class="cat"><span class="c"></span>' + esc(DS.calName(t.cal)) + '</span>' : '';
     const bits = [];
     if (isSeries) bits.push(esc(DS.repLabel(t.repeat).replace(/^每/, '每')));
     if (o.showAlloc !== false) {
-      const a = (t.allocs || []).slice().sort((x, y) => x.date.localeCompare(y.date))[0];
+      /* U82: an instance row must show ITS plan, not the earliest plan in the whole
+         series. Only a series-level row (no occurrence) falls back to all plans. */
+      const pool = occ ? DS.plansFor(t, occ) : (t.allocs || []);
+      const a = pool.slice().sort((x, y) => x.date.localeCompare(y.date))[0];
       if (a) bits.push('已安排 ' + U.mdShort(a.date) + ' ' + a.start);
     }
     if (o.missed) bits.push('已遗漏 ' + o.missed);
     if (o.done && o.doneOn) bits.push('完成于 ' + U.mdShort(o.doneOn));
-    if (bits.length) meta += '<span class="sep">·</span>' + bits.map((b) => '<span class="hiv">' + b + '</span>').join('<span class="sep">·</span>');
-    const dueTxt = due ? '<span class="due' + (due.red ? ' red' : '') + '">' + esc(due.txt) + '</span>' : '';
+    if (bits.length) meta += (meta ? '<span class="sep">·</span>' : '') + bits.map((b) => '<span class="hiv">' + b + '</span>').join('<span class="sep">·</span>');
+    const dueTxt = showDue && due ? '<span class="due' + (due.red ? ' red' : '') + '">' + esc(due.txt) + '</span>' : '';
     return '<div class="row-wrap' + (done ? ' done-row' : '') + '" data-row="' + t.id + '"' + (occ ? ' data-occ="' + occ + '"' : '') + '>' +
       '<div class="row">' +
       '<button class="ck' + (done ? ' on' : '') + '" type="button" data-ck aria-label="' + (done ? '取消完成 ' : '完成 ') + esc(t.title) + '">' + (done ? I('check', 9) : '') + '</button>' +

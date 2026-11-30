@@ -13,7 +13,7 @@ G DUP DATA {"stats":["6 日程","3 待办","6 重复","3 失败/跳过"],"okDisa
 G DUP COUNT {"todos":3,"events":3,"uids":6,"raw":6}
 G DATA BEFORE {"todos":25,"events":14,"cals":6,"tags":8,"trash":2,"defaultCal":"personal"}
 B10a REJECT g-bad-default {"title":"备份无法恢复","text":"备份无法恢复\n这个文件不是完整的 R9.1 备份。当前数据没有被修改。\n问题\n1\ndefaultCal 不是有效日历\n关闭"}
-B10a REJECT g-bad-dup {"title":"备份无法恢复","text":"备份无法恢复\n这个文件不是完整的 R9.1 备份。当前数据没有被修改。\n问题\n1\n重复的对象 id：bk-t1\n关闭"}
+B10a REJECT g-bad-dup {"title":"备份无法恢复","text":"备份无法恢复\n这个文件不是完整的 R9.1 备份。当前数据没有被修改。\n问题\n2\n重复的对象 id：bk-t1\n子任务「子任务」的父子关系存在循环\n关闭"}
 B10a REJECT g-bad-parent {"title":"备份无法恢复","text":"备份无法恢复\n这个文件不是完整的 R9.1 备份。当前数据没有被修改。\n问题\n1\n子任务「子任务」的父对象不存在\n关闭"}
 B10a REJECT g-bad-field {"title":"备份无法恢复","text":"备份无法恢复\n这个文件不是完整的 R9.1 备份。当前数据没有被修改。\n问题\n4\n待办「重复待办」引用了不存在的日历\n日程「备份里的日程」引用了不存在的日历\n「备份里的日程」引用了不存在的标签\n回收站对象「回收站日程」引用了不存在的标签\n关闭"}
 B10a REJECT g-bad-tag {"title":"备份无法恢复","text":"备份无法恢复\n这个文件不是完整的 R9.1 备份。当前数据没有被修改。\n问题\n1\n「备份里的父待办」引用了不存在的标签\n关闭"}
@@ -24,6 +24,6 @@ G OK CONFIRM {"title":"确认替换全部数据？","text":"确认替换全部�
 B10a RESTORED {"t1":{"id":"bk-t1","title":"备份里的父待办","cal":"personal","tags":["tgA"],"allocs":[{"id":"bk-a1","date":"2026-11-29","start":"15:00","end":"16:00"}]},"t2":{"id":"bk-t2","parent":"bk-t1"},"t3":{"id":"bk-t3","repeat":{"freq":"weekly","interval":1,"byWeekday":[1],"until":null,"count":null},"occStart":"2026-11-09","occDone":{"2026-11-16":true,"2026-11-23":true}},"e1":{"id":"bk-e1","title":"备份里的日程","cal":"work"},"trash":["bk-tr1"],"tags":["tgA"],"defaultCal":"personal","counts":{"todos":3,"events":1},"toast":"已恢复备份"}
 G UNDO RESTORE {"todos":25,"events":14,"ids":["t1","t2","t3","t4"]}
 G RESTORED AFTER REFRESH {"t1":true,"kid":"bk-t1","t3":{"2026-11-16":true,"2026-11-23":true},"e1":true,"trash":1}
-R38/R39 INLINE {"reminders":[{"minsBefore":20},{"at":"2026-12-10T08:30"}],"unsupported":false,"reasons":[]}
+R38/R39 INLINE {"reminders":[{"minsBefore":20},{"at":"2026-12-10T16:30"}],"unsupported":false,"reasons":[]}
 B10a FAIL WRITE {"toasts":["本地存储写入失败：本次修改只保留在当前页面，刷新会丢失。请检查浏览器存储权限或空间。","本地存储写入失败：备份没有写入，当前数据保持在恢复前的状态。请检查浏览器存储权限或空间后重试。"],"t1":true,"stored":false}
 ERRORS []

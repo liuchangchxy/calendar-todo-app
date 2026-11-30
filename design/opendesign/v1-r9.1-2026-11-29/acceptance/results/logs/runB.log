@@ -1,28 +1,28 @@
 SETUP {"monday":"2026-11-30","tuesday":"2026-12-01","occs":["2026-11-30","2026-12-07","2026-12-14","2026-12-21"]}
 B04 SETUP {"row":true,"col":true,"draggable":"true"}
 B04 ASK {"open":true,"body":"安排哪一次？\n重复待办的完成与安排按实例记录；选择具体的这一次。\n第 1/9 页 · 共 105 个可操作实例跳到\n11 月 30 日 · 周一\n今天 · 未完成\n12 月 7 日 · 周一\n未来 · 未完成\n12 月 14 日 · 周一\n未来 · 未完成\n12 月 21 日 · 周一\n未来 · 未完成\n12 月 28 日 · 周一\n未来 · 未完成\n1 月 4 日 · 周一\n未来 · 未完成\n1 月 11 日 · 周一\n未来 · 未完成\n1 月 18 日 · 周一\n未来 · 未完成\n1 月 25 日 · 周一\n未来 · 未完成\n2 月 1 日 · 周一\n未来 · 未完成\n2 月 8 日 · ","picks":12}
-B04 WRITE {"picked":"2026-11-30","allocs":1,"a":{"id":"a-mx2lgt8h-1","date":"2026-12-01","start":"06:30","end":"07:30","occDate":"2026-11-30"}}
+B04 WRITE {"picked":"2026-11-30","allocs":1,"a":{"id":"a-mx2pkduh-1","date":"2026-12-01","start":"06:30","end":"07:30","occDate":"2026-11-30"}}
 B14 OPEN {"opened":"todo:t2:2026-11-30"}
 B14 DETAIL {"detailDate":"2026-11-30","badge":"本次 · 11/30","sub":"本次 · 11 月 30 日","allocRows":["12 月 1 日06:30–07:30"]}
-B14 FOCUS {"clicked":"a-mx2lgtrl-3","detailAllocId":"a-mx2lgtrl-3","focused":["a-mx2lgtrl-3"],"all":["a-mx2lgtrl-2","a-mx2lgtrl-3"]}
+B14 FOCUS {"clicked":"a-mx2pkedn-3","detailAllocId":"a-mx2pkedn-3","focused":["a-mx2pkedn-3"],"all":["a-mx2pkedn-2","a-mx2pkedn-3"]}
 B14 TODAY BLOCK {"occAttr":"2026-11-30","opened":"todo:t2:2026-11-30"}
 R07 {"title":"计划执行时间","hasOccPick":false}
 R07 APPLY ok
 R07 WRITTEN {"allocs":3,"last":{"date":"2026-11-30","start":"10:00","end":"11:00","occDate":"2026-11-30"}}
-R07 TWO PLANS {"idsBefore":["a-mx2lgv3t-5","a-mx2lgv3u-6"]}
-R07 UNDO FIRST {"thirdId":"a-mx2lgvd1-7","afterUndo":["2026-12-01:a-mx2lgv3t-5","2026-12-02:a-mx2lgv3u-6"],"kept":2}
-B03 SETUP {"past":"a-mx2lgvjb-8","future":"a-mx2lgvjb-9","n":2}
+R07 TWO PLANS {"idsBefore":["a-mx2pkfpg-5","a-mx2pkfpg-6"]}
+R07 UNDO FIRST {"thirdId":"a-mx2pkfyk-7","afterUndo":["2026-12-01:a-mx2pkfpg-5","2026-12-02:a-mx2pkfpg-6"],"kept":2}
+B03 SETUP {"past":"a-mx2pkg4o-8","future":"a-mx2pkg4o-9","n":2}
 B03 LIST {"clicked":{"occ":"2026-11-30"},"done":true,"remaining":[],"toast":"已完成 11/30 这一次，并释放 2 段计划"}
 B03 UNDO {"done":false,"allocs":["2026-12-30:2026-11-30","2026-12-01:2026-11-30"]}
 B06 ASK {"click":"clicked","ask":{"title":"完成哪一次？","picks":["2026-11-30","2026-12-07","2026-12-14","2026-12-21"]}}
 B06 DONE {"doneKeys":["2026-11-30"],"hasToday":true,"tooNew":true}
-R05 SETUP {"kid":"t-mx2lgx72-a","doneBefore":false}
+R05 SETUP {"kid":"t-mx2pkhsc-a","doneBefore":false}
 R05 DONE {"done":true,"toast":"已完成「子任务示例」","hasUndo":true}
-R23 STATE {"now":573,"todayAllocs":["2026-11-30 10:00-11:00"]}
+R23 STATE {"now":688,"todayAllocs":["2026-11-30 10:00-11:00"]}
 R23 COMPLETE {"endedKept":true,"futureReleased":true}
-B12 {"before":false,"after":false,"stillPlanned":true,"visible":true,"alloc":"a-mx2lgy0v-d"}
+B12 {"before":false,"after":false,"stillPlanned":true,"visible":true,"alloc":"a-mx2pkily-d"}
 R22 {"rec":["2026-11-29","2026-11-30"],"distinct":2}
-R06 {"rows":["a-mx2lgy1l-e"],"onlyMon":true}
+R06 {"rows":["a-mx2pkimk-e"],"onlyMon":true}
 B05 SETUP {"hasSlot":true,"slots":24}
 B05 MENU {"title":"12 月 5 日 09:00–10:00","body":"12 月 5 日 09:00–10:00\n新建日程\n09:00–10:00 · 1 小时\n新建待办并安排\n创建 Todo + 这段计划执行\n挑选已有待办\n从待安排里选一件\n这段时间会预填；不自动创建截止。"}
 B05 WRITE {"pick":"t8","last":{"date":"2026-12-05","start":"09:00","end":"10:00"}}

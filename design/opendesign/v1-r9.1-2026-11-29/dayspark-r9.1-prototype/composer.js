@@ -452,9 +452,9 @@
       title.oninput = () => {
         c.title = title.value;
         suggestionsFor(c);
-        DS.paintDraft(root, c);
-        const el = root.querySelector('[data-title]');
-        if (el) { el.focus(); try { el.setSelectionRange(title.value.length, title.value.length); } catch (e) {} }
+        /* U49/U50: update the chips only; rebuilding the whole draft would move the
+           caret to the end and break an active IME composition. */
+        paintSuggestions(root, c);
       };
       title.onkeydown = (e) => {
         /* U74 class: Enter while an IME candidate window is open commits the word,
@@ -483,58 +483,20 @@
     const create = q('[data-create]');
     if (create) create.onclick = () => DS.applyCreate(c);
 
-    root.querySelectorAll('[data-sug-act]').forEach((b) => b.onclick = () => {
-      const key = b.dataset.sugAct;
-      /* S31/S32: a suggestion acts on the text it was computed from. If the title
-         changed since that chip was painted, recompute first — never apply a stale
-         parse (or replace a manual field the newer text already describes). */
-      /* the chip is only meaningful for the text that produced it */
-      if (!c.nlp || !c.nlp.data) return;
-      const nlp = c.nlp && c.nlp.data;
-      if (!nlp) return;
-      if (key === 'ignore') { c.nlp = null; DS.paintDraft(root, c); return; }
-      const chip = (c.nlp.chips || []).find((x) => x.key === key) || {};
-      const apply = () => {
-        if (key === 'due') {
-          c.todo.due = { hasTime: !!nlp.start, date: nlp.date, time: nlp.start || null };
-          c.manual.due = true;
-        }
-        if (key === 'alloc') {
-          /* a recognised date is a hint, not a time: open the picker for the real slot (R50) */
-          DS.schedulePicker({ date: nlp.date || S.browse, start: nlp.start || '', end: '' }, (v) => {
-            c.todo.alloc = { id: DS.uid('a'), date: v.date, start: v.start, end: v.end, endDate: v.endDate };
-            c.manual.alloc = true; DS.paintDraft(root, c);
-          });
-          c.nlp = null; DS.paintDraft(root, c);
-          return;
-        }
-        if (key === 'time' || key === 'event-time') {
-          /* the event chip's own key is 'event-time'; both must reach this write */
-          const start = nlp.start || '09:00';
-          /* S32: the end is a full stamp, never clock(23:30+60) → "24:00" on the same day */
-          c.event.start = U.stamp(nlp.date, start);
-          c.event.end = U.stampAddMin(c.event.start, 60);
-          c.event.allDay = false;
-          c.manual.time = true;
-        }
-        c.nlp = null; DS.paintDraft(root, c);
-      };
-      if (chip.replace) {
-        DS.confirmAction('替换手动设置？', '「' + b.textContent + '」会覆盖你已经手动设置的时间/截止。', '替换', apply, { danger: false });
-        return;
-      }
-      apply();
-    });
+    bindSug(root, c);
 
     root.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => {
       const f = b.dataset.f;
       if (f === 'due') {
         DS.duePicker(c.todo.due, (v) => { c.todo.due = v; c.manual.due = true; DS.paintDraft(root, c); });
       } else if (f === 'alloc') {
-        const base = c.todo.alloc && c.todo.alloc.date ? c.todo.alloc.date : (c.todo.due && c.todo.due.date ? c.todo.due.date : S.browse);
+        /* U51: the plan is independent from the deadline. A due date/time is never
+           copied in as the plan's start; the default slot follows the workspace
+           being browsed unless this draft already has an explicit plan. */
+        const base = c.todo.alloc && c.todo.alloc.date ? c.todo.alloc.date : (S.browse || U.TODAY);
         const pre = c.todo.alloc
           ? { date: c.todo.alloc.date, start: c.todo.alloc.start, end: c.todo.alloc.end, endDate: c.todo.alloc.endDate }
-          : { date: base, start: c.todo.due && c.todo.due.hasTime ? c.todo.due.time : '', end: '', slot: false };
+          : { date: base, start: '', end: '', slot: false };
         DS.schedulePicker(pre, (v) => {
           c.todo.alloc = { id: DS.uid('a'), date: v.date, start: v.start, end: v.end, endDate: v.endDate };
           c.manual.alloc = true; DS.paintDraft(root, c);
@@ -575,6 +537,71 @@
     const notes = q('[data-notes]');
     if (notes) notes.oninput = () => { c.notes = notes.value; };
     root.querySelectorAll('[data-prio]').forEach((b) => b.onclick = () => { c.todo.priority = +b.dataset.prio; c.manual.priority = true; DS.paintDraft(root, c); });
+  }
+
+  /* U49/U50: typing must never rebuild the input. Only the suggestion chips are
+     replaced, in place, so the caret, selection and an active IME composition are
+     untouched. */
+  function paintSuggestions(root, c) {
+    const host = root.querySelector('[data-draft]') || root;
+    const old = host.querySelector('[data-sug]');
+    const chips = (c.nlp && c.nlp.chips) || [];
+    if (!chips.length) { if (old) old.remove(); return; }
+    const wrap = document.createElement('div');
+    wrap.className = 'sug'; wrap.setAttribute('data-sug', '');
+    wrap.innerHTML = chips.map((ch) => '<button type="button" data-sug-act="' + ch.key + '">' + esc(ch.label) + '</button>').join('');
+    if (old) old.parentNode.replaceChild(wrap, old);
+    else {
+      const input = host.querySelector('.cd-input');
+      if (input && input.parentNode) input.parentNode.insertBefore(wrap, input.nextSibling);
+      else host.appendChild(wrap);
+    }
+    bindSug(host, c);
+  }
+  DS.paintSuggestions = paintSuggestions;
+
+  function bindSug(root, c) {
+    root.querySelectorAll('[data-sug-act]').forEach((b) => b.onclick = () => {
+      const key = b.dataset.sugAct;
+      /* S31/S32: a suggestion acts on the text it was computed from. If the title
+         changed since that chip was painted, recompute first — never apply a stale
+         parse (or replace a manual field the newer text already describes). */
+      if (!c.nlp || !c.nlp.data || (c.nlp.source != null && c.nlp.source !== c.title)) suggestionsFor(c);
+      const nlp = c.nlp && c.nlp.data;
+      if (!nlp) return;
+      if (key === 'ignore') { c.nlp = null; DS.paintDraft(root, c); return; }
+      const chip = (c.nlp.chips || []).find((x) => x.key === key) || {};
+      const apply = () => {
+        if (key === 'due') {
+          c.todo.due = { hasTime: !!nlp.start, date: nlp.date, time: nlp.start || null };
+          c.manual.due = true;
+        }
+        if (key === 'alloc') {
+          /* a recognised date is a hint, not a time: open the picker for the real slot (R50) */
+          DS.schedulePicker({ date: nlp.date || S.browse, start: nlp.start || '', end: '' }, (v) => {
+            c.todo.alloc = { id: DS.uid('a'), date: v.date, start: v.start, end: v.end, endDate: v.endDate };
+            c.manual.alloc = true; DS.paintDraft(root, c);
+          });
+          c.nlp = null; DS.paintDraft(root, c);
+          return;
+        }
+        if (key === 'time' || key === 'event-time') {
+          /* the event chip's own key is 'event-time'; both must reach this write */
+          const start = nlp.start || '09:00';
+          /* S32: the end is a full stamp, never clock(23:30+60) → "24:00" on the same day */
+          c.event.start = U.stamp(nlp.date, start);
+          c.event.end = U.stampAddMin(c.event.start, 60);
+          c.event.allDay = false;
+          c.manual.time = true;
+        }
+        c.nlp = null; DS.paintDraft(root, c);
+      };
+      if (chip.replace) {
+        DS.confirmAction('替换手动设置？', '「' + b.textContent + '」会覆盖你已经手动设置的时间/截止。', '替换', apply, { danger: false });
+        return;
+      }
+      apply();
+    });
   }
 
   /* Keep a long draft scrollable on narrow screens without jumping */

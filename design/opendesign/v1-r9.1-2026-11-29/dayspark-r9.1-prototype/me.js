@@ -57,11 +57,18 @@
     const login = (register) => {
       const email = (root.querySelector('[data-f="email"]') || {}).value || '';
       const pw = (root.querySelector('[data-f="pw"]') || {}).value || '';
+      /* U55: the server field is editable, so it is part of the login. The account
+         page shows the address actually used, not the old default. */
+      const srvEl = root.querySelector('[data-f="server"]');
+      if (srvEl && srvEl.value.trim()) a.server = srvEl.value.trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { showErr('请输入有效的邮箱地址'); return; }
       if (pw.length < 8) { showErr('密码至少 8 位'); return; }
       a.loggedIn = true; a.email = email; a.pw = '';
       S.sync = { state: 'synced', last: U.TODAY + ' ' + U.clock(U.nowMin()), pending: 0 };
-      DS.persist(); DS.render();
+      /* U54: login state is local state and must survive a reload; the password
+         itself is never stored. */
+      if (!DS.persist()) { DS.toast('本地存储写入失败：登录只在本次页面有效', null, null, { ttl: 7000 }); }
+      DS.render();
       DS.toast((register ? '已注册并' : '') + '登录（本地演示，不会连接真实服务器）');
     };
     root.querySelectorAll('[data-login]').forEach((b) => b.onclick = () => login(false));
@@ -87,8 +94,14 @@
     const feed = S.aiLog || [];
     const rows = feed.length ? feed.map((it, i) =>
       '<div class="ai-item"><span class="q">' + esc(it.q) + '</span>' +
-      (it.items || []).map((p) => '<div class="proposal' + (it.applied ? ' applied' : '') + '"><span class="kind">' + esc(p.kindLabel) + '</span><span class="t">' + esc(p.text) + '</span></div>').join('') +
-      (it.applied ? '<span class="ok-tag">' + I('check', 10) + '已应用</span>' : '') + '</div>').join('')
+      (it.items || []).map((p) => {
+        /* U76: each proposal item shows its own real outcome. A partially applied
+           batch must not label failed/skipped entries as applied. */
+        const st = p.status === 'failed' ? '<span class="ai-st bad">未写入</span>'
+          : p.status === 'skipped' ? '<span class="ai-st skip">跳过</span>' : '';
+        return '<div class="proposal' + (p.status === 'failed' ? ' failed' : '') + '"><span class="kind">' + esc(p.kindLabel) + '</span><span class="t">' + esc(p.text) + '</span>' + st + '</div>';
+      }).join('') +
+      (it.applied ? '<span class="ok-tag">' + I('check', 10) + '已应用</span>' : '<span class="ai-st skip">未应用</span>') + '</div>').join('')
       : '<div class="empty small"><b>还没有提案</b><p>输入一句话，例如「明天下午三点写论文，提醒我提前 15 分钟」。所有结果都先进入 Review，确认后才写入。</p></div>';
     return '<div class="acc-head"><h1>AI 助手</h1><p>把自然语言变成可审阅的提案。当前是本地规则解析演示，不调用远端模型。</p></div>' +
       '<div class="ai-box"><label class="srch"><span class="lb">一句话</span><input id="ai-input" placeholder="明天下午三点写论文，提醒我提前 15 分钟" value="' + esc(S.aiDraft || '') + '"></label>' +
@@ -195,7 +208,11 @@
       review(text, prop);
     };
     const g = root.querySelector('[data-gen]'); if (g) g.onclick = gen;
-    if (inp) inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); gen(); } };
+    if (inp) inp.onkeydown = (e) => {
+      /* U78: Enter that commits an IME candidate must not start a proposal */
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') { e.preventDefault(); gen(); }
+    };
     const cfgBtn = root.querySelector('[data-cfg]'); if (cfgBtn) cfgBtn.onclick = () => { S.aiCfgOpen = !S.aiCfgOpen; DS.render(); };
     const det = root.querySelector('[data-detect]');
     if (det) det.onclick = () => DS.toast('原型不连接远端模型；本地解析始终可用');
@@ -203,7 +220,10 @@
     if (save) save.onclick = () => {
       const cfg = S.aiCfg;
       root.querySelectorAll('[data-c]').forEach((el) => { cfg[el.dataset.c] = el.value; });
-      DS.persist(); DS.render(); DS.toast('配置已保存（仅本地）');
+      /* U53: aiCfg is part of the persisted preferences now; report the real result */
+      const ok = DS.persist();
+      DS.render();
+      DS.toast(ok ? '配置已保存（仅本地）' : '本地存储写入失败：配置只在本次页面有效', null, null, ok ? undefined : { ttl: 7000 });
     };
   };
 
@@ -224,7 +244,9 @@
               ? (function () {
                 const t = DS.todo(it.forId);
                 if (!t || !t.repeat) return '<label class="rv-f"><span>时间</span><input data-field="alloc" value="' + esc((it.data.date || '') + ' ' + (it.data.start || '') + '–' + (it.data.end || '')) + '"></label>';
-                const occs = DS.todoOccDates(t, U.TODAY, U.addD(U.TODAY, 120)).slice(0, 24);
+                /* U45: same occurrence set as the shared picker — missed instances
+                   first, then real instances two years ahead; no 120-day/24-item cap. */
+                const occs = DS.occChoices(t, U.TODAY, 730);
                 return '<label class="rv-f"><span>这一次</span><select data-field="occ">' +
                   (occs.length ? occs.map((d) => '<option value="' + d + '"' + (d === it.occDate ? ' selected' : '') + '>' + U.md(d) + ' · 周' + U.wd(d) + '</option>').join('') : '<option value="">没有可选实例</option>') +
                   '</select></label><label class="rv-f"><span>时间</span><input data-field="alloc" value="' + esc((it.data.date || '') + ' ' + (it.data.start || '') + '–' + (it.data.end || '')) + '"></label>';
@@ -259,7 +281,9 @@
           root.querySelector('[data-ok]').onclick = () => {
             if (!validate(root, items)) return;
             root.querySelectorAll('[data-rv]').forEach((el) => readCard(items[+el.dataset.rv], el));
-            close(); applyProposal(text, items);
+            /* U47: close only after the write really landed. On failure the same
+               review card (with the user's edits) stays open for a direct retry. */
+            if (applyProposal(text, items)) close();
           };
         },
       });
@@ -353,25 +377,30 @@
         const parsed = DS.parseNLP(st, 'event');
         if (!parsed || !parsed.start) msg = '时间需要包含具体时刻，例如「明天 15:00」。';
         if (!msg) {
+          /* U44: judge the NEW start the user typed, not the old proposal value. */
+          const startStamp = U.stamp(parsed.date || it.data.start.slice(0, 10), parsed.start);
           const en = card.querySelector('[data-field="end"]').value.trim();
           const pe = DS.parseNLP(en, 'event');
           if (!pe || !pe.start) msg = '结束时间需要包含具体时刻，例如「明天 16:00」。';
-          else if (U.durMin(it.data.start, U.stamp(pe.date || it.data.end.slice(0, 10), pe.start)) <= 0) msg = '结束需要晚于开始。';
+          else if (U.durMin(startStamp, U.stamp(pe.date || it.data.end.slice(0, 10), pe.start)) <= 0) msg = '结束需要晚于开始。';
         }
       }
       if (!msg && it.kind === 'alloc') {
-        /* validate the value the user actually sees, re-parsed from the field */
+        /* U43: validate the value the user actually sees. A blank or unparseable
+           field must block the write — never fall through to the old valid time. */
         const raw = card.querySelector('[data-field="alloc"]').value.trim();
         const parsed = raw.match(/(\d{4}-\d{2}-\d{2})?\s*(\d{1,2}:\d{2})[–-](\d{1,2}:\d{2})/);
-        if (raw && parsed) {
+        if (!raw) msg = '计划时间不能为空；请填写如「2026-12-01 09:00–10:00」。';
+        else if (!parsed) msg = '计划时间无法解析；请填写如「2026-12-01 09:00–10:00」。';
+        if (!msg) {
           const d0 = parsed[1] || it.data.date;
           const s0 = parsed[2];
           /* a 00:00 end in an HH:MM–HH:MM range means midnight of the next day */
           const e0 = parsed[3];
           const endDate = U.mins(e0) <= U.mins(s0) ? U.addD(d0, 1) : d0;
           it.data.date = d0; it.data.start = s0; it.data.end = e0; it.data.endDate = endDate;
+          if (!DS.allocValid({ date: it.data.date, start: it.data.start, end: it.data.end, endDate: it.data.endDate })) msg = '计划时间无效：结束需要晚于开始。';
         }
-        if (!DS.allocValid({ date: it.data.date, start: it.data.start, end: it.data.end, endDate: it.data.endDate })) msg = '计划时间无效：结束需要晚于开始。';
         const t0 = DS.todo(it.forId);
         if (!msg && t0 && t0.repeat && !it.occDate) msg = '这是重复待办，请选择这一次的日期。';
       }
@@ -403,11 +432,16 @@
   function applyProposal(text, items) {
     const changes = [];
     const fails = [];
+    /* U76: the log records each item's REAL outcome, not one group flag. */
+    const status = new Map();
+    items.forEach((it) => { if (it.skip) status.set(it, 'skipped'); });
     /* U58: stage the whole proposal, commit once. A batch never leaves the first
        half on disk while the second half is refused. */
     const before = DS.snapshot();
     DS.beginBatch();
     let landed = true;
+    const aiBefore = S.aiLog;
+    const lastBefore = S.lastAppliedAI;
     try {
       items.forEach((it) => {
       if (it.skip) return;
@@ -421,38 +455,54 @@
           else fails.push({ kindLabel: '提醒', text: '「' + it.data.title + '」没有定时截止，相对提醒未写入；可改为绝对提醒。' });
         }
         DS.D.todos.push(t); changes.push({ type: 'todo', obj: t, copy: JSON.parse(JSON.stringify(t)) });
+        status.set(it, 'applied');
       } else if (it.kind === 'event') {
         const e = { id: DS.uid('e'), title: it.data.title, notes: '', loc: it.data.loc || '', cal: it.cal, tags: [],
           start: it.data.start, end: it.data.end, allDay: it.data.allDay, repeat: null, reminders: [], exdates: [], attach: [] };
         if (it.remindMin != null) e.reminders = [{ id: DS.uid('r'), at: U.stampAddMin(e.start, -it.remindMin) }];
         DS.D.events.push(e); changes.push({ type: 'event', obj: e, copy: JSON.parse(JSON.stringify(e)) });
+        status.set(it, 'applied');
       } else if (it.kind === 'alloc') {
         const target = DS.todo(it.forId);
-        if (!target) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：目标待办已不存在，未写入。' }); return; }
+        if (!target) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：目标待办已不存在，未写入。' }); status.set(it, 'failed'); return; }
         /* S45: AI obeys the same completion rule as every other entry — a finished
            plain todo may not gain a plan, exactly like a finished series instance */
         const gate = DS.canArrange(target, target.repeat ? it.occDate : null);
-        if (!gate.ok) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」：' + gate.why + '，未写入。' }); return; }
+        if (!gate.ok) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」：' + gate.why + '，未写入。' }); status.set(it, 'failed'); return; }
         /* R45: a repeating todo needs its real occurrence, chosen in review; R46: endDate kept */
-        if (target.repeat && !it.occDate) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」是重复待办；请先在审核里选择这一次的日期，未写入。' }); return; }
-        if (target.repeat && DS.occDone(target, it.occDate)) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」这一次已完成，不能安排。' }); return; }
+        if (target.repeat && !it.occDate) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」是重复待办；请先在审核里选择这一次的日期，未写入。' }); status.set(it, 'failed'); return; }
+        if (target.repeat && DS.occDone(target, it.occDate)) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」这一次已完成，不能安排。' }); status.set(it, 'failed'); return; }
         const a = DS.addAlloc(target, { date: it.data.date, start: it.data.start, end: it.data.end, endDate: it.data.endDate, occDate: it.occDate || null });
-        if (!a) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：时间区间无效，未写入。' }); return; }
+        if (!a) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：时间区间无效，未写入。' }); status.set(it, 'failed'); return; }
         changes.push({ type: 'alloc', todoId: target.id, allocId: a.id, copy: JSON.parse(JSON.stringify(a)) });
+        status.set(it, 'applied');
       } else if (it.kind === 'remind') {
         const target = DS.todo(it.forId);
-        if (!target || !target.due || !target.due.date) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：目标待办没有截止时间，无法换算提醒，未写入。' }); return; }
+        if (!target || !target.due || !target.due.date) { fails.push({ kindLabel: it.kindLabel, text: '「' + it.text + '」：目标待办没有截止时间，无法换算提醒，未写入。' }); status.set(it, 'failed'); return; }
         /* S44: a relative reminder is only meaningful against a real clock. A date-only
            due has no moment — do not invent one at 09:00; report it and offer absolute. */
-        if (!target.due.hasTime) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」的截止只有日期、没有时刻；相对提醒未写入，可改为绝对提醒。' }); return; }
+        if (!target.due.hasTime) { fails.push({ kindLabel: it.kindLabel, text: '「' + target.title + '」的截止只有日期、没有时刻；相对提醒未写入，可改为绝对提醒。' }); status.set(it, 'failed'); return; }
         const base = U.stamp(target.due.date, target.due.time);
         const r = { id: DS.uid('r'), at: U.stampAddMin(base, -it.remindMin) };
         target.reminders = (target.reminders || []).concat([r]);
         changes.push({ type: 'remind', todoId: target.id, remId: r.id, copy: JSON.parse(JSON.stringify(r)) });
+        status.set(it, 'applied');
       } else if (it.kind === 'warn') {
         fails.push({ kindLabel: it.kindLabel, text: it.text });
+        status.set(it, 'failed');
       }
     });
+      /* U75: build the proposal record BEFORE the single commit, so objects and the
+         accurate per-item result land in the same storage write. */
+      const logEntry = {
+        q: text,
+        items: items.map((x) => ({ kindLabel: x.kindLabel, text: x.text, status: status.get(x) || (x.skip ? 'skipped' : 'failed') })),
+        applied: changes.length > 0,
+      };
+      if (changes.length) {
+        S.aiLog = (S.aiLog || []).concat([logEntry]).slice(-8);
+        S.lastAppliedAI = { changes, text };
+      }
     } finally {
       landed = DS.endBatch(changes.length > 0);
     }
@@ -460,44 +510,82 @@
        exact pre-proposal dataset is restored, so memory and disk cannot disagree. */
     if (changes.length && !landed) {
       DS.restoreSnapshot(before);
+      S.aiLog = aiBefore;
+      S.lastAppliedAI = lastBefore;
       DS.render();
+      /* U47: the caller keeps the review dialog open, so the edited proposal can be
+         retried without re-typing or re-generating it. */
       DS.toast('本地存储写入失败：本次提案没有应用（' + changes.length + ' 项已回滚）。请检查浏览器存储权限后重试。', null, null, { ttl: 8000 });
-      return;
+      return false;
     }
-    S.aiLog = (S.aiLog || []).concat([{ q: text, items: items.filter((x) => !x.skip).map((x) => ({ kindLabel: x.kindLabel, text: x.text })), applied: changes.length > 0 }]).slice(-8);
-    S.lastAppliedAI = { changes, text };
-    DS.render();
-    /* item-by-item honesty: skipped items are named, never counted as applied */
     if (!changes.length) {
+      S.aiLog = aiBefore;
+      S.lastAppliedAI = lastBefore;
+      DS.render();
+      /* item-by-item honesty: skipped items are named, never counted as applied */
       DS.toast(fails.length ? '提案没有可写入的项：' + fails[0].text : '没有可应用的内容', null, null, { ttl: 6000 });
-      return;
+      return true;
     }
+    DS.render();
     const skipped = items.filter((x) => x.skip).length + fails.length;
     const toastMsg = '已应用 ' + changes.length + ' 项提案' + (skipped ? '（跳过 ' + skipped + ' 项）' : '');
     DS.toast(toastMsg, '撤销本次', () => {
-      /* S46: an AI-created todo may already have dependents (sub-tasks, plans,
-         reminders). Removing it by id alone would orphan those. If anything was added
-         after the proposal, the undo is refused with the reason instead of silently
-         deleting the newer work. */
-      const blocked = changes.filter((c) => {
-        if (c.type === 'todo') return DS.D.todos.some((x) => x.parentId === c.obj.id) || (c.obj.allocs || []).length > 0;
-        if (c.type === 'event') return false;
+      /* U46: an AI-created object may have been edited afterwards. Compare against
+         the exact copy this proposal wrote — any later title/notes/reminder/attachment
+         /plan/child change makes the undo unsafe and it is refused with the reason. */
+      const changed = changes.filter((c) => {
+        if (c.type === 'todo') {
+          const x = DS.todo(c.obj.id);
+          if (!x) return false;
+          if (JSON.stringify(x) !== JSON.stringify(c.copy)) return true;
+          return DS.D.todos.some((y) => y.parentId === c.obj.id);
+        }
+        if (c.type === 'event') {
+          const x = DS.ev(c.obj.id);
+          return !!x && JSON.stringify(x) !== JSON.stringify(c.copy);
+        }
+        if (c.type === 'alloc') {
+          const t = DS.todo(c.todoId);
+          const a = t && (t.allocs || []).find((x) => x.id === c.allocId);
+          return !!a && JSON.stringify(a) !== JSON.stringify(c.copy);
+        }
+        if (c.type === 'remind') {
+          const t = DS.todo(c.todoId);
+          const r = t && (t.reminders || []).find((x) => x.id === c.remId);
+          return !!r && JSON.stringify(r) !== JSON.stringify(c.copy);
+        }
         return false;
       });
-      if (blocked.length) {
-        DS.toast('这条提案创建的对象已经有后续内容（子任务或计划）；先处理它们再撤销');
+      if (changed.length) {
+        DS.toast('这次提案创建的内容之后已有后续内容或修改（如子任务、计划）；撤销会覆盖新工作，因此不再可用');
         return;
       }
-      changes.forEach((c) => {
-        if (c.type === 'todo') DS.D.todos = DS.D.todos.filter((x) => x.id !== c.obj.id);
-        else if (c.type === 'event') DS.D.events = DS.D.events.filter((x) => x.id !== c.obj.id);
-        else if (c.type === 'alloc') { const tt = DS.todo(c.todoId); if (tt) DS.removeAlloc(tt, c.allocId); }
-        else if (c.type === 'remind') { const tt = DS.todo(c.todoId); if (tt) tt.reminders = (tt.reminders || []).filter((r) => r.id !== c.remId); }
-      });
-      DS.persist(); DS.render();
+      /* U79: one batch, one commit. A refused write restores the pre-undo dataset —
+         never a half-removed proposal reported as success. */
+      const snap = DS.snapshot();
+      DS.beginBatch();
+      let undoOk = true;
+      try {
+        changes.forEach((c) => {
+          if (c.type === 'todo') DS.D.todos = DS.D.todos.filter((x) => x.id !== c.obj.id);
+          else if (c.type === 'event') DS.D.events = DS.D.events.filter((x) => x.id !== c.obj.id);
+          else if (c.type === 'alloc') { const tt = DS.todo(c.todoId); if (tt) DS.removeAlloc(tt, c.allocId); }
+          else if (c.type === 'remind') { const tt = DS.todo(c.todoId); if (tt) tt.reminders = (tt.reminders || []).filter((r) => r.id !== c.remId); }
+        });
+      } finally {
+        undoOk = DS.endBatch(changes.length > 0);
+      }
+      if (!undoOk) {
+        DS.restoreSnapshot(snap);
+        DS.render();
+        DS.toast('本地存储写入失败：本次撤销没有生效，提案内容保持原样', null, null, { ttl: 8000 });
+        return;
+      }
+      DS.render();
       DS.toast('已撤销本次提案');
     }, { ttl: 6000 });
     if (fails.length) DS.toast('有 ' + fails.length + ' 项未写入：' + fails[0].text, null, null, { ttl: 7000 });
+    return true;
   }
 
   /* ================= MOBILE 我的 ================= */

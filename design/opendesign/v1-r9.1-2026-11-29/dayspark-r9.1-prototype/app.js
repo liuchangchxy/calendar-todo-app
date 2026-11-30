@@ -146,7 +146,19 @@
   function tick() {
     const minute = Math.floor(Date.now() / 60000);
     const rolled = dateChanged();
-    if (rolled) { DS.render(); return; }
+    if (rolled) {
+      /* U57: the date has advanced, but a full re-render would destroy an open
+         detail/editor and any uncommitted text in it. Defer the repaint until the
+         user is idle; the clock and the date model are already correct. */
+      if (idle()) { DS.captureScroll(); DS.restoreScroll(S.scroll); DS.render(); return; }
+      S.pendingRollover = true;
+      refreshClock();
+      return;
+    }
+    if (S.pendingRollover && idle()) {
+      S.pendingRollover = false;
+      DS.captureScroll(); DS.restoreScroll(S.scroll); DS.render(); return;
+    }
     refreshClock();
     const now = U.nowMin();
     const boundary = now !== lastNowMin && (now % 5 === 0);
@@ -155,7 +167,10 @@
        so the Now card moves to the next item exactly on the boundary */
     const endOf = (a) => {
       if (a.kind === 'event') return a.seg ? a.seg.endMin : (U.mins(a.allDay ? '24:00' : a.ev.end.slice(11, 16)));
-      if (a.kind === 'alloc') return U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? 1440 : U.mins(a.alloc.end);
+      /* U56: use the clipped segment on THIS day. A 23:00–次日01:03 plan ends at
+         24:00 here and at 01:03 on the next day; raw clocks alone would look like a
+         same-day 01:03 and never roll over. */
+      if (a.kind === 'alloc') return a.seg ? a.seg.eMin : (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? 1440 : U.mins(a.alloc.end));
       return U.mins(a.at);
     };
     const dueForRollover = lastNowMin >= 0 && now !== lastNowMin && idle() &&
@@ -238,7 +253,14 @@
       const detail = S.detail;
       if (detail) {
         S.mobStack.push({ kind: 'root', tab });
-        S.mobStack.push({ kind: detail.kind + '-detail', id: detail.id, date: detail.date || null, allocId: detail.allocId || null, trail: detail.trail || [] });
+        /* U80: the desktop detail carries its whole parent chain in `trail`. Mobile
+           navigation is a stack, so every level must be pushed — otherwise a
+           parent→child→grandchild chain collapses to one page and Back loses the
+           middle levels after a breakpoint round trip. */
+        (detail.trail || []).forEach((p) => {
+          S.mobStack.push({ kind: p.kind + '-detail', id: p.id, date: p.date || null });
+        });
+        S.mobStack.push({ kind: detail.kind + '-detail', id: detail.id, date: detail.date || null, allocId: detail.allocId || null });
       }
       if (S.settings.open) S.mobStack.push({ kind: 'settings' });
       else if (S.accountOpen) S.mobStack.push({ kind: 'account' });

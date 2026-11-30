@@ -366,7 +366,7 @@
   function persist() {
     if (batchDepth > 0) return true;
     try {
-      const prefs = { theme: S.theme, accent: S.accent, lang: S.lang, startup: S.startup, aiOn: S.aiOn, showDone: S.showDone, todoPref: S.todoPref, railStart: S.railStart, exp: S.exp };
+      const prefs = { theme: S.theme, accent: S.accent, lang: S.lang, startup: S.startup, aiOn: S.aiOn, aiCfg: S.aiCfg, account: S.account, sync: S.sync, showDone: S.showDone, todoPref: S.todoPref, railStart: S.railStart, exp: S.exp };
       localStorage.setItem(LS, JSON.stringify({ prefs, data: D, aiLog: S.aiLog.slice(-6) }));
       S.storFail = false;
       /* S66/S67: every real write advances the dataset revision, so an Undo created
@@ -1071,14 +1071,19 @@
   DS.allocFor = (a, t, occ) => (t && t.repeat ? (a.occDate || null) === (occ || null) : true);
   DS.plansFor = (t, occ) => (t.allocs || []).filter((a) => DS.allocFor(a, t, occ));
 
-  DS.addAlloc = (t, v) => {
+  /* U81/U107: every public plan writer reports the real persistence result. On a
+     refused write the in-memory mutation is rolled back, so the caller can never
+     show "saved" while memory and disk disagree. `opts.defer` lets one business
+     operation (arrange) stage the plan and make the single commit itself. */
+  DS.addAlloc = (t, v, opts) => {
     /* canonical write path: keeps the whole interval, never a half one (B07) */
     if (!DS.allocValid(v)) return null;
     const a = { id: uid('a'), date: v.date, start: v.start, end: v.end, occDate: v.occDate || null };
     if (v.endDate && v.endDate !== v.date) a.endDate = v.endDate;
     t.allocs = t.allocs || [];
     t.allocs.push(a);
-    DS.persist();
+    if (opts && opts.defer) return a;
+    if (!DS.persist()) { t.allocs = t.allocs.filter((x) => x.id !== a.id); return null; }
     return a;
   };
   DS.updateAlloc = (t, id, patch) => {
@@ -1087,8 +1092,9 @@
     const next = { ...a, ...patch };
     if (next.endDate === next.date) delete next.endDate;
     if (!DS.allocValid(next)) return null;
+    const prev = { ...a };
     Object.assign(a, next);
-    DS.persist();
+    if (!DS.persist()) { Object.keys(a).forEach((k) => { if (!(k in prev)) delete a[k]; }); Object.assign(a, prev); return null; }
     return a;
   };
   DS.removeAlloc = (t, id) => {
@@ -1096,15 +1102,16 @@
     const idx = list.findIndex((x) => x.id === id);
     if (idx < 0) return null;
     const [a] = list.splice(idx, 1);
-    DS.persist();
+    if (!DS.persist()) { list.splice(idx, 0, a); return null; }
     return { alloc: a, index: idx };
   };
   DS.restoreAlloc = (t, a, idx) => {
     t.allocs = t.allocs || [];
     /* restore by identity, never by pushing a duplicate */
-    if (t.allocs.some((x) => x.id === a.id)) return;
+    if (t.allocs.some((x) => x.id === a.id)) return true;
     if (idx == null) t.allocs.push(a); else t.allocs.splice(idx, 0, a);
-    DS.persist();
+    if (!DS.persist()) { t.allocs = t.allocs.filter((x) => x.id !== a.id); return false; }
+    return true;
   };
 
   /* ---------------- occurrence identity ---------------- */
@@ -1216,7 +1223,13 @@
       const was = !!t.occDone[d];
       if (was) {
         delete t.occDone[d];
-        DS.persist(); DS.render();
+        /* U105: never report a cancelled completion that did not reach storage */
+        const okC = DS.persist(); DS.render();
+        if (!okC) {
+          t.occDone[d] = true; DS.render();
+          DS.toast('本地存储写入失败：没有取消这次完成，实例保持已完成。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
+          return false;
+        }
         DS.markRecentDone(t.id, d, 'done');
         DS.toast('已取消 ' + U.mdShort(d) + ' 的完成', '撤销', () => { t.occDone[d] = true; DS.persist(); DS.render(); });
         return true;
@@ -1232,17 +1245,29 @@
         DS.toast('本地存储写入失败：没有保存这次完成，实例保持未完成。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
         return false;
       }
+      /* U106: this Undo carries plans released by THIS completion. Any later write
+         (cancel, re-arrange, edits) invalidates it — restoring the old plans would
+         resurrect stale work and corrupt the newer state. */
+      const revDone = DS.dataRev();
       DS.toast('已完成 ' + U.mdShort(d) + ' 这一次' + (released.length ? '，并释放 ' + released.length + ' 段计划' : ''), '撤销', () => {
+        if (!DS.revisionGuard(revDone, '完成后又有新的修改；撤销会恢复过期计划，因此不再可用')) return;
         delete t.occDone[d];
         restorePlans(t, released);
-        DS.persist(); DS.render();
+        const okU = DS.persist(); DS.render();
+        if (!okU) DS.toast('撤销未写入：完成状态与计划保持原样', null, null, { ttl: 7000 });
       });
       return true;
     }
     if (t.done) {
       const wasDone = t.doneAt;
       t.done = false; delete t.doneAt;
-      DS.persist(); DS.render();
+      /* U105: the cancellation is only real when the write landed */
+      const okC = DS.persist(); DS.render();
+      if (!okC) {
+        t.done = true; if (wasDone) t.doneAt = wasDone; DS.render();
+        DS.toast('本地存储写入失败：没有取消完成，待办保持已完成。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
+        return false;
+      }
       /* cancelling a completion puts the row back where it was */
       DS.markRecentDone(id, null, 'done');
       DS.toast('已取消完成「' + t.title + '」', '撤销', () => { t.done = true; if (wasDone) t.doneAt = wasDone; DS.persist(); DS.render(); });
@@ -1264,10 +1289,13 @@
       DS.toast('本地存储写入失败：没有保存完成状态，待办保持未完成。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
       return false;
     }
+    const revDone = DS.dataRev();
     DS.toast('已完成「' + t.title + '」' + (released.length ? '，并释放 ' + released.length + ' 段未来计划' : ''), '撤销', () => {
+      if (!DS.revisionGuard(revDone, '完成后又有新的修改；撤销会恢复过期计划，因此不再可用')) return;
       t.done = false; delete t.doneAt;
       restorePlans(t, released);
-      DS.persist(); DS.render();
+      const okU = DS.persist(); DS.render();
+      if (!okU) DS.toast('撤销未写入：完成状态与计划保持原样', null, null, { ttl: 7000 });
     });
     return true;
   };
@@ -1297,11 +1325,14 @@
     const gate = DS.canArrange(t, occ);
     if (!gate.ok) { DS.toast(gate.why); return; }
     const write = (v) => {
-      const a = DS.addAlloc(t, { date: v.date, start: v.start, end: v.end, endDate: v.endDate, occDate: occ });
+      /* U107: this is ONE business operation. Stage the plan without its own write
+         and commit once; a refused write removes it from memory with no second,
+         possibly diverging commit. */
+      const a = DS.addAlloc(t, { date: v.date, start: v.start, end: v.end, endDate: v.endDate, occDate: occ }, { defer: true });
       if (!a) { DS.toast('这段计划的时间无效，未写入'); return; }
       const ok = DS.persist();
       if (!ok) {
-        DS.removeAlloc(t, a.id); /* a failed write must not linger as an in-memory plan */
+        t.allocs = (t.allocs || []).filter((x) => x.id !== a.id);
         DS.render();
         DS.toast('本地存储写入失败：这段计划没有保存。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
         return;
@@ -1538,18 +1569,22 @@
      object it is given, so the same reference stays live for every UI closure. */
   DS.applyData = (d) => {
     const prev = D;
-    const ok = persistWith(d);
+    /* U96: normalize FIRST, then commit exactly what will be live in memory. The
+       stored copy and the in-memory dataset are the same normalized object graph,
+       so a reload cannot show different content from the page that just restored. */
+    const next = normalize(clone(d));
+    const ok = persistWith(next);
     if (ok) {
-      D = normalize(d);
+      D = next;
       DS.D = D;
       DS.bumpRev();
       DS.invalidateUi();
     }
-    return { ok: ok, prev: prev, next: D };
+    return { ok: ok, prev: prev, next: ok ? D : prev };
   };
   function persistWith(next) {
     try {
-      const prefs = { theme: S.theme, accent: S.accent, lang: S.lang, startup: S.startup, aiOn: S.aiOn, showDone: S.showDone, todoPref: S.todoPref, railStart: S.railStart, exp: S.exp };
+      const prefs = { theme: S.theme, accent: S.accent, lang: S.lang, startup: S.startup, aiOn: S.aiOn, aiCfg: S.aiCfg, account: S.account, sync: S.sync, showDone: S.showDone, todoPref: S.todoPref, railStart: S.railStart, exp: S.exp };
       localStorage.setItem(LS, JSON.stringify({ prefs, data: next, aiLog: S.aiLog.slice(-6) }));
       S.storFail = false;
       return true;
@@ -1584,6 +1619,19 @@
       return true;
     });
     if (S.search && S.search.open) { S.search.q = S.search.q || ''; }
+    /* U97: a live draft must not keep pointing at a calendar/tag that no longer
+       exists after a dataset swap. Repair it now; the user keeps editing the same
+       draft instead of discovering dead references on save. */
+    if (S.composer) {
+      const c = S.composer;
+      if (c.cal && !DS.cal(c.cal)) {
+        c.cal = (DS.D.calendars[0] || {}).id || DS.D.defaultCal;
+        c.manual = c.manual || {};
+        c.manual.cal = false;
+      }
+      if (Array.isArray(c.tags)) c.tags = c.tags.filter((id) => !!DS.tag(id));
+      if (Array.isArray(c.reminders)) c.reminders = c.reminders.slice();
+    }
     return true;
   };
   /* a write that must be refused when it would silently overwrite newer work */

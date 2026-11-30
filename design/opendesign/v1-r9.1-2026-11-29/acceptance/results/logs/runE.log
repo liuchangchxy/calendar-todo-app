@@ -1,4 +1,4 @@
-B13 {"now":580,"dueTime":"17:00","inDue":true,"inOverdue":false,"inMissed":false,"exclusive":1}
+B13 {"now":689,"dueTime":"17:00","inDue":true,"inOverdue":false,"inMissed":false,"exclusive":1}
 B13 SAME-DAY PAST {"inDue":false,"inOverdue":true,"total":1}
 R35 DESKTOP {"view":"todo","t4":1,"t16":1,"rows":21,"dupIds":[]}
 R35 TODAY {"t4rows":["t4@2026-11-30","t4@2026-11-29"],"t4dups":0}
@@ -9,17 +9,17 @@ R14 SEARCH {"q":"报告","items":["todo:t2"]}
 R14 OPEN {"stack":["todo-detail"],"searchReturn":true,"q":"报告"}
 R14 BACK {"searchOpen":true,"q":"报告","stack":[]}
 R17 PARENT {"open":"t1","bp":"xwide"}
-R17 SUBBTN t-mx2lq6kr-1
-R17 CHILD {"open":"t-mx2lq6kr-1"}
+R17 SUBBTN t-mx2pm1tn-1
+R17 CHILD {"open":"t-mx2pm1tn-1"}
 R17 BACK {"backTo":"t1"}
 R18 SCROLLED {"grid":260,"plan":120}
 R18 OPEN {"detail":"e1","hasPane":true,"hasPlan":false,"scrolls":[{"k":"root","g":260,"p":120}]}
 R18/R27 RESTORED {"grid":260,"plan":120,"agenda":null,"pending":null,"gh":1256,"gch":613}
 R27 AGENDA SCROLLED {"scrolled":200,"h":613,"ch":396}
 R27 AGENDA RESTORED {"agenda":200,"pending":null,"h":613,"ch":396}
-R21 SETUP {"fixture":"2026-11-30T09:10–2026-11-30T10:10","next":"2026-11-30T10:10","nowMin":580,"currentCard":"正在进行 · 09:10–10:10R21 当前事项工作 · 现在 09:40"}
-R21 TICK {"beforeBoundary":"正在进行 · 09:10–10:10R21 当前事项工作 · 现在 09:40","movedTo":"2026-11-30 10:10","clock":"10:10","nowCard":"正在进行 · 10:00–11:00设计评审工作 · 现在 10:10","nextShown":false}
-R15 TODAY {"origin":"today","start":"2026-11-30T10:00","today":"2026-11-30","browse":"2026-12-04"}
+R21 SETUP {"fixture":"2026-11-30T10:59–2026-11-30T11:59","next":"2026-11-30T11:59","nowMin":689,"currentCard":"正在进行 · 10:59–11:59R21 当前事项工作 · 现在 11:29"}
+R21 TICK {"beforeBoundary":"正在进行 · 10:59–11:59R21 当前事项工作 · 现在 11:29","movedTo":"2026-11-30 11:59","clock":"11:59","nowCard":"正在进行 · 11:59–12:24R21 下一事项工作 · 现在 11:59","nextShown":true}
+R15 TODAY {"origin":"today","start":"2026-11-30T11:30","today":"2026-11-30","browse":"2026-12-04"}
 R15 CALENDAR {"origin":"calendar","start":"2026-12-04T09:00","browse":"2026-12-04"}
 VIEW 375 {"bp":"mobile","rows":0,"agenda":0,"overflowX":false}
 VIEW 390 {"bp":"mobile","rows":0,"agenda":0,"overflowX":false}

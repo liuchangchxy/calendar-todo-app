@@ -28,12 +28,19 @@
     const done = o.done != null ? o.done : DS.isDone(t, occ || undefined);
     const isSeries = !!t.repeat;
     const due = DS.dueChip(t, occ || (isSeries ? U.TODAY : null));
-    let meta = '<span class="sw" style="background:' + DS.cat(t.cal).col + '"></span>' + esc(DS.calName(t.cal));
-    if (isSeries) meta += ' · ' + esc(DS.repLabel(t.repeat));
-    const a = (t.allocs || []).slice().sort((x, y) => x.date.localeCompare(y.date))[0];
-    if (a && o.showAlloc !== false) meta += ' · ' + U.mdShort(a.date) + ' ' + a.start + ' 已安排';
-    if (o.missed) meta += ' · 遗漏 ' + o.missed + ' 次';
-    const dueRow = due ? '<span class="due' + (due.red ? ' red' : '') + '">' + esc(due.txt) + '</span>' : '';
+    /* U52: the same list preferences drive the mobile list as the desktop list. */
+    const pref = S.todoPref || {};
+    const showCal = pref.meta !== false;
+    const showDue = pref.due !== false;
+    let meta = showCal ? '<span class="sw" style="background:' + DS.cat(t.cal).col + '"></span>' + esc(DS.calName(t.cal)) : '';
+    const addMeta = (txt) => { meta += (meta ? ' · ' : '') + txt; };
+    if (isSeries) addMeta(esc(DS.repLabel(t.repeat)));
+    /* U82: use the plan that belongs to this occurrence, not the series' earliest */
+    const pool = occ ? DS.plansFor(t, occ) : (t.allocs || []);
+    const a = pool.slice().sort((x, y) => x.date.localeCompare(y.date))[0];
+    if (a && o.showAlloc !== false) addMeta(U.mdShort(a.date) + ' ' + a.start + ' 已安排');
+    if (o.missed) addMeta('遗漏 ' + o.missed + ' 次');
+    const dueRow = showDue && due ? '<span class="due' + (due.red ? ' red' : '') + '">' + esc(due.txt) + '</span>' : '';
     return '<div class="m-row-wrap' + (done ? ' done' : '') + '" data-mrow="' + t.id + '"' + (occ ? ' data-mocc="' + occ + '"' : '') + '>' +
       '<button class="ck' + (done ? ' on' : '') + '" type="button" data-mck aria-label="' + (done ? '取消完成 ' : '完成 ') + esc(t.title) + '">' + (done ? I('check', 10) : '') + '</button>' +
       '<button class="txt" type="button" data-mopen aria-label="打开 ' + esc(t.title) + '"><span class="t">' + esc(t.title) + '</span><span class="m">' + meta + '</span>' + dueRow + '</button>' +

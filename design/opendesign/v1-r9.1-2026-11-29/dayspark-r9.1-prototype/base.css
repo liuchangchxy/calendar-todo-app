@@ -1335,6 +1335,8 @@ button.sw.on:after{transform:translateX(16px)}
 .proposal .kind{font-size:9.5px;color:var(--muted);border:1px solid var(--border);border-radius:3px;padding:0 4px;flex:none}
 .proposal.applied{color:var(--faint);text-decoration:line-through;text-decoration-color:var(--border)}
 .ok-tag{display:inline-flex;align-items:center;gap:4px;font-size:10px;color:var(--ok);margin-left:6px}
+.ai-st{font-size:10px;margin-left:6px;color:var(--muted)}
+.ai-st.bad{color:var(--err)}
 .review-q{font-size:13px;font-weight:600;line-height:1.55;margin:0 0 10px;padding:9px 11px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 6px 6px 0}
 .review-item{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line2);font-size:12px}
 .review-item:last-child{border-bottom:0}

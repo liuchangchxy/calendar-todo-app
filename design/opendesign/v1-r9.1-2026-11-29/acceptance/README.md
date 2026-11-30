@@ -31,6 +31,7 @@ node cdp.js runShots.js   # 只重拍视觉回归截图到 results/*.png
 | `runReg.js` | V01–V20 回归 |
 | `runStop.js` | 停止条件复核：创建→完成→撤销→移回收站→恢复→刷新，无重复 ID / 孤儿 / 非法日历归属 |
 | `runR5.js` | 第五轮：U48 U58 U59–U74（搜索清空/IME、周边界、跨午夜、重复整数、跨断点、浮层优先级、转义） |
+| `runR6.js` | 第六轮集中返修：U43–U47 U49–U57 U75–U109（AI 审核/部分成功/撤销、草稿光标与 IME、列表偏好、账号与 AI 配置持久化、跨夜 Now、午夜延迟重绘、计划写入结果、日历/标签/回收站关系、备份校验、ICS 往返） |
 | `runShots.js` | 视觉回归截图（Today/Todo/Calendar × 1440 / 1100 / 390） |
 
-`fixtures/` 内是脚本使用的真实文件：`g-r91.ics`（支持/不支持的 ICS 对象）与五份非法备份。
+`fixtures/` 内是脚本使用的真实文件：`g-r91.ics`（支持/不支持的 ICS 对象）、`u99.ics`/`u101.ics`/`u102.ics`（第六轮 ICS 往返）与八份非法备份（含 `u93-bad-types.json`、`u94-self.json`、`u94-cycle.json`）。

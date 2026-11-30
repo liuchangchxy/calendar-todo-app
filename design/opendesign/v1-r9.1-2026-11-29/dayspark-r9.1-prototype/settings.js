@@ -455,40 +455,22 @@
       const prevDefault = DS.D.defaultCal;
       const descend = (t) => DS.subtree(t);
       if (target === '__trash') {
-        /* R02: each top-level todo goes with its subtree, in one item. Children are
-           captured inside that item, so they must not also be trashed one by one. */
-        ownTodos.filter((t) => !t.parentId).forEach((t) => {
+        /* U88: a top-level object is one whose parent is not itself being trashed.
+           That includes a child whose parent lives in ANOTHER calendar — its lower
+           levels (even in other calendars) must travel with it, or deleting this
+           calendar leaves a dangling parentId. One item per subtree; each subtree
+           is removed whole by trashTodoTree. */
+        const rootTodo = (t) => !t.parentId || !ownTodos.some((p) => p.id === t.parentId);
+        ownTodos.filter(rootTodo).forEach((t) => {
           const item = DS.trashTodoTree(t.id);
-          if (item) items.push(item);
-          deleted.add('todo:' + t.id);
-          (item ? (item.treeIds || [item.todo.id]) : []).forEach((id) => deleted.add('todo:' + id));
-        });
-        /* a child whose parent still exists (in another calendar) is still its own
-           top-level object for restore: give it one identity-checked item */
-        ownTodos.filter((t) => t.parentId && !deleted.has('todo:' + t.id)).forEach((t) => {
-          if (!DS.todo(t.id)) return;
-          const parent = t.parentId && DS.todo(t.parentId);
-          if (parent) {
-            /* T06: the parent lives in another calendar, so the child cannot follow
-               it into the trash (it is not part of that subtree). A child pointing at
-               a deleted calendar would be invalid — move it to its parent's calendar
-               and count it among the moved objects, or trash it as its own item. */
-            if (target === '__trash') {
-              const item = { id: DS.uid('tr'), kind: 'todo', at: U.TODAY, todo: JSON.parse(JSON.stringify(t)), children: [] };
-              DS.D.trash.unshift(item); items.push(item);
-              DS.D.todos = DS.D.todos.filter((x) => x.id !== t.id);
-              deleted.add('todo:' + t.id);
-            } else {
-              t.cal = target; moved.push({ kind: 'todo', id: t.id });
-              deleted.add('todo:' + t.id);
-            }
-            return;
+          if (item) {
+            items.push(item);
+            (item.treeIds || [item.todo.id]).forEach((x) => deleted.add('todo:' + x));
           }
-          const item = { id: DS.uid('tr'), kind: 'todo', at: U.TODAY, todo: JSON.parse(JSON.stringify(t)), children: [] };
-          DS.D.trash.unshift(item); items.push(item);
-          deleted.add('todo:' + t.id);
-          DS.D.todos = DS.D.todos.filter((x) => x.id !== t.id);
         });
+        /* every own todo is inside exactly one of those subtrees (or is a root),
+           so nothing may be left behind; assert it instead of trashing twice */
+        ownTodos.forEach((t) => { if (DS.todo(t.id) && rootTodo(t)) deleted.add('todo:' + t.id); });
         ownEvents.forEach((e) => {
           const item = { id: DS.uid('tr'), kind: 'event', at: U.TODAY, event: JSON.parse(JSON.stringify(e)) };
           DS.D.trash.unshift(item); items.push(item);
@@ -515,6 +497,7 @@
         const nc = newDefault || (target && target !== '__trash' ? target : null) || DS.D.calendars[0].id;
         DS.D.defaultCal = nc;
       }
+      const chosenDefault = DS.D.defaultCal;
       DS.persist();
       if (S.settings.edit === id) S.settings.edit = null;
       DS.render();
@@ -531,9 +514,16 @@
             else if (item.event) { item.event.cal = id; if (!DS.ev(item.event.id)) DS.D.events.push(item.event); }
           });
         } else if (target) {
-          moved.forEach((x) => { const o = x.kind === 'todo' ? DS.todo(x.id) : DS.ev(x.id); if (o) o.cal = id; });
+          /* U89: only undo what this deletion did. If the user has since moved an
+             object to another calendar, keeping that newer choice is the truthful
+             behaviour — never silently overwrite it with the deleted calendar. */
+          moved.forEach((x) => {
+            const o = x.kind === 'todo' ? DS.todo(x.id) : DS.ev(x.id);
+            if (o && o.cal === target) o.cal = id;
+          });
         }
-        if (isDefault) DS.D.defaultCal = prevDefault;
+        /* likewise, do not overwrite a default the user picked after the deletion */
+        if (isDefault && DS.D.defaultCal === chosenDefault) DS.D.defaultCal = prevDefault;
         DS.persist(); DS.render();
         DS.toast('已恢复日历「' + c.name + '」');
       });
@@ -631,11 +621,29 @@
       DS.persist(); DS.render();
       DS.toast('已删除标签「' + t.name + '」', '撤销', () => {
         DS.D.tags.push(t);
-        affectedT.forEach((x) => { if (!(x.tags || []).includes(id)) x.tags.push(id); });
-        affectedE.forEach((x) => { if (!(x.tags || []).includes(id)) x.tags.push(id); });
-        trashedTodos.forEach((x) => { if (!(x.todo.tags || []).includes(id)) x.todo.tags.push(id); });
-        trashedEvents.forEach((x) => { if (!(x.event.tags || []).includes(id)) x.event.tags.push(id); });
-        trashedKidHits.forEach(({ kid }) => { if (!(kid.tags || []).includes(id)) kid.tags.push(id); });
+        /* U90: resolve each reference against the object's CURRENT identity. A trash
+           item may have been restored (its live clone) or may still be in the trash;
+           pushing onto the old captured copy would miss the real object entirely. */
+        const add = (o) => {
+          if (!o) return;
+          o.tags = Array.isArray(o.tags) ? o.tags : [];
+          if (!o.tags.includes(id)) o.tags.push(id);
+        };
+        affectedT.forEach((x) => add(DS.todo(x.id)));
+        affectedE.forEach((x) => add(DS.ev(x.id)));
+        trashedTodos.forEach((x) => {
+          const cur = DS.D.trash.find((y) => y.id === x.id);
+          if (cur && cur.todo) add(cur.todo); else add(DS.todo(x.todo.id));
+        });
+        trashedEvents.forEach((x) => {
+          const cur = DS.D.trash.find((y) => y.id === x.id);
+          if (cur && cur.event) add(cur.event); else add(DS.ev(x.event.id));
+        });
+        trashedKidHits.forEach(({ item, kid }) => {
+          const cur = DS.D.trash.find((y) => y.id === item.id);
+          const c2 = cur && (cur.children || []).find((c) => c.id === kid.id);
+          add(c2 || DS.todo(kid.id));
+        });
         DS.persist(); DS.render();
       });
     }, { danger: true });
@@ -656,6 +664,10 @@
       const obj = JSON.parse(JSON.stringify(x.kind === 'todo' ? x.todo : x.event));
       obj.cal = calId;
       if (detach) delete obj.parentId;
+      /* U92: remember which todos already existed before this restore, so Undo can
+         tell a pre-existing child (or one added later by the user) apart from the
+         objects this restore actually inserted. */
+      const preIds = new Set(DS.D.todos.map((y) => y.id));
       let inserted;
       if (x.kind === 'todo') {
         /* children travel with the parent; their own calendar falls back to the
@@ -667,6 +679,19 @@
       if (opts.quiet) return;
       const n = 1 + (x.children || []).length;
       DS.toast('已恢复「' + obj.title + '」' + (n > 1 ? '及 ' + (x.children || []).length + ' 个子任务' : ''), '撤销', () => {
+        /* U92: removing a restored parent must not orphan a child the user created
+           AFTER the restore. A child that already existed before the restore is not
+           newer work; it is detached below and survives. */
+        if (inserted.length) {
+          const newer = DS.D.todos.filter((y) => inserted.includes(y.parentId) && !inserted.includes(y.id) && !preIds.has(y.id));
+          if (newer.length) {
+            DS.toast('恢复后已经新增了子任务「' + newer[0].title + '」；先处理它，再撤销这次恢复');
+            return;
+          }
+          DS.D.todos.forEach((y) => {
+            if (inserted.includes(y.parentId) && !inserted.includes(y.id)) delete y.parentId;
+          });
+        }
         /* S09: remove exactly what this restore inserted — a child that already
            existed before the restore must survive the undo */
         if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => !inserted.includes(y.id));
@@ -674,7 +699,7 @@
         DS.D.trash.unshift(x); DS.persist(); DS.render();
       });
     };
-    const pickCal = () => {
+    const pickCal = (detach) => {
       DS.dialog({
         title: '原日历已不存在', width: 380,
         body: '<p class="p-note">「' + esc(o.title) + '」原来属于一个已被删除的日历。恢复前必须先选一个仍存在的日历。</p>' +
@@ -682,7 +707,9 @@
             (c.id === DS.D.defaultCal ? '<span class="def">默认</span>' : '') + I('chevR', 12) + '</button>').join('') + '</div>',
         foot: '<button class="btn" type="button" data-c>取消</button>',
         onMount: (root, close) => {
-          root.querySelectorAll('[data-rcal]').forEach((b) => b.onclick = () => { close(); doRestore(b.dataset.rcal, false); });
+          /* U91: the chosen calendar must not discard an earlier "restore as an
+             independent todo" decision — keep detach through the picker. */
+          root.querySelectorAll('[data-rcal]').forEach((b) => b.onclick = () => { close(); doRestore(b.dataset.rcal, detach); });
           root.querySelector('[data-c]').onclick = () => close(true);
         },
       });
@@ -690,7 +717,7 @@
     const proceed = (detach) => {
       if (DS.cal(o.cal)) { doRestore(o.cal, detach); return; }
       if (opts.auto) { doRestore((DS.D.calendars[0] || {}).id, detach); return; }
-      pickCal();
+      pickCal(detach);
     };
     if (x.kind === 'todo' && o.parentId && !DS.todo(o.parentId)) {
       const holder = DS.D.trash.find((y) => y.todo && (y.todo.id === o.parentId || (y.children || []).some((c) => c.id === o.parentId)));

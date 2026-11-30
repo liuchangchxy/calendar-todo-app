@@ -201,6 +201,9 @@
           const hadHistory = Object.keys(history).length > 0;
           const prevRep = t.repeat ? JSON.parse(JSON.stringify(t.repeat)) : null;
           const prevStart = t.occStart || null;
+          const prevOcc = t.occDone;
+          const prevArchived = t.archivedOccDone;
+          let writeRev = null;
           const write = () => {
             const wasPlain = !wasSeries;
             t.repeat = rep;
@@ -214,6 +217,12 @@
                 const d = a.date;
                 a.occDate = DS.repMatch(rep, t.occStart, d) ? d : t.occStart;
               });
+              /* U84: an edited rule must not leave plans pointing at dates that are no
+                 longer instances. Such a plan keeps its real calendar slot and becomes
+                 a series-wide plan (occDate removed) — never a dead instance reference. */
+              else (t.allocs || []).forEach((a) => {
+                if (a.occDate && !DS.repMatch(rep, t.occStart, a.occDate)) delete a.occDate;
+              });
               /* re-enabling restores the archived completion history instead of losing it */
               t.occDone = t.occDone || t.archivedOccDone || {};
               delete t.archivedOccDone;
@@ -223,7 +232,9 @@
               if (hadHistory) t.archivedOccDone = history;
               delete t.occDone; delete t.occStart;
             }
-            DS.persist(); DS.render();
+            DS.persist();
+            writeRev = DS.dataRev();
+            DS.render();
           };
           const undoOff = () => {
             /* S19: the copy promises Undo — restore the exact rule, anchor and history
@@ -236,11 +247,17 @@
             DS.persist(); DS.render();
           };
           const undoOn = () => {
-            /* turning a series off again removes occDate that this conversion added;
-               undoing the conversion restores the plain plans as they were */
-            if (t.repeat) return;
+            /* U02/U83: turning a series on is a real change and its Undo must work.
+               It is only valid while nothing was written after this conversion;
+               restoring the old plain todo would otherwise erase a newer rule edit. */
+            if (!DS.revisionGuard(writeRev, '开启重复后又有新的修改；撤销会覆盖它们，因此不再可用')) return;
+            t.repeat = prevRep;
+            if (prevStart) t.occStart = prevStart; else delete t.occStart;
+            if (prevOcc === undefined) delete t.occDone; else t.occDone = prevOcc;
+            if (prevArchived === undefined) delete t.archivedOccDone; else t.archivedOccDone = prevArchived;
             (t.allocs || []).forEach((a) => { delete a.occDate; });
-            DS.persist(); DS.render();
+            const ok = DS.persist(); DS.render();
+            if (!ok) DS.toast('撤销未写入：重复规则保持开启', null, null, { ttl: 7000 });
           };
           if (wasSeries && !rep && hadHistory) {
             DS.confirmAction('关闭重复？', '这个系列有 ' + Object.keys(history).length + ' 条实例完成记录。关闭重复后它们会从列表里收起；撤销或在系列设置里恢复重复时会重新出现。', '关闭重复', () => {
@@ -289,15 +306,23 @@
       const a = (t.allocs || []).find((x) => x.id === b.dataset.alloc); if (!a) return;
       DS.schedulePicker({ date: a.date, endDate: a.endDate || a.date, start: a.start, end: a.end }, (v) => {
         const prev = { ...a };
-        DS.updateAlloc(t, a.id, { date: v.date, start: v.start, end: v.end, endDate: v.endDate === v.date ? null : v.endDate });
+        const ok = DS.updateAlloc(t, a.id, { date: v.date, start: v.start, end: v.end, endDate: v.endDate === v.date ? null : v.endDate });
         DS.render();
-        DS.toast('计划已更新', '撤销', () => { DS.updateAlloc(t, a.id, prev); DS.render(); });
+        if (!ok) { DS.toast('本地存储写入失败：计划没有更新', null, null, { ttl: 7000 }); return; }
+        DS.toast('计划已更新', '撤销', () => {
+          if (!DS.updateAlloc(t, a.id, prev)) DS.toast('撤销未写入：计划保持更新后的时间', null, null, { ttl: 7000 });
+          DS.render();
+        });
       });
     });
     root.querySelectorAll('[data-allocrm]').forEach((b) => b.onclick = () => {
       const before = (t.allocs || []).slice(); const idx = before.findIndex((x) => x.id === b.dataset.allocrm);
       const removed = DS.removeAlloc(t, b.dataset.allocrm); DS.render();
-      if (removed) DS.toast('已取消这段计划，截止未改', '撤销', () => { DS.restoreAlloc(t, removed.alloc, idx); DS.render(); });
+      if (!removed) { DS.toast('本地存储写入失败：计划没有取消', null, null, { ttl: 7000 }); return; }
+      DS.toast('已取消这段计划，截止未改', '撤销', () => {
+        if (!DS.restoreAlloc(t, removed.alloc, idx)) DS.toast('撤销未写入：这段计划保持取消', null, null, { ttl: 7000 });
+        DS.render();
+      });
     });
     /* subtasks */
     /* subtask rows use the same completion writer and Undo as every other row (R05) */
@@ -324,7 +349,11 @@
     };
     const addBtn = root.querySelector('[data-subadd]'); if (addBtn) addBtn.onclick = newSub;
     const inp = root.querySelector('[data-subnew]');
-    if (inp) inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); newSub(); } };
+    if (inp) inp.onkeydown = (e) => {
+      /* U87: Enter that selects an IME candidate is not a submit */
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') { e.preventDefault(); newSub(); }
+    };
 
     const ser = root.querySelector('[data-series]');
     if (ser) ser.onclick = () => {
@@ -421,11 +450,22 @@
       const autoH = () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; };
       autoH();
       if (!readOnly) {
-        title.oninput = () => { e.title = title.value; autoH(); };
+        /* U85: typing is a draft, not a model write. Clearing the field and leaving
+           (blur/close/refresh) restores the last valid title instead of saving "". */
+        const saved = e.title;
+        title.oninput = () => { autoH(); };
         const commit = () => {
-          if (!title.value.trim()) { title.value = e.title; return; }
-          if (e.title !== title.value.trim()) { e.title = title.value.trim(); }
-          DS.persist();
+          const v = title.value.trim();
+          if (!v) {
+            title.value = e.title || saved || '未命名日程';
+            autoH();
+            DS.toast('标题不能为空；已保留原来的标题');
+            return;
+          }
+          if (e.title !== v) {
+            e.title = v;
+            if (!DS.persist()) DS.toast('标题已保留在页面，但本地存储写入失败；请检查浏览器存储权限');
+          }
         };
         title.onchange = commit;
         /* closing the detail with an un-blurred title must still keep the edit (F08) */
@@ -482,7 +522,15 @@
       } else if (f === 'repeat') {
         DS.repeatPicker(e.repeat, (rep) => {
           e.repeat = rep;
-          if (rep) e.occStart = e.occStart || e.start.slice(0, 10);
+          if (rep) {
+            e.occStart = e.occStart || e.start.slice(0, 10);
+          } else {
+            /* U86: turning repeat off must not leave a stale anchor or EXDATEs that
+               would silently apply to a future, different rule. A new series starts
+               fresh from the event's current start when repeat is enabled again. */
+            delete e.occStart;
+            e.exdates = [];
+          }
           DS.persist(); DS.render();
         }, { baseDate: e.start.slice(0, 10) });
       } else if (f === 'remind') {
@@ -573,7 +621,20 @@
     S.mobStack = S.mobStack.filter((p) => !(p.kind === 'todo-detail' && tree.some((x) => x.id === p.id)));
     DS.persist(); DS.render();
     DS.toast('已移到回收站「' + t.title + '」' + (tree.length > 1 ? '（含 ' + (tree.length - 1) + ' 个子任务）' : ''), '撤销', () => {
-      const n = DS.restoreTodoTree(item);
+      /* U108: if the parent was deleted afterwards, restoring this child alone would
+         create an orphan. Refuse and tell the user the safe order. */
+      if (item.todo.parentId && !DS.todo(item.todo.parentId)) {
+        DS.toast('父任务也已被删除；先恢复父任务，再恢复这个子任务');
+        return;
+      }
+      /* U109: a calendar deleted in the meantime must not be resurrected as a dead
+         reference — fall back to a real calendar and say so. */
+      let calId = item.todo.cal;
+      if (!DS.cal(calId)) {
+        calId = DS.D.defaultCal;
+        DS.toast('原日历已删除；已恢复到默认日历「' + DS.calName(calId) + '」');
+      }
+      const n = DS.restoreTodoTree(item, calId);
       DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id);
       DS.persist(); DS.render();
       if (n > 1) DS.toast('已恢复「' + t.title + '」及其子任务');
@@ -589,6 +650,11 @@
     DS.persist(); DS.render();
     DS.toast('已移到回收站「' + e.title + '」', '撤销', () => {
       DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id);
+      /* U109: never restore into a calendar that was deleted meanwhile */
+      if (!DS.cal(e.cal)) {
+        e.cal = DS.D.defaultCal;
+        DS.toast('原日历已删除；已恢复到默认日历「' + DS.calName(e.cal) + '」');
+      }
       if (!DS.ev(e.id)) DS.D.events.unshift(e);
       DS.persist(); DS.render();
     });
