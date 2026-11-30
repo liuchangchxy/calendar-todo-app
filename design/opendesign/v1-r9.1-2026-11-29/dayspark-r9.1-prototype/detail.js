@@ -396,11 +396,17 @@
     root.querySelectorAll('[data-rmtag]').forEach((b) => b.onclick = () => {
       if (seriesScope) { DS.toast('标签属于整个系列；请切到系列设置修改'); return; }
       const id = b.dataset.rmtag;
-      DS.removeTagOnce(t, id);
+      /* U190: the shared writer reports the real result; the Undo resolves the
+         CURRENT object and only re-adds THIS association. */
+      const rec = DS.removeTagOnce(t, id);
       DS.render();
+      if (!rec) { DS.toast('本地存储写入失败：标签没有移除，关联保持原样', null, null, { ttl: 7000 }); return; }
       DS.toast('已移除标签「' + DS.tagName(id) + '」', '撤销', () => {
         if (!DS.tag(id)) { DS.toast('这个标签已被删除，无法恢复关联'); return; }
-        DS.restoreTagOnce(t, id); DS.render();
+        const cur = DS.todo(t.id);
+        if (!cur) { DS.toast('撤销没有执行：待办已不在当前数据中'); return; }
+        if (!DS.restoreTagOnce(cur, id)) { DS.toast('本地存储写入失败：标签关联没有恢复', null, null, { ttl: 7000 }); return; }
+        DS.render();
       });
     });
     root.querySelectorAll('[data-openfile]').forEach((b) => b.onclick = () => DS.openAttachment(b.dataset.openfile, t.attach || []));
@@ -408,12 +414,20 @@
       if (seriesScope) { DS.toast('附件属于整个系列；请切到系列设置修改'); return; }
       const id = b.dataset.rmfile; const f = (t.attach || []).find((x) => x.id === id);
       const rec = DS.removeAttachOnce(t, id); DS.render();
-      if (rec) DS.toast('已移除附件「' + f.name + '」', '撤销', () => { DS.restoreAttachOnce(t, rec); DS.render(); });
+      if (!rec) { DS.toast('本地存储写入失败：附件没有移除', null, null, { ttl: 7000 }); return; }
+      DS.toast('已移除附件「' + f.name + '」', '撤销', () => {
+        const cur = DS.todo(t.id);
+        if (!cur) { DS.toast('撤销没有执行：待办已不在当前数据中'); return; }
+        if (!DS.restoreAttachOnce(cur, rec)) { DS.toast('本地存储写入失败：附件没有恢复', null, null, { ttl: 7000 }); return; }
+        DS.render();
+      });
     });
     root.querySelectorAll('[data-alloc]').forEach((b) => b.onclick = () => {
       const a = (t.allocs || []).find((x) => x.id === b.dataset.alloc); if (!a) return;
       DS.schedulePicker({ date: a.date, endDate: a.endDate || a.date, start: a.start, end: a.end }, (v) => {
-        const prev = { ...a };
+        /* U196: the snapshot names endDate explicitly (null = same day), so an Undo
+           after a cross-day edit really clears the newer endDate. */
+        const prev = { date: a.date, start: a.start, end: a.end, endDate: a.endDate || null };
         const ok = DS.updateAlloc(t, a.id, { date: v.date, start: v.start, end: v.end, endDate: v.endDate === v.date ? null : v.endDate });
         DS.render();
         if (!ok) { DS.toast('本地存储写入失败：计划没有更新', null, null, { ttl: 7000 }); return; }
@@ -430,17 +444,24 @@
       });
     });
     root.querySelectorAll('[data-allocrm]').forEach((b) => b.onclick = () => {
+      const wasRepeat = !!t.repeat;
       const before = (t.allocs || []).slice(); const idx = before.findIndex((x) => x.id === b.dataset.allocrm);
       const removed = DS.removeAlloc(t, b.dataset.allocrm); DS.render();
       if (!removed) { DS.toast('本地存储写入失败：计划没有取消', null, null, { ttl: 7000 }); return; }
       DS.toast('已取消这段计划，截止未改', '撤销', () => {
         /* U143: never restore a FUTURE plan onto an object that is already done.
-           Resolve the live object, check the occurrence and the completion rule. */
+           Resolve the live object, check the occurrence and the completion rule.
+           U178: a plain→series (or series→plain) change makes the old plan's
+           occurrence meaningless; refuse instead of writing an ownerless plan. */
         const curT = DS.todo(t.id);
         if (!curT) { DS.toast('撤销没有执行：待办已不在当前数据中'); return; }
         const a = removed.alloc;
         const occ = a.occDate || null;
-        if (curT.repeat && occ && !DS.repMatch(curT.repeat, curT.occStart, occ)) { DS.toast('撤销没有执行：这次实例已不属于当前规则'); return; }
+        if (!!curT.repeat !== wasRepeat) {
+          DS.toast('这段计划的重复状态已经改变；旧的撤销会写入无归属计划，因此不再可用', null, null, { ttl: 6500 });
+          return;
+        }
+        if (curT.repeat && (!occ || !DS.repMatch(curT.repeat, curT.occStart, occ))) { DS.toast('撤销没有执行：这次实例已不属于当前规则'); return; }
         const future = U.absMin(DS.allocStartStamp(a)) > U.absMin(DS.nowStamp());
         const doneNow = curT.repeat ? (occ ? DS.occDone(curT, occ) : false) : !!curT.done;
         if (doneNow && future) { DS.toast('这条待办（这次实例）已完成；撤销不会恢复未来的计划'); return; }
@@ -614,40 +635,91 @@
     }
     /* a structural field: staged through the same Event Time picker, so Apply writes
        and Cancel changes nothing (F) */
+    /* U182/U183/U184: one time-update path for BOTH the all-day switch and the
+       normal time editor. It validates the complete candidate series (anchor,
+       rule, UNTIL) before writing, keeps one snapshot for Undo, checks the real
+       persist result, and never lets the old Undo overwrite a later edit. */
+    const eventTimeCandidate = (v) => {
+      const oldD = e.start.slice(0, 10), newD = v.start.slice(0, 10);
+      let occStart = e.occStart || null;
+      let byWeekday = null;
+      if (e.repeat) {
+        occStart = (e.occStart === oldD || !e.occStart) ? newD : (e.occStart || newD);
+        byWeekday = (e.repeat.byWeekday || []).slice();
+        if (e.repeat.freq === 'weekly' && !byWeekday.length) byWeekday = [U.weekDayIdx(newD)];
+        let hasOcc = false;
+        DS.walkOccurrences(Object.assign({}, e.repeat, { byWeekday }), occStart, e.repeat.until || null, () => { hasOcc = true; return false; });
+        if (!hasOcc) {
+          return { ok: false, why: '按当前重复规则，这个开始日期之后没有任何真实实例；请调整开始日期、结束日期或重复规则。' };
+        }
+      }
+      return { ok: true, start: v.start, end: v.end, allDay: !!v.allDay, occStart, byWeekday };
+    };
+    const applyEventTime = (v) => {
+      const cand = eventTimeCandidate(v);
+      if (!cand.ok) { DS.toast(cand.why, null, null, { ttl: 7500 }); return false; }
+      const prev = { start: e.start, end: e.end, allDay: e.allDay, occStart: e.occStart };
+      e.start = cand.start; e.end = cand.end; e.allDay = cand.allDay;
+      if (e.repeat) {
+        e.occStart = cand.occStart;
+        if (cand.byWeekday) e.repeat.byWeekday = cand.byWeekday;
+      }
+      if (DS.DetailOnScopeChange) DS.DetailOnScopeChange(e);
+      if (!DS.persist()) {
+        e.start = prev.start; e.end = prev.end; e.allDay = prev.allDay; e.occStart = prev.occStart;
+        DS.render();
+        DS.toast('本地存储写入失败：日程时间没有更新，已恢复原时间。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
+        return false;
+      }
+      DS.render();
+      const written = { start: cand.start, end: cand.end, allDay: cand.allDay };
+      if (e.repeat) { written.occStart = cand.occStart || null; if (cand.byWeekday) written.byWeekday = cand.byWeekday; }
+      DS.toast('日程时间已更新', '撤销', () => {
+        const cur = DS.ev(e.id);
+        if (!cur) { DS.toast('撤销没有执行：日程已不在当前数据中'); return; }
+        /* Later edits to the SAME fields are newer work; unrelated fields do not
+           block the Undo. */
+        const sameTime = cur.start === written.start && cur.end === written.end && !!cur.allDay === !!written.allDay;
+        const sameAnchor = !('occStart' in written) || (cur.occStart || null) === written.occStart;
+        const sameWeek = !written.byWeekday || JSON.stringify((cur.repeat || {}).byWeekday || []) === JSON.stringify(written.byWeekday);
+        if (!sameTime || !sameAnchor || !sameWeek) { DS.toast('撤销没有执行：日程时间之后又被修改；当前状态保持不变', null, null, { ttl: 6500 }); return; }
+        const before = { start: cur.start, end: cur.end, allDay: cur.allDay, occStart: cur.occStart, byWeekday: (cur.repeat || {}).byWeekday || null };
+        cur.start = prev.start; cur.end = prev.end; cur.allDay = prev.allDay;
+        if (cur.repeat) {
+          if (prev.occStart === undefined) delete cur.occStart; else cur.occStart = prev.occStart;
+          if (before.byWeekday) cur.repeat.byWeekday = before.byWeekday;
+        }
+        if (!DS.persist()) {
+          cur.start = before.start; cur.end = before.end; cur.allDay = before.allDay;
+          if (before.occStart === undefined) delete cur.occStart; else cur.occStart = before.occStart;
+          if (before.byWeekday && cur.repeat) cur.repeat.byWeekday = before.byWeekday;
+          DS.render();
+          DS.toast('本地存储写入失败：撤销没有生效，日程保持更新后的时间', null, null, { ttl: 7000 });
+          return;
+        }
+        DS.render();
+      });
+      return true;
+    };
     const ad = root.querySelector('[data-allday]');
     if (ad) ad.onclick = () => {
       if (readOnly) return;
       const sd = e.start.slice(0, 10), ed = e.end.slice(0, 10);
       const next = !e.allDay;
       DS.eventTimePicker({ allDay: next, start: sd + (next ? 'T00:00' : 'T09:00'), end: (ed < sd ? sd : ed) + (next ? 'T23:59' : 'T10:00') }, (v) => {
-        const prev = { start: e.start, end: e.end, allDay: e.allDay };
-        e.start = v.start; e.end = v.end; e.allDay = v.allDay;
-        DS.persist(); DS.render();
-        DS.toast('日程时间已更新', '撤销', () => { e.start = prev.start; e.end = prev.end; e.allDay = prev.allDay; DS.persist(); DS.render(); });
-      });
+        applyEventTime(v);
+      }, { validate: (v) => { const c = eventTimeCandidate(v); return c.ok ? '' : c.why; } });
     };
     root.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => {
       if (b.disabled) return;
       const f = b.dataset.f;
       if (f === 'time') {
         DS.eventTimePicker({ allDay: e.allDay, start: e.start, end: e.end }, (v) => {
-          const applyEv = () => {
-            const prevStart = e.start;
-            e.start = v.start; e.end = v.end; e.allDay = v.allDay;
-            /* the series anchor follows the edited start date, so the rule and the
-               time stay in sync (R10); an explicitly kept until/count still applies */
-            if (e.repeat) {
-              const oldD = prevStart.slice(0, 10), newD = v.start.slice(0, 10);
-              if (e.occStart === oldD || !e.occStart) e.occStart = newD;
-              if (e.repeat.freq === 'weekly' && !e.repeat.byWeekday.length) e.repeat.byWeekday = [U.weekDayIdx(newD)];
-            }
-            if (DS.DetailOnScopeChange) DS.DetailOnScopeChange(e);
-            DS.persist(); DS.render();
-          };
+          const applyEv = () => { applyEventTime(v); };
           if (scopeThis) {
             DS.confirmAction('修改整个系列？', '这是重复日程。改时间会应用到整个系列，并非只改 ' + U.md(occDate) + ' 这一次。', '修改整个系列', applyEv, { danger: false });
           } else applyEv();
-        });
+        }, { validate: (v) => { const c = eventTimeCandidate(v); return c.ok ? '' : c.why; } });
       } else if (f === 'repeat') {
         DS.repeatPicker(e.repeat, (rep) => {
           e.repeat = rep;
@@ -676,10 +748,14 @@
     });
     root.querySelectorAll('[data-rmtag]').forEach((b) => b.onclick = () => {
       const id = b.dataset.rmtag;
-      DS.removeTagOnce(e, id); DS.render();
+      const rec = DS.removeTagOnce(e, id); DS.render();
+      if (!rec) { DS.toast('本地存储写入失败：标签没有移除，关联保持原样', null, null, { ttl: 7000 }); return; }
       DS.toast('已移除标签「' + DS.tagName(id) + '」', '撤销', () => {
         if (!DS.tag(id)) { DS.toast('这个标签已被删除，无法恢复关联'); return; }
-        DS.restoreTagOnce(e, id); DS.render();
+        const cur = DS.ev(e.id);
+        if (!cur) { DS.toast('撤销没有执行：日程已不在当前数据中'); return; }
+        if (!DS.restoreTagOnce(cur, id)) { DS.toast('本地存储写入失败：标签关联没有恢复', null, null, { ttl: 7000 }); return; }
+        DS.render();
       });
     });
     root.querySelectorAll('[data-openfile]').forEach((b) => b.onclick = () => DS.openAttachment(b.dataset.openfile, e.attach || []));
@@ -687,7 +763,13 @@
       if (readOnly) { DS.toast('附件属于整个系列；本次只读，请切到系列设置修改'); return; }
       const id = b.dataset.rmfile; const f = (e.attach || []).find((x) => x.id === id);
       const rec = DS.removeAttachOnce(e, id); DS.render();
-      if (rec) DS.toast('已移除附件「' + f.name + '」', '撤销', () => { DS.restoreAttachOnce(e, rec); DS.render(); });
+      if (!rec) { DS.toast('本地存储写入失败：附件没有移除', null, null, { ttl: 7000 }); return; }
+      DS.toast('已移除附件「' + f.name + '」', '撤销', () => {
+        const cur = DS.ev(e.id);
+        if (!cur) { DS.toast('撤销没有执行：日程已不在当前数据中'); return; }
+        if (!DS.restoreAttachOnce(cur, rec)) { DS.toast('本地存储写入失败：附件没有恢复', null, null, { ttl: 7000 }); return; }
+        DS.render();
+      });
     });
     const delocc = root.querySelector('[data-delocc]');
     if (delocc) delocc.onclick = () => DS.deleteEventOccurrence(e, occDate);

@@ -259,13 +259,12 @@
                   (it.data.endDate && it.data.endDate !== it.data.date ? it.data.endDate + ' ' : '') + (it.data.end || '');
                 const timeField = '<label class="rv-f"><span>时间</span><input data-field="alloc" value="' + esc(range) + '"></label>';
                 if (!t || !t.repeat) return timeField;
-                /* U45/U161: the shared occurrence data source, plus the shared far
-                   jump. Completed instances are never offered for arranging. */
-                const occs = DS.occChoices(t, U.TODAY, 730);
-                return '<label class="rv-f"><span>这一次</span><select data-field="occ">' +
-                  (occs.length ? occs.map((d) => '<option value="' + d + '"' + (d === it.occDate ? ' selected' : '') + '>' + U.md(d) + ' · 周' + U.wd(d) + '</option>').join('') : '<option value="">没有可选实例</option>') +
-                  '</select></label>' +
-                  '<div class="rv-f"><span></span><button class="btn sm" type="button" data-farocc="' + i + '">更多日期…</button></div>' + timeField;
+                /* U161: the card shows the instance that is actually selected. The
+                   shared picker is the only chooser, so a far instance can never be
+                   overwritten by a fixed 730-day dropdown on the next paint. */
+                const occLabel = it.occDate ? '已选 ' + U.md(it.occDate) + ' · 周' + U.wd(it.occDate) : '还没有选择这一次';
+                return '<div class="rv-f"><span>这一次</span><span class="val">' + esc(occLabel) + '</span></div>' +
+                  '<div class="rv-f"><span></span><button class="btn sm" type="button" data-farocc="' + i + '">' + (it.occDate ? '更换日期…' : '选择日期…') + '</button></div>' + timeField;
               })()
               : it.kind === 'event'
               ? '<label class="rv-f"><span>开始</span><input data-field="start" value="' + esc(it.data.start.replace('T', ' ')) + '"></label>' +
@@ -298,7 +297,9 @@
             if (!t) return;
             /* keep every other field this card already holds before leaving it */
             readCard(it, root.querySelector('[data-rv="' + i + '"]'));
-            DS.occurrencePicker(t, { title: '安排哪一次？', from: U.TODAY }, (d) => {
+            /* U161: the picker is a nested surface. Both a chosen far instance and a
+               cancel return to this same review card; cancel writes nothing. */
+            DS.occurrencePicker(t, { title: '安排哪一次？', from: U.TODAY, selected: it.occDate || null, onCancel: () => paint() }, (d) => {
               it.occDate = d; it.text = describe(it); paint();
             });
           });
@@ -429,12 +430,17 @@
         const st = card.querySelector('[data-field="start"]').value.trim();
         const stR = parseTimeInput(st);
         if (!stR.valid) msg = stR.reason;
+        /* U198: a timed event needs a real moment on BOTH ends. Date-only input is
+           not silently turned into midnight; only an explicitly all-day event may
+           carry a date alone. */
+        else if (!stR.hasTime) msg = '定时日程的开始需要具体时刻，例如「2026-12-10 15:00」；只有全天日程可以只写日期。';
         if (!msg) {
           /* U44/U163: judge the NEW start the user typed, never the old proposal. */
           const startStamp = U.stamp(stR.date, stR.time);
           const en = card.querySelector('[data-field="end"]').value.trim();
           const enR = parseTimeInput(en);
           if (!enR.valid) msg = enR.reason;
+          else if (!enR.hasTime) msg = '定时日程的结束需要具体时刻，例如「2026-12-10 16:00」。';
           else if (U.durMin(startStamp, U.stamp(enR.date, enR.time)) <= 0) msg = '结束需要晚于开始。';
         }
       }
@@ -451,7 +457,11 @@
           if (!DS.allocValid({ date: d0, start: p.start, end: p.end, endDate })) msg = '计划时间无效：日期或时刻不合法，或结束没有晚于开始。';
         }
         const t0 = DS.todo(it.forId);
+        /* U161: the chosen instance must be a real, still-open occurrence of the
+           CURRENT rule — a non-empty old occDate is not enough. */
         if (!msg && t0 && t0.repeat && !it.occDate) msg = '这是重复待办，请选择这一次的日期。';
+        else if (!msg && t0 && t0.repeat && !DS.repMatch(t0.repeat, t0.occStart, it.occDate)) msg = '选中的日期已不是这个系列的实例；请重新选择这一次。';
+        else if (!msg && t0 && t0.repeat && DS.occDone(t0, it.occDate)) msg = '这一次已经完成，不能再安排。';
       }
       if (!msg && it.kind === 'todo') {
         const due = card.querySelector('[data-field="due"]').value.trim();
@@ -487,6 +497,7 @@
     const before = DS.snapshot();
     DS.beginBatch();
     let landed = true;
+    let logEntry = null;
     const aiBefore = S.aiLog;
     const lastBefore = S.lastAppliedAI;
     try {
@@ -540,8 +551,11 @@
       }
     });
       /* U75: build the proposal record BEFORE the single commit, so objects and the
-         accurate per-item result land in the same storage write. */
-      const logEntry = {
+         accurate per-item result land in the same storage write.
+         U176: the record carries its own stable identity; an Undo of THIS proposal
+         must never rewrite the global "most recent" record of another proposal. */
+      logEntry = {
+        id: DS.uid('ai'),
         q: text,
         items: items.map((x) => ({ kindLabel: x.kindLabel, text: x.text, status: status.get(x) || (x.skip ? 'skipped' : 'failed') })),
         applied: changes.length > 0,
@@ -576,6 +590,9 @@
     DS.render();
     const skipped = items.filter((x) => x.skip).length + fails.length;
     const toastMsg = '已应用 ' + changes.length + ' 项提案' + (skipped ? '（跳过 ' + skipped + ' 项）' : '');
+    /* U176: this toast owns the proposal record it actually applied. Its Undo must
+       resolve that record in the CURRENT history — never another proposal's id. */
+    const entryId = logEntry.id;
     DS.toast(toastMsg, '撤销本次', () => {
       /* U46: an AI-created object may have been edited afterwards. Compare against
          the exact copy this proposal wrote — any later title/notes/reminder/attachment
@@ -611,7 +628,9 @@
          never a half-removed proposal reported as success. */
       const snap = DS.snapshot();
       const logSnap = JSON.parse(JSON.stringify(S.aiLog || []));
-      const entry = S.lastAppliedAI && S.lastAppliedAI.logEntry;
+      /* U176: resolve THIS proposal's record in the CURRENT history. If the
+         retention window already dropped it, no other record may be rewritten. */
+      const entry = (S.aiLog || []).find((x) => x && x.id === entryId) || null;
       DS.beginBatch();
       let undoOk = true;
       try {
@@ -642,7 +661,7 @@
         return;
       }
       DS.render();
-      DS.toast('已撤销本次提案，记录已标记为已撤销');
+      DS.toast(entry ? '已撤销本次提案，记录已标记为已撤销' : '已撤销本次提案（对应记录已不在最近历史中）');
     }, { ttl: 6000 });
     if (fails.length) DS.toast('有 ' + fails.length + ' 项未写入：' + fails[0].text, null, null, { ttl: 7000 });
     return true;

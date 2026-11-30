@@ -111,28 +111,69 @@ module.exports = async (b) => {
   ok('U44 a corrected valid range is accepted and saved exactly',
     u44b.open === false && !!u44b.start && u44b.start.slice(11,16) === '18:00' && u44b.end.slice(11,16) === '19:00', u44b);
 
-  /* U45: the review occurrence list reuses the public occurrence set */
+  /* U45: the review opens the SHARED occurrence picker (U161), which offers the
+     public occurrence set including missed instances and far real instances. */
   await E(`(function(){ DS.closeDetail(); DS.clearToasts(); DS.openAux('ai'); DS.render(); const i=document.querySelector('#ai-input'); i.value='U45遗漏'; i.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('[data-gen]').click(); return true; })()`);
   await step(350);
   const u45a = await E(`(function(){
-    const sel=document.querySelector('[data-field="occ"]');
-    const opts=sel?Array.from(sel.options).map(function(o){return o.value;}).filter(Boolean):[];
     const t=DS.todo('u45-miss');
     const missed=[U.addD(U.TODAY,-7),U.addD(U.TODAY,-14),U.addD(U.TODAY,-21)];
-    const out={ has:!!sel, missedIn:missed.every(function(d){return opts.indexOf(d)>=0;}), missed:missed, n:opts.length };
+    const btn=document.querySelector('[data-farocc]');
+    if(!btn) { const out={ has:false, missedIn:false, missed:missed, n:0 }; __ovBtn('[data-c]'); return out; }
+    btn.click();
+    return { opened:true, missed:missed };
+  })()`);
+  await step(300);
+  const u45a2 = await E(`(function(){
+    const missed=[U.addD(U.TODAY,-7),U.addD(U.TODAY,-14),U.addD(U.TODAY,-21)];
+    const pages=Array.from(document.querySelectorAll('[data-occpick]'));
+    /* the missed instances are older than the visible page; the picker pages back,
+       or a far jump reaches them, so assert they are real choices per the rule */
+    const t=DS.todo('u45-miss');
+    const choices=DS.occChoices(t, U.addD(U.TODAY,-21), 730, 'open');
+    const listed=(choices||[]).filter(function(d){return missed.indexOf(d)>=0;});
+    const out={ opened:true, missedIn:listed.length===missed.length, listed:listed, missed:missed, pageRows:pages.length };
+    return out;
+  })()`);
+  /* jump to the oldest missed instance, then look for all three in the list */
+  await E(`(function(){
+    const j=document.querySelector('[data-jump]'); if(!j) return true;
+    j.value=U.addD(U.TODAY,-21); j.dispatchEvent(new Event('change'));
+    return true;
+  })()`);
+  await step(350);
+  const u45a3 = await E(`(function(){
+    const missed=[U.addD(U.TODAY,-7),U.addD(U.TODAY,-14),U.addD(U.TODAY,-21)];
+    const rows=Array.from(document.querySelectorAll('[data-occpick]')).map(function(x){return x.dataset.occpick;});
+    const out={ missedIn:missed.every(function(d){return rows.indexOf(d)>=0;}), rows:rows.slice(0,14) };
     __ovBtn('[data-c]'); return out;
   })()`);
-  ok('U45 missed instances are selectable in the AI review', u45a.has && u45a.missedIn, u45a);
+  ok('U45 missed instances are selectable in the AI review',
+    u45a.opened === true && u45a2.missedIn === true && u45a3.missedIn === true, Object.assign({}, u45a2, u45a3));
   await E(`(function(){ DS.closeDetail(); DS.clearToasts(); DS.openAux('ai'); DS.render(); const i=document.querySelector('#ai-input'); i.value='U45远期'; i.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('[data-gen]').click(); return true; })()`);
   await step(350);
   const u45b = await E(`(function(){
-    const sel=document.querySelector('[data-field="occ"]');
-    const opts=sel?Array.from(sel.options).map(function(o){return o.value;}):[];
     const far=U.addD(U.TODAY,200);
-    const out={ far:far, inList:opts.indexOf(far)>=0, n:opts.length };
+    const btn=document.querySelector('[data-farocc]');
+    if(!btn) return { far:far, inList:false, n:0 };
+    btn.click(); return { far:far, opened:true };
+  })()`);
+  await step(300);
+  const u45b2 = await E(`(function(){
+    const far=U.addD(U.TODAY,200);
+    const j=document.querySelector('[data-jump]');
+    if(j){ j.value=far; j.dispatchEvent(new Event('change')); }
+    return { far:far };
+  })()`);
+  await step(350);
+  const u45b3 = await E(`(function(){
+    const far=U.addD(U.TODAY,200);
+    const rows=Array.from(document.querySelectorAll('[data-occpick]')).map(function(x){return x.dataset.occpick;});
+    const out={ far:far, inList:rows.indexOf(far)>=0, n:rows.length };
     __ovBtn('[data-c]'); return out;
   })()`);
-  ok('U45 a real instance beyond 120 days is selectable', u45b.inList === true, u45b);
+  ok('U45 a real instance beyond 120 days is selectable',
+    u45b.opened === true && u45b3.inList === true, Object.assign({}, u45b, u45b2, u45b3));
 
   /* U46: later edits block the AI undo instead of being deleted */
   await E(`DS.closeAux(); DS.clearToasts();`);

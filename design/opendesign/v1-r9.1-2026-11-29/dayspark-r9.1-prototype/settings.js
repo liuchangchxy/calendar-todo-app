@@ -535,10 +535,39 @@
       DS.render();
       const first = DS.D.calendars[0];
       DS.toast('已删除日历「' + c.name + '」' + (isDefault ? '，默认改为「' + DS.calName(DS.D.defaultCal) + '」' : ''), '撤销', () => {
-        /* U133: a permanently deleted trash entry cannot be resurrected by an old Undo */
-        if (target === '__trash' && items.some((item) => !DS.D.trash.some((x) => x.id === item.id))) {
+        /* U133/U187: resolve the CURRENT trash entries by id. A whole-dataset rollback
+           replaces the object graph, so the old closure must never be written back,
+           and a permanently deleted entry can never be resurrected. */
+        const curItems = target === '__trash'
+          ? items.map((item) => DS.D.trash.find((x) => x.id === item.id)).filter(Boolean)
+          : [];
+        if (target === '__trash' && curItems.length !== items.length) {
           DS.toast('其中一些内容已在回收站被永久删除；撤销会恢复一个不完整的日历，因此不再可用');
           return;
+        }
+        /* U175: before any mutation, collect every object this Undo would restore and
+           make sure each parentId resolves to live data or to the same restore set.
+           A missing parent means "restore the parent first", never a silent orphan. */
+        if (target === '__trash') {
+          const treeIds = new Set();
+          curItems.forEach((item) => {
+            if (!item.todo) return;
+            const ids = item.treeIds || [item.todo.id].concat((item.children || []).map((k) => k.id));
+            ids.forEach((oid) => treeIds.add(oid));
+          });
+          const liveIds = new Set(DS.D.todos.map((t) => t.id));
+          let missingParent = null;
+          curItems.forEach((item) => {
+            if (!item.todo) return;
+            const nodes = [item.todo].concat(item.children || []);
+            nodes.forEach((o) => {
+              if (o.parentId && !liveIds.has(o.parentId) && !treeIds.has(o.parentId)) missingParent = missingParent || o;
+            });
+          });
+          if (missingParent) {
+            DS.toast('「' + (missingParent.title || '一个子任务') + '」的父任务仍在回收站；先恢复父任务，再撤销这次日历删除', null, null, { ttl: 8000 });
+            return;
+          }
         }
         const undoSnap = DS.snapshot();
         const undoDraft = S.composer ? JSON.parse(JSON.stringify(S.composer)) : null;
@@ -550,13 +579,33 @@
         };
         if (!DS.cal(id)) DS.D.calendars.push(c);
         if (target === '__trash') {
-          /* restore in a deterministic order: events and single todos first, then the
-             subtree items (so a child never arrives before its parent item) */
-          const ordered = items.slice().sort((a, b) => ((b.children || []).length) - ((a.children || []).length));
-          ordered.forEach((item) => { if (!item.todo && !item.event) return; DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id); });
+          /* restore parents before the items that depend on them, so no intermediate
+             state can contain an orphan child */
+          const live = new Set(DS.D.todos.map((t) => t.id));
+          const pending = curItems.slice();
+          const ordered = [];
+          while (pending.length) {
+            const i = pending.findIndex((item) => {
+              if (!item.todo) return true;
+              const pid = item.todo.parentId;
+              if (!pid) return true;
+              const inAnother = pending.some((x) => x !== item && x.todo && (x.treeIds || [x.todo.id].concat((x.children || []).map((k) => k.id))).includes(pid));
+              return !inAnother || live.has(pid);
+            });
+            if (i < 0) break;
+            const item = pending.splice(i, 1)[0];
+            ordered.push(item);
+            if (item.todo) (item.treeIds || [item.todo.id].concat((item.children || []).map((k) => k.id))).forEach((oid) => live.add(oid));
+          }
+          ordered.forEach((item) => { DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id); });
           ordered.forEach((item) => {
             if (item.todo) DS.restoreTodoTree(item, id);
-            else if (item.event) { item.event.cal = id; if (!DS.ev(item.event.id)) DS.D.events.push(item.event); }
+            else if (item.event) {
+              const ev = JSON.parse(JSON.stringify(item.event));
+              ev.cal = id;
+              ev.tags = (ev.tags || []).filter((gid) => !!DS.tag(gid)); /* U187: dead tags never come back */
+              if (!DS.ev(ev.id)) DS.D.events.push(ev);
+            }
           });
         } else if (target) {
           /* U89: only undo what this deletion did. If the user has since moved an
@@ -649,52 +698,58 @@
     const t = DS.tag(id); if (!t) return;
     const n = countTag(id);
     DS.confirmAction('删除标签「' + t.name + '」？', n ? '会从 ' + n + ' 个对象上解除这个标签；对象本身不变。' : '这个标签还没有被使用。', '删除标签', () => {
-      const affectedT = DS.D.todos.filter((x) => (x.tags || []).includes(id));
-      const affectedE = DS.D.events.filter((x) => (x.tags || []).includes(id));
+      /* U189: one snapshot before the first mutation; the delete is one commit and
+         the draft repair runs only when that commit really landed. */
+      const snap = DS.snapshot();
+      const draftBefore = S.composer ? JSON.parse(JSON.stringify(S.composer)) : null;
+      const affectedT = DS.D.todos.filter((x) => (x.tags || []).includes(id)).map((x) => x.id);
+      const affectedE = DS.D.events.filter((x) => (x.tags || []).includes(id)).map((x) => x.id);
       /* trashed copies carry the same tag ids; they must lose the reference too, or a
-         restored item re-appears with a ghost tag (G07) */
-      const trashedTodos = DS.D.trash.filter((x) => x.todo && (x.todo.tags || []).includes(id));
-      const trashedEvents = DS.D.trash.filter((x) => x.event && (x.event.tags || []).includes(id));
-      /* subtree children carried inside a trash item hold the same reference (R04).
-         S07: remember WHICH child of WHICH item actually carried the tag; Undo must
-         restore only those, never stamp the tag onto every sibling. */
-      const trashedKidHits = [];
-      DS.D.trash.forEach((x) => (x.children || []).forEach((c) => { if ((c.tags || []).includes(id)) trashedKidHits.push({ item: x, kid: c }); }));
-      affectedT.forEach((x) => { x.tags = x.tags.filter((y) => y !== id); });
-      affectedE.forEach((x) => { x.tags = x.tags.filter((y) => y !== id); });
-      trashedTodos.forEach((x) => { x.todo.tags = x.todo.tags.filter((y) => y !== id); });
-      trashedEvents.forEach((x) => { x.event.tags = x.event.tags.filter((y) => y !== id); });
-      trashedKidHits.forEach(({ kid }) => { kid.tags = kid.tags.filter((y) => y !== id); });
+         restored item re-appears with a ghost tag (G07). Remember object ids only —
+         the Undo resolves them against the CURRENT graph. */
+      const trashedTodoIds = [];
+      const trashedEventIds = [];
+      DS.D.trash.forEach((x) => {
+        if (x.todo && (x.todo.tags || []).includes(id)) trashedTodoIds.push(x.todo.id);
+        if (x.event && (x.event.tags || []).includes(id)) trashedEventIds.push(x.event.id);
+        (x.children || []).forEach((c) => { if ((c.tags || []).includes(id)) trashedTodoIds.push(c.id); });
+      });
+      const strip = (o) => { if (o && (o.tags || []).includes(id)) o.tags = o.tags.filter((y) => y !== id); };
+      DS.D.todos.forEach(strip); DS.D.events.forEach(strip);
+      DS.D.trash.forEach((x) => { strip(x.todo); strip(x.event); (x.children || []).forEach(strip); });
       DS.D.tags = DS.D.tags.filter((x) => x.id !== id);
+      if (!DS.persist()) {
+        DS.restoreSnapshot(snap);
+        if (draftBefore) S.composer = draftBefore;
+        DS.render();
+        DS.toast('本地存储写入失败：标签没有删除，关联与草稿保持原样', null, null, { ttl: 7000 });
+        return;
+      }
+      /* S68 repair only after the delete is real */
       DS.reconcileDraft && DS.reconcileDraft('tag', id);
       S.settings.edit = null;
-      DS.persist(); DS.render();
+      DS.render();
       DS.toast('已删除标签「' + t.name + '」', '撤销', () => {
-        DS.D.tags.push(t);
-        /* U90: resolve each reference against the object's CURRENT identity. A trash
-           item may have been restored (its live clone) or may still be in the trash;
-           pushing onto the old captured copy would miss the real object entirely. */
+        const undoSnap = DS.snapshot();
+        const undoDraft = S.composer ? JSON.parse(JSON.stringify(S.composer)) : null;
+        if (!DS.D.tags.some((x) => x.id === id)) DS.D.tags.push(JSON.parse(JSON.stringify(t)));
         const add = (o) => {
-          if (!o) return;
+          if (!o) return; /* permanently deleted object: never resurrect it */
           o.tags = Array.isArray(o.tags) ? o.tags : [];
           if (!o.tags.includes(id)) o.tags.push(id);
         };
-        affectedT.forEach((x) => add(DS.findAnyTodo(x.id)));
-        affectedE.forEach((x) => add(DS.findAnyEvent(x.id)));
-        trashedTodos.forEach((x) => {
-          const cur = DS.D.trash.find((y) => y.id === x.id);
-          if (cur && cur.todo) add(cur.todo); else add(DS.findAnyTodo(x.todo.id));
-        });
-        trashedEvents.forEach((x) => {
-          const cur = DS.D.trash.find((y) => y.id === x.id);
-          if (cur && cur.event) add(cur.event); else add(DS.findAnyEvent(x.event.id));
-        });
-        trashedKidHits.forEach(({ item, kid }) => {
-          const cur = DS.D.trash.find((y) => y.id === item.id);
-          const c2 = cur && (cur.children || []).find((c) => c.id === kid.id);
-          add(c2 || DS.findAnyTodo(kid.id));
-        });
-        DS.persist(); DS.render();
+        /* U90/U189: resolve each reference against the object's CURRENT identity,
+           whether it is live or still inside a trash item. */
+        affectedT.concat(trashedTodoIds).forEach((oid) => add(DS.findAnyTodo(oid)));
+        affectedE.concat(trashedEventIds).forEach((oid) => add(DS.findAnyEvent(oid)));
+        if (!DS.persist()) {
+          DS.restoreSnapshot(undoSnap);
+          if (undoDraft) S.composer = undoDraft;
+          DS.render();
+          DS.toast('本地存储写入失败：撤销没有生效，标签保持删除状态', null, null, { ttl: 7000 });
+          return;
+        }
+        DS.render();
       });
     }, { danger: true });
   }
@@ -711,7 +766,13 @@
     /* identity check first: a stale item must not create a second copy (D) */
     if (!o || !DS.trashIdentityOk(x)) { DS.toast('这个对象已经存在，不需要再次恢复'); return; }
     const doRestore = (calId, detach) => {
-      const obj = JSON.parse(JSON.stringify(x.kind === 'todo' ? x.todo : x.event));
+      /* U185: snapshot BEFORE the first mutation, and restore from a FULL copy
+         (root + children). The live trash entry must never be rewritten or
+         reordered by a refused restore. */
+      const snap = DS.snapshot();
+      const draftBefore = S.composer ? JSON.parse(JSON.stringify(S.composer)) : null;
+      const copy = JSON.parse(JSON.stringify(x));
+      const obj = copy.kind === 'todo' ? copy.todo : copy.event;
       obj.cal = calId;
       if (detach) delete obj.parentId;
       /* U92: remember which todos already existed before this restore, so Undo can
@@ -719,17 +780,17 @@
          objects this restore actually inserted. */
       const preIds = new Set(DS.D.todos.map((y) => y.id));
       let inserted;
-      if (x.kind === 'todo') {
+      if (copy.kind === 'todo') {
         /* children travel with the parent; their own calendar falls back to the
            chosen one only when theirs no longer exists (R02) */
-        inserted = DS.restoreTodoTree({ ...x, todo: obj }, calId);
+        inserted = DS.restoreTodoTree(copy, calId);
       } else { DS.D.events.unshift(obj); inserted = [obj.id]; }
       DS.D.trash = DS.D.trash.filter((y) => y.id !== id);
-      /* R8-G: a refused restore puts the item back exactly where it was */
+      /* R8-G/U185: a refused restore puts the whole dataset back exactly — content,
+         order and draft — and claims nothing. */
       if (!DS.persist()) {
-        if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => !inserted.includes(y.id));
-        else DS.D.events = DS.D.events.filter((y) => y.id !== obj.id);
-        DS.D.trash.unshift(x);
+        DS.restoreSnapshot(snap);
+        if (draftBefore) S.composer = draftBefore;
         DS.render();
         DS.toast('本地存储写入失败：没有恢复，回收站保持原样。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
         return;
@@ -751,6 +812,9 @@
           return !cur || JSON.stringify(cur) !== JSON.stringify(copy);
         });
         if (changed) { DS.toast('恢复之后对象已有新的编辑或计划；撤销会丢掉这些内容，因此不再可用', null, null, { ttl: 6500 }); return; }
+        /* U186: snapshot BEFORE the first business mutation (the detach below), so a
+           refused Undo write restores the exact pre-Undo parent links. */
+        const undoSnap = DS.snapshot();
         /* U92: removing a restored parent must not orphan a child the user created
            AFTER the restore. A child that already existed before the restore is not
            newer work; it is detached below and survives. */
@@ -766,7 +830,6 @@
         }
         /* S09: remove exactly what this restore inserted — a child that already
            existed before the restore must survive the undo */
-        const undoSnap = DS.snapshot();
         if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => !inserted.includes(y.id));
         else DS.D.events = DS.D.events.filter((y) => y.id !== obj.id);
         if (!DS.D.trash.some((y) => y.id === x.id)) DS.D.trash.unshift(x);

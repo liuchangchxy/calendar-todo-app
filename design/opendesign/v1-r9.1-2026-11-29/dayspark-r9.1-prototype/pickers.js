@@ -219,8 +219,11 @@
      click that lands right after a repaint still hits the live handler. */
 
   /* ---------- Event Time picker: start & end datetime, all-day range ---------- */
-  DS.eventTimePicker = function (value, apply) {
-    /* value: {allDay, start, end, date} — start/end are full stamps or date-only */
+  DS.eventTimePicker = function (value, apply, opts) {
+    /* value: {allDay, start, end, date} — start/end are full stamps or date-only.
+       opts.validate(candidate) returns an error string and keeps the editor open;
+       U183 uses it so a zero-instance series is never written. */
+    opts = opts || {};
     const v = value || {};
     const sd = v.start ? v.start.slice(0, 10) : (S.browse || U.TODAY);
     const ed = v.end ? v.end.slice(0, 10) : sd;
@@ -286,15 +289,20 @@
           root.querySelector('[data-c]').onclick = () => close(true);
           root.querySelector('[data-ok]').onclick = () => {
             if (st.endDate < st.date) { paint('结束日期不能早于开始日期。'); return; }
+            const cand = st.allDay
+              ? { allDay: true, start: st.date + 'T00:00', end: st.endDate + 'T23:59', endDate: st.endDate }
+              : { allDay: false, start: U.stamp(st.date, st.start), end: U.stamp(st.endDate, st.end) };
+            if (!st.allDay && U.durMin(cand.start, cand.end) <= 0) { paint('结束时间需要晚于开始时间；可跨到次日。'); return; }
+            /* the caller's real business check runs before anything is written */
+            const verr = opts.validate ? opts.validate(cand) : '';
+            if (verr) { paint(verr); return; }
             if (!st.allDay) {
-              const a = U.stamp(st.date, st.start), b = U.stamp(st.endDate, st.end);
-              if (U.durMin(a, b) <= 0) { paint('结束时间需要晚于开始时间；可跨到次日。'); return; }
               /* apply first, then close: a caller repaint must not eat the callback */
-              apply({ allDay: false, start: a, end: b });
+              apply(cand);
               setTimeout(close, 0);
             } else {
               close();
-              apply({ allDay: true, start: st.date + 'T00:00', end: st.endDate + 'T23:59', endDate: st.endDate });
+              apply(cand);
             }
           };
         },

@@ -23,7 +23,7 @@ PASS U148 撤销删除日程时按当前回收站条目恢复：已删标签不�
 PASS U149 恢复后编辑标题再撤销恢复：拒绝并保留新编辑 {"title":"U149 恢复后新标题","msgs":["已移到回收站「U149 恢复后编辑」","恢复之后对象已有新的编辑或计划；撤销会丢掉这些内容，因此不再可用"],"trashN":2}
 PASS U150 恢复后再次删除：旧撤销恢复失效，不会生成第二个回收站条目 {"live":false,"trashN":1,"msgs":["已移到回收站「U150 恢复后再删」","恢复之后对象已被再次删除或移走；旧的撤销不再可用"]}
 PASS U151 标签删除撤销按 id 在当前活跃/回收站定位：恢复本次关联 {"tagExists":true,"tags":["tg-u151"],"where":"trash"}
-PASS U152 永久删除写失败：回收站条目与顺序完全保持，提示失败 {"before":["tr-mx34qq5r-8","tr-mx34qq51-6","tr1","tr2"],"after":["tr-mx34qq5r-8","tr-mx34qq51-6","tr1","tr2"],"msgs":["本地存储写入失败：本次修改只保留在当前页面，刷新会丢失。请检查浏览器存储权限或空间。","本地存储写入失败：没有永久删除，回收站保持原样"]}
+PASS U152 永久删除写失败：回收站条目与顺序完全保持，提示失败 {"before":["tr-mx3bzqny-8","tr-mx3bzqnb-6","tr1","tr2"],"after":["tr-mx3bzqny-8","tr-mx3bzqnb-6","tr1","tr2"],"msgs":["本地存储写入失败：本次修改只保留在当前页面，刷新会丢失。请检查浏览器存储权限或空间。","本地存储写入失败：没有永久删除，回收站保持原样"]}
 PASS U153 整库回滚替换对象图后，旧完成撤销重新解析当前对象并生效 {"done":false,"diskDone":false,"c":false,"msgs":[]}
 PASS U154/U155 畸形备份被拒绝，不抛异常、不改当前数据 {"rejected":true,"kinds":{"nullBad":true,"remBad":false,"legacyBad":true},"text":"备份无法恢复这个文件不是完整的 R9.1 备份。当前数据没有被修改。问题1归一化后出现重复的对象 id：t1（旧子任务迁移冲突）关闭","unchanged":true}
 PASS U156 纯导航不使恢复撤销失效；真实业务编辑则拒绝覆盖 {"back":true,"sigStable":true,"stillNew":true,"msgs":["恢复之后已经有了新的修改；撤销恢复会覆盖这些修改，因此不再可用"]}
@@ -43,7 +43,7 @@ PASS U171 标签搜索输入保留 DOM/焦点/光标，仅更新结果 {"same":t
 PASS U172 新建日历 Enter：组合输入不提交，真实 Enter 只创建一次 {"afterIme":6,"calAdded":true,"total":7,"misc":{"aux":"settings","open":true,"sec":"calendar","view":"me","calnew":true,"pager":"pager","first":"page settings-page"}}
 PASS U173 结束日期不得早于真实系列开始（min 绑定开始日，非法值阻止保存并说明） {"_phase":1,"min":"2026-11-30","applied":null,"errText":"结束日期不能早于系列开始 11 月 30 日。","stay":true}
 PASS U174 纯提醒意图：保留提前分钟，不虚构时间/计划 {"p1":[{"kind":"remind","kindLabel":"提醒","text":"为「写论文第三章」加提醒：提前 30 分钟","forId":"t1","remindMin":30}],"p2":[{"kind":"warn","kindLabel":"提醒","text":"想为哪条待办提醒？没有找到匹配的待办，也没有可用的定时锚点；相对提醒需要一条带时刻截止的目标，也可以改用绝对时间的提醒。"}]}
-PASS U163 审核不改直接确认：12/10 15:00 的日程保留完整起止日期并按已保存数据持久化 {"shown":{"start":"2026-12-10 15:00","end":"2026-12-10 16:00"},"made":true,"start":"2026-12-10T15:00","end":"2026-12-10T16:00","title":"开产品评审","diskStart":"2026-12-10T15:00","diskEnd":"2026-12-10T16:00","id":"e-mx34qs2m-d"}
+PASS U163 审核不改直接确认：12/10 15:00 的日程保留完整起止日期并按已保存数据持久化 {"shown":{"start":"2026-12-10 15:00","end":"2026-12-10 16:00"},"made":true,"start":"2026-12-10T15:00","end":"2026-12-10T16:00","title":"开产品评审","diskStart":"2026-12-10T15:00","diskEnd":"2026-12-10T16:00","id":"e-mx3bzsgt-e"}
 PASS U163 审核同时改起止：以字段里的结构化值为准（16:00–18:00） {"start":"2026-12-10T16:00","end":"2026-12-10T18:00","title":"产品评审","shown":{"s":"2026-12-10 16:00","e":"2026-12-10 18:00"}}
 PASS U163 审核里把结构化截止改成空白：明确报错、阻止写入、卡片与输入保留（回归项） {"errShown":true,"stillOpen":true,"wrote":false,"title":"明天交报告","itemState":{"hasTime":false,"date":"2026-12-01","time":null}}
 PASS cleanup: dataset usable, no orphan dialog {"todos":24,"cals":6,"defOk":true,"ov":false}

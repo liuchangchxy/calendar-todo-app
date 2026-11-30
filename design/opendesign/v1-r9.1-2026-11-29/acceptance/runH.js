@@ -91,20 +91,24 @@ module.exports = async (b) => {
     document.querySelector('[data-gen]').click(); return occ;
   })()`).then((occ) => { global.__occ = occ; });
   await step(400);
-  const r45a = await E(`(function(){const o=document.querySelector('.ov'); const c=o.querySelector('[data-rv="0"]'); return { text:c?c.innerText.replace(/\\s+/g,' ').slice(0,260):null, hasOcc: !!o.querySelector('[data-field="occ"]'), occVal: (o.querySelector('[data-field="occ"]')||{}).value };})()`);
+  const r45a = await E(`(function(){const o=document.querySelector('.ov'); const c=o.querySelector('[data-rv="0"]'); return { text:c?c.innerText.replace(/\\s+/g,' ').slice(0,260):null, hasFar: !!o.querySelector('[data-farocc]'), occVal:${JSON.stringify(global.__occ)} };})()`);
   log('R45 REVIEW', J(r45a));
   /* R46: a cross-midnight interval must keep its next-day endDate */
   await ovField('alloc', '2026-12-02 23:00–00:30');
   await step(250);
   const r45b = await E(`(function(){const o=document.querySelector('.ov'); const c=o.querySelector('[data-rv="0"]'); return { text:c?c.innerText.replace(/\\s+/g,' ').slice(0,260):null };})()`);
   log('R45 EDITED', J(r45b));
-  /* switch the instance to the next week in the same review */
+  /* switch the instance in the same review through the SHARED occurrence picker
+     (U161 replaced the fixed 730-day dropdown with this one chooser) */
+  const okPick = await ovBtn('[data-farocc]');
+  await step(300);
   const occ2 = await E(`(function(){
-    const o=document.querySelector('.ov'); const sel=o.querySelector('[data-field="occ"]');
-    const opts=Array.from(sel.options).map(function(x){return x.value;});
-    sel.value=opts[1]; sel.dispatchEvent(new Event('change',{bubbles:true})); return {chosen:sel.value, opts:opts.slice(0,3)};
+    const o=document.querySelector('.ov'); const rows=Array.from(o.querySelectorAll('[data-occpick]'));
+    const next=rows.find(function(x){return x.dataset.occpick!==${JSON.stringify(global.__occ)};});
+    if(!next) return 'no-other-occurrence';
+    const chosen=next.dataset.occpick; next.click(); return {chosen:chosen, opts:rows.slice(0,3).map(function(x){return x.dataset.occpick;})};
   })()`);
-  log('R45 OCC PICK', J(occ2));
+  log('R45 OCC PICK', J({btn:okPick, pick:occ2}));
   await ovBtn('[data-ok]');
   await step(400);
   const r45c = await E(`(function(){
@@ -134,13 +138,23 @@ module.exports = async (b) => {
   await step(400);
   const mix = await ovInfo();
   log('MIX REVIEW', J(mix && mix.text.slice(0, 300)));
-  /* choose an occurrence, then mark it completed before applying: the apply must refuse it */
+  /* choose an occurrence through the same shared picker the review card uses,
+     then mark it completed before applying: the apply must refuse it */
   const mixPick = await E(`(function(){
-    const o=document.querySelector('.ov'); const sel=o.querySelector('[data-field="occ"]'); if(!sel) return 'no-occ';
-    const v=sel.options[1] ? sel.options[1].value : sel.value;
-    sel.value=v; sel.dispatchEvent(new Event('change',{bubbles:true}));
-    return v;
-  })()`);
+    const o=document.querySelector('.ov'); const far=o.querySelector('[data-farocc]');
+    if(!far) return 'no-occ';
+    far.click();
+    return true;
+  })()`).then(async () => {
+    await step(350);
+    return E(`(function(){
+      const o=document.querySelector('.ov'); const rows=Array.from(o.querySelectorAll('[data-occpick]'));
+      const t=DS.todo('t16');
+      const next=rows.find(function(x){return !t.occDone[x.dataset.occpick];});
+      if(!next) return 'no-other-occurrence';
+      const chosen=next.dataset.occpick; next.click(); return chosen;
+    })()`);
+  });
   log('MIX OCC', J(mixPick));
   /* a failing proposal item must be named and must write nothing */
   const mixSetup = await E(`(function(){

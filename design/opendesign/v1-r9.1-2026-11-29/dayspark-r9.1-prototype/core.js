@@ -768,7 +768,21 @@
   DS.allocActive = (a, date) => DS.allocDates(a).indexOf(date || todayISO()) >= 0;
   DS.activeAllocs = (t, date) => (t.allocs || []).filter((a) => (date ? DS.allocActive(a, date) : DS.allocLive(a)));
   DS.dueDate = (t) => (t.due && t.due.date ? t.due.date : null);
-  DS.unscheduled = () => D.todos.filter((t) => !t.parentId && !DS.isDone(t) && DS.dueVisible(t) && DS.activeAllocs(t, null).length === 0);
+  /* U193: a series with no remaining actionable instance is not "unscheduled" —
+     offering it would be a fake scheduling target. */
+  DS.repeatActionable = (t) => (t && t.repeat ? DS.occChoices(t, todayISO(), 730, 'open').length > 0 : true);
+  DS.unscheduled = () => D.todos.filter((t) => !t.parentId && !DS.isDone(t) && DS.dueVisible(t) && DS.activeAllocs(t, null).length === 0 && DS.repeatActionable(t));
+  /* U193: one classification shared by desktop Planning, the slot picker and the
+     mobile sheet. Every unscheduled object lands in exactly one group; a series
+     that is not due today is a series row, never a fake overdue one. */
+  DS.planGroup = (t) => {
+    if (!t) return 'none';
+    if (DS.isOverdue(t, t.repeat ? todayISO() : null)) return 'overdue';
+    if (DS.isDueToday(t)) return 'today';
+    if (t.repeat) return 'series';
+    const d = DS.dueDate(t);
+    return d && d > todayISO() ? 'later' : 'none';
+  };
   DS.dueVisible = (t) => (t.repeat ? true : true);
   DS.dueIso = (t, date) => (t.due && t.due.date ? stamp(date || t.due.date, t.due.hasTime ? (t.due.time || '23:59') : '23:59') : null);
   /* (isOverdue is defined above, together with isDueToday, so the two groups
@@ -950,6 +964,16 @@
   DS.eventsOn = (date) => D.events.filter((e) => DS.calVisible(e.cal) && DS.eventSegment(e, date))
     .sort((a, b) => (a.allDay === b.allDay ? a.start.localeCompare(b.start) : a.allDay ? -1 : 1));
   DS.allDayOn = (date) => D.events.filter((e) => DS.calVisible(e.cal) && e.allDay && DS.eventSegment(e, date));
+  /* U194: every real all-day INSTANCE touching a day, with its occurrence identity.
+     Month cells and mobile dots use this; timed grids deliberately stay timed-only. */
+  DS.allDayInstancesOn = (date) => {
+    const out = [];
+    D.events.forEach((e) => {
+      if (!DS.calVisible(e.cal) || !e.allDay) return;
+      DS.evInstances(e, date).forEach((inst) => out.push({ ev: e, occStart: inst.occStart, inst }));
+    });
+    return out;
+  };
   DS.timedOn = (date) => D.events.filter((e) => DS.calVisible(e.cal) && !e.allDay && DS.eventSegment(e, date));
   /* How much of a plan is visible on `date`, as the real clipped segment:
      23:00–次日 01:00 shows 23:00–24:00 on the first day and 00:00–01:00 on the
@@ -1157,18 +1181,25 @@
     if (ae && /input|textarea|select/i.test(ae.tagName || '')) return true;
     return !!(S.detail && DS.busyEditing && DS.busyEditing());
   };
-  /* undo key: only the specific association removed comes back (S23/S24) */
+  /* undo key: only the specific association removed comes back (S23/S24).
+     U190: the shared association writers report the REAL persistence result and
+     restore the exact association on refusal, so every caller can tell the truth. */
   DS.removeTagOnce = (obj, tagId) => {
     if (!obj || !(obj.tags || []).includes(tagId)) return null;
     const before = obj.tags.slice();
     obj.tags = obj.tags.filter((x) => x !== tagId);
-    DS.persist(); DS.render();
+    if (!DS.persist()) { obj.tags = before; return null; }
+    DS.render();
     return { before };
   };
   DS.restoreTagOnce = (obj, tagId) => {
-    if (!obj) return;
+    if (!obj || !DS.tag(tagId)) return false; /* never resurrect a deleted tag */
     obj.tags = obj.tags || [];
-    if (!obj.tags.includes(tagId)) { obj.tags.push(tagId); DS.persist(); }
+    if (obj.tags.includes(tagId)) return true;
+    const before = obj.tags.slice();
+    obj.tags.push(tagId);
+    if (!DS.persist()) { obj.tags = before; return false; }
+    return true;
   };
   /* attachments: remove one by id, restore only that id (S24) */
   DS.removeAttachOnce = (obj, fileId) => {
@@ -1178,15 +1209,18 @@
     if (idx < 0) return null;
     const file = { ...list[idx] };
     obj.attach = list.filter((f) => f.id !== fileId);
-    DS.persist(); DS.render();
+    if (!DS.persist()) { obj.attach = list; return null; }
+    DS.render();
     return { file, index: idx };
   };
   DS.restoreAttachOnce = (obj, rec) => {
-    if (!obj || !rec) return;
+    if (!obj || !rec || !rec.file) return false;
     obj.attach = obj.attach || [];
-    if (obj.attach.some((f) => f.id === rec.file.id)) return;
+    if (obj.attach.some((f) => f.id === rec.file.id)) return true;
+    const before = obj.attach.slice();
     obj.attach.splice(Math.min(rec.index, obj.attach.length), 0, rec.file);
-    DS.persist();
+    if (!DS.persist()) { obj.attach = before; return false; }
+    return true;
   };
   DS.groupOf = (t, date) => {
     const d = date || todayISO();
@@ -1278,11 +1312,19 @@
     const a = (t.allocs || []).find((x) => x.id === id);
     if (!a) return null;
     const next = { ...a, ...patch };
-    if (next.endDate === next.date) delete next.endDate;
+    /* U196: "same day" is represented by the ABSENCE of endDate. Normalising here
+       means an Undo that restores a same-day interval really removes a newer
+       endDate instead of leaving it behind. */
+    if (next.endDate == null || next.endDate === next.date) delete next.endDate;
     if (!DS.allocValid(next)) return null;
     const prev = { ...a };
+    Object.keys(a).forEach((k) => { if (!(k in next)) delete a[k]; });
     Object.assign(a, next);
-    if (!DS.persist()) { Object.keys(a).forEach((k) => { if (!(k in prev)) delete a[k]; }); Object.assign(a, prev); return null; }
+    if (!DS.persist()) {
+      Object.keys(a).forEach((k) => { if (!(k in prev)) delete a[k]; });
+      Object.assign(a, prev);
+      return null;
+    }
     return a;
   };
   DS.removeAlloc = (t, id) => {
@@ -1389,13 +1431,16 @@
             const done = DS.occDone(t, d);
             const plans = DS.plansFor(t, d).length;
             const state = d < from ? '遗漏' : d === todayISO() ? '今天' : '未来';
-            return '<button class="pick-row" type="button" data-occpick="' + d + '"><span class="t">' + U.md(d) + ' · 周' + U.wd(d) + '</span>' +
+            return '<button class="pick-row' + (d === opts.selected ? ' on' : '') + '" type="button" data-occpick="' + d + '"><span class="t">' + U.md(d) + ' · 周' + U.wd(d) + '</span>' +
               '<span class="m">' + state + ' · ' + (done ? '已完成这次' : '未完成') + (plans ? ' · ' + plans + ' 段计划' : '') + '</span></button>';
           }).join('') : '<div class="ok-note">这个系列在该窗口内没有可选的实例；可以用上面的「跳到」按真实规则定位某个日期。</div>') + '</div>' +
           (pages > 1 ? '<div class="occ-nav"><button class="btn sm" type="button" data-pg="-1"' + (page === 0 ? ' disabled' : '') + '>← 更早</button>' +
             '<span class="hint">' + U.mdShort(dates[page * PAGE]) + ' – ' + U.mdShort(dates[Math.min(total - 1, page * PAGE + PAGE - 1)]) + '</span>' +
             '<button class="btn sm" type="button" data-pg="1"' + (page >= pages - 1 ? ' disabled' : '') + '>更晚 →</button></div>' : ''),
         foot: '<div class="sp"></div><button class="btn" type="button" data-c>关闭</button>',
+        /* U161: cancelling a nested occurrence picker must return to the surface
+           that opened it (the AI review card) with every unsubmitted field intact. */
+        onClose: (cancel) => { if (cancel && opts.onCancel) opts.onCancel(); },
         onMount: (root, close) => {
           root.querySelectorAll('[data-occpick]').forEach((b) => b.onclick = () => { close(); cb(b.dataset.occpick); });
           root.querySelectorAll('[data-pg]').forEach((b) => b.onclick = () => { page += +b.dataset.pg; paint(); });
@@ -1643,10 +1688,15 @@
     const gate = DS.canArrange(t, occ);
     if (!gate.ok) { DS.toast(gate.why); return; }
     const write = (v) => {
+      /* U192: a slot's visible end "24:00" is the day boundary, never a stored
+         clock. Normalise it to the next day's real 00:00 before validation. */
+      let endDate = v.endDate || null;
+      let end = v.end;
+      if (end === '24:00') { end = '00:00'; if (!endDate) endDate = addD(v.date, 1); }
       /* U107: this is ONE business operation. Stage the plan without its own write
          and commit once; a refused write removes it from memory with no second,
          possibly diverging commit. */
-      const a = DS.addAlloc(t, { date: v.date, start: v.start, end: v.end, endDate: v.endDate, occDate: occ }, { defer: true });
+      const a = DS.addAlloc(t, { date: v.date, start: v.start, end, endDate, occDate: occ }, { defer: true });
       if (!a) { DS.toast('这段计划的时间无效，未写入'); return; }
       const ok = DS.persist();
       if (!ok) {
@@ -1656,10 +1706,17 @@
         return;
       }
       DS.render();
+      const written = { date: a.date, start: a.start, end: a.end, endDate: a.endDate || null };
       DS.toast('已为「' + t.title + '」安排 ' + U.mdShort(a.date) + ' ' + a.start + '–' + (a.endDate && a.endDate !== a.date ? U.mdShort(a.endDate) + ' ' : '') + a.end + '（截止未改）', '撤销', () => {
+        /* U177: the Undo owns only the interval THIS action wrote. A later edit of
+           the same plan is newer work and blocks it; a refused delete is reported. */
         const cur = DS.todo(t.id);
-        if (!cur) { DS.toast('撤销没有执行：对象已不在当前数据中'); return; }
-        DS.removeAlloc(cur, a.id); DS.render();
+        if (!cur) { undoRefused('对象已不在当前数据中'); return; }
+        const curA = DS.allocById(cur, a.id);
+        if (!curA) { undoRefused('这段计划已不在当前数据中'); return; }
+        if (!DS.fieldsMatch(curA, written)) { undoRefused('这段计划之后又被修改'); return; }
+        if (!DS.removeAlloc(cur, a.id)) { undoRefused('本地存储写入失败'); return; }
+        DS.render();
       });
     };
     if (opts.ask) {

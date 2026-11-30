@@ -11,7 +11,7 @@ PASS R8-F 计划缩放写入被拒时恢复结束时间 {"missing":false,"end":"
 PASS R8-G 恢复写入被拒时对象留在回收站，不回到列表 {"btn":true,"stillTrashed":true,"live":false,"msg":"本地存储写入失败：没有恢复，回收站保持原样。请检查浏览器存储权限后重试。"}
 PASS R8-G/U133 永久删除后的旧撤销不能复活对象 {"clicked":true,"live":false,"msg":"这个条目已在回收站被永久删除，无法撤销"}
 PASS R8-H AI 撤销在同一次写入里把提案项标为已撤销 {"res":true,"created":true,"clicked":true,"gone":true,"status":"revoked","undone":true,"diskStatus":"revoked"}
-PASS U110 手机 Today 的重复截止行携带真实实例日期 {"occ":"2026-11-30","today":"2026-11-30","exists":true,"inDue":true,"dbg":{"mobTab":"today","view":"calendar","stack":0,"exp":{"m:due":true},"dueCount":16,"secs":["今天截止8收起服","遗漏的重复待办7","已逾期5还有 2","今天的时间14打","已完成2回复客户","还有 21 个未"],"isMobile":true,"main":true}}
+PASS U110 手机 Today 的重复截止行携带真实实例日期 {"occ":"2026-11-30","today":"2026-11-30","exists":true,"inDue":true,"dbg":{"mobTab":"today","view":"calendar","stack":0,"exp":{"m:due":true},"dueCount":15,"secs":["今天截止7收起季","遗漏的重复待办7","已逾期6还有 3","今天的时间14打","已完成2回复客户","还有 21 个未"],"isMobile":true,"main":true}}
 PASS U111 系列当天的实例按它自己这一天的截止判断，不沿用锚点的时刻 {"overdue":false,"dueToday":true}
 PASS U111 手机 Today 的已逾期重复行同样携带当天实例 {"exists":true,"occ":"2026-11-30","today":"2026-11-30"}
 PASS U112 计划读取它所属实例的完成状态 {"today":true,"next":false,"rev1":false,"rev2":true}

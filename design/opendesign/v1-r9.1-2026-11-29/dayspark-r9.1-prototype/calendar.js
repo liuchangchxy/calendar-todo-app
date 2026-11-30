@@ -62,11 +62,17 @@
       '<div class="mg">' + days.map((d) => {
         const out = d.slice(0, 7) !== cur;
         const blocks = DS.blocksOn(d);
+        /* U194: all-day instances are real content in the Month cell too. They are
+           kept out of the timed grid (blocksOn) on purpose. */
+        const alldays = DS.allDayInstancesOn(d);
         /* Due is a property of the todo, not of the browse date: month cells mark
            only timed blocks. Due lives in the agenda and the Day/Week rails (E05). */
-        const total = blocks.length;
-        const shown = blocks.slice(0, 3);
-        let items = shown.map((b) => b.type === 'event'
+        const total = blocks.length + alldays.length;
+        const shownAll = alldays.slice(0, 3);
+        const shownBlocks = blocks.slice(0, Math.max(0, 3 - shownAll.length));
+        let items = shownAll.map(({ ev, occStart }) =>
+          '<button class="mcel ev" type="button" style="' + DS.catVars(ev.cal) + '" data-ev="' + ev.id + '" data-evdate="' + (occStart || d) + '">' + esc(ev.title) + '</button>').join('') +
+          shownBlocks.map((b) => b.type === 'event'
           ? '<button class="mcel ev" type="button" style="' + DS.catVars(b.cal) + '" data-ev="' + b.ref.id + '" data-evdate="' + ((b.occStart) || d) + '">' + esc(b.title) + '</button>'
           : '<button class="mcel alloc" type="button" style="' + DS.catVars(b.cal) + '" data-td="' + b.ref.id + '" data-tddate="' + d + '" data-alloc="' + (b.alloc && b.alloc.id || '') + '" data-occ="' + (b.alloc && b.alloc.occDate || '') + '"><span class="sq"></span>' + b.start + ' ' + esc(b.title) + '</button>').join('');
         if (total > 3) items += '<span class="mc-more">+' + (total - 3) + '</span>';
@@ -85,7 +91,7 @@
         if (a.kind === 'event') return '<button class="ag-row" type="button" style="' + DS.catVars(a.ev.cal) + '" data-ev="' + a.ev.id + '" data-evdate="' + (a.occDate || S.browse) + '"><span class="t">' + (a.allDay ? '全天' : a.at) + '</span>' +
           '<span class="c"><span class="n">' + esc(a.ev.title) + '</span><span class="m"><span class="sw"></span>' + (a.allDay ? '全天' : a.at + '–' + (a.seg && a.seg.endMin >= 1440 ? '24:00' : a.ev.end.slice(11, 16))) + ' · ' + esc(DS.calName(a.ev.cal)) + '</span></span></button>';
         if (a.kind === 'alloc') return '<button class="ag-row alloc' + (DS.planDone(a.todo, a.alloc, S.browse) ? ' done' : '') + '" type="button" style="' + DS.catVars(a.todo.cal) + '" data-td="' + a.todo.id + '" data-tddate="' + S.browse + '" data-alloc="' + (a.alloc && a.alloc.id || '') + '" data-occ="' + (a.alloc && a.alloc.occDate || '') + '"><span class="t">' + a.at + '</span>' +
-          '<span class="c"><span class="n"><span class="sq"></span>' + esc(a.todo.title) + '</span><span class="m">' + a.at + '–' + (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? '24:00' : a.alloc.end) + ' · 计划执行</span></span></button>';
+          '<span class="c"><span class="n"><span class="sq"></span>' + esc(a.todo.title) + '</span><span class="m">' + a.at + '–' + (a.seg ? a.seg.end : (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? '24:00' : a.alloc.end)) + ' · 计划执行</span></span></button>';
         return '<button class="ag-row due' + (DS.isOverdue(a.todo, S.browse) ? ' red' : '') + '" type="button" data-td="' + a.todo.id + '" data-tddate="' + S.browse + '"><span class="t">' + a.at + '</span>' +
           '<span class="c"><span class="n">' + esc(a.todo.title) + '</span><span class="m">截止 · 不占时间轴</span></span></button>';
       }).join('') : '<div class="ag-empty">这天没有安排。单击日期只更新这份摘要；要进入时间网格，点「日视图」或双击日期格。</div>') + '</div></div>';
@@ -169,11 +175,17 @@
     const list = DS.unscheduled();
     const q = (S.planQ || '').toLowerCase();
     const filtered = q ? list.filter((t) => t.title.toLowerCase().includes(q)) : list;
+    /* U193: one shared classification decides both eligibility and the row's group.
+       A series with a real upcoming/actionable instance is 重复系列, never a fake
+       overdue row, and the header count always equals the visible rows. */
+    const buckets = { overdue: [], today: [], series: [], later: [], none: [] };
+    filtered.forEach((t) => { buckets[DS.planGroup(t)].push(t); });
     const groups = [
-      ['逾期未安排', list.filter((t) => DS.isOverdue(t))],
-      ['今天截止未安排', list.filter((t) => DS.isDueToday(t))],
-      ['之后有截止', list.filter((t) => { const d = DS.dueDate(t); return d && d > U.TODAY; })],
-      ['无截止', list.filter((t) => !DS.dueDate(t))],
+      ['逾期未安排', buckets.overdue],
+      ['今天截止未安排', buckets.today],
+      ['重复系列', buckets.series],
+      ['之后有截止', buckets.later],
+      ['无截止', buckets.none],
     ];
     let html = '<div class="side side-plan"><div class="plan-h"><b>待安排</b><span class="ct">' + list.length + '</span><div class="sp"></div>' +
       '<button class="x" type="button" data-plan-close aria-label="收起待安排">' + I('x', 12) + '</button></div>' +
@@ -252,12 +264,19 @@
     let q = '';
     const paint = () => {
       const list = DS.unscheduled().filter((t) => !q || t.title.toLowerCase().includes(q));
+      /* U193: the blank-slot picker uses the same eligibility and grouping as the
+         Planning pane, so every listed object is arrangeable and appears once. */
+      const buckets = { overdue: [], today: [], series: [], later: [], none: [] };
+      list.forEach((t) => { buckets[DS.planGroup(t)].push(t); });
+      const groups = [['逾期', buckets.overdue], ['今天截止', buckets.today], ['重复系列', buckets.series], ['之后', buckets.later], ['无截止', buckets.none]];
+      const rows = (arr) => arr.map((t) => '<button class="pick-row" type="button" data-pick="' + t.id + '"><span class="t">' + esc(t.title) + '</span>' +
+        '<span class="m">' + esc(DS.calName(t.cal)) + (DS.dueDate(t) ? ' · ' + U.mdShort(DS.dueDate(t)) + ' 截止' : '') + '</span></button>').join('');
+      const grouped = groups.filter(([, arr]) => arr.length).map(([label, arr]) =>
+        '<div class="plan-cap">' + label + '</div>' + rows(arr)).join('');
       DS.dialog({
         title: '挑选已有待办', width: 400,
         body: '<label class="srch"><span class="lb">搜索</span><input data-q placeholder="标题" value="' + esc(q) + '"></label>' +
-          '<div class="pick-list">' + (list.length ? list.map((t) => '<button class="pick-row" type="button" data-pick="' + t.id + '"><span class="t">' + esc(t.title) + '</span>' +
-            '<span class="m">' + esc(DS.calName(t.cal)) + (DS.dueDate(t) ? ' · ' + U.mdShort(DS.dueDate(t)) + ' 截止' : '') + '</span></button>').join('') :
-            '<div class="ok-note">没有可安排的待办。</div>') + '</div>',
+          '<div class="pick-list">' + (list.length ? grouped : '<div class="ok-note">没有可安排的待办。</div>') + '</div>',
         onMount: (root, close) => {
           const inp = root.querySelector('[data-q]');
           inp.oninput = () => { q = inp.value; const pos = inp.selectionStart; paint(); const e2 = document.querySelector('[data-q]'); if (e2) { e2.focus(); try { e2.setSelectionRange(pos, pos); } catch (e) {} } };

@@ -121,14 +121,18 @@
       /* U135: a completed row is merged back into its ORIGINAL group exactly once,
          drawn with its completion state; the record carries the occurrence it
          completed, while the surface date stays today. */
-      const mergePins = (key, base) => pinFor(key).filter((t) => !base.includes(t)).concat(base);
+      /* U180: one series owns exactly ONE natural group in 全部. A record made on
+         another surface must not create a second row next to the live one. */
+      const present = {};
+      [overdue, today, series, later, none].forEach((arr) => arr.forEach((t) => { present[t.id] = 1; }));
+      const mergePins = (key, base) => pinFor(key).filter((t) => !present[t.id] && !base.includes(t)).concat(base);
       const renderIn = (key) => (t) => {
         const rec = recFor(t, key);
         if (rec) return DS.todoRowHTML(t, { date: rec.occ || rec.date || null, viewDate: U.TODAY, group: key });
-        /* U122: a series row in the all list is a neutral "choose an instance"
-           entry — only a live completion record names a concrete occurrence. */
-        if (t.repeat) return DS.todoRowHTML(t, { viewDate: U.TODAY, group: key });
-        return DS.todoRowHTML(t, { viewDate: U.TODAY, group: key });
+        /* U181: only today's real instance (今天截止 / 已逾期) shows a concrete
+           completion state; the neutral 重复系列 row asks which instance. */
+        const concrete = t.repeat && (key === 'today' || key === 'overdue');
+        return DS.todoRowHTML(t, { date: concrete ? U.TODAY : null, viewDate: U.TODAY, group: key });
       };
       const showDone = S.showDone !== false;
       out = group('overdue', '逾期', mergePins('overdue', overdue).sort(sortDue), { open: true, render: renderIn('overdue') }) +
@@ -153,9 +157,12 @@
           return at === bt ? b.priority - a.priority : at.localeCompare(bt);
         });
       /* U114/U116: the record carries the surface date; the pinned list and the
-         active list never both contain the same object. */
+         active list never both contain the same object.
+         U179: a repeat record also has to name THIS day's occurrence. Completing
+         yesterday's missed instance from Today must not replace today's row. */
       const pinned = recent.filter((r) => (r.date || r.occ || null) === date)
-        .map((r) => ({ r, t: DS.todo(r.id) })).filter((x) => x.t && onDay(x.t) && pass(x.t));
+        .map((r) => ({ r, t: DS.todo(r.id) })).filter((x) => x.t && onDay(x.t) && pass(x.t) &&
+          (x.t.repeat ? (x.r.occ || null) === date : true));
       const pinIds = pinned.map((x) => x.t.id);
       const done = DS.D.todos.filter((t) => !t.parentId && onDay(t) && DS.isDone(t, date) && (t.repeat || t.done) && !pinIds.includes(t.id)).filter(pass);
       /* U137: every due-page row carries the browse date as its surface date; a

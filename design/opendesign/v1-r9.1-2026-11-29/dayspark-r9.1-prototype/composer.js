@@ -436,21 +436,39 @@
         repeat: c.todo.repeat || null, allocs: [],
         reminders: (c.reminders || []).slice(), subtasks: [], attach: (c.attachments || []).slice(), done: false,
       };
-      if (t.repeat) { t.occStart = t.due.date || U.TODAY; t.occDone = {}; }
+      if (t.repeat) {
+        t.occStart = t.due.date || U.TODAY;
+        t.occDone = {};
+        /* U197: validate the FINAL anchor (the date the user left in the draft),
+           not the rule as it looked when it was configured. A rule with no real
+           instance keeps the draft and names the problem. */
+        let hasOcc = false;
+        DS.walkOccurrences(t.repeat, t.occStart, t.repeat.until || null, () => { hasOcc = true; return false; });
+        if (!hasOcc) {
+          c._saving = false;
+          DS.toast('按当前重复规则，从 ' + U.md(t.occStart) + ' 起没有任何真实实例；请调整截止日期或重复规则后再创建', null, null, { ttl: 7500 });
+          return false;
+        }
+      }
       /* the created object carries the whole plan interval, endDate included (B07).
          S/T03: when the todo is a series, the plan must name the real occurrence it
          serves — its own date if that is an instance, otherwise the series anchor. */
       if (c.todo.alloc && DS.allocValid(c.todo.alloc)) {
         const a = { id: DS.uid('a'), date: c.todo.alloc.date, start: c.todo.alloc.start, end: c.todo.alloc.end };
         if (c.todo.alloc.endDate && c.todo.alloc.endDate !== a.date) a.endDate = c.todo.alloc.endDate;
-        /* U130: link the plan to a real instance. The series anchor itself may be a
-           weekday the rule excludes, so it is never used as a fake occurrence. */
+        /* U130/U197: link the plan to a real instance. The series anchor itself may be
+           a weekday the rule excludes, so it is never used as a fake occurrence; if
+           no instance exists the draft is kept and the user is told — no silent drop. */
         if (t.repeat) {
           const occ = DS.nearestOcc(t, a.date);
-          if (occ) a.occDate = occ;
-          else { c._planDropped = true; }
+          if (!occ) {
+            c._saving = false;
+            DS.toast('这段计划（' + U.mdShort(a.date) + '）不在当前重复规则的任何实例上；请调整计划日期或重复规则后再创建', null, null, { ttl: 7500 });
+            return false;
+          }
+          a.occDate = occ;
         }
-        if (!t.repeat || a.occDate) t.allocs.push(a);
+        t.allocs.push(a);
       }
       DS.D.todos.unshift(t);
       /* a failed write must keep the input and never claim success (B09) */
@@ -476,6 +494,17 @@
     if (e.repeat) e.occStart = e.start.slice(0, 10);
     if (e.allDay) { e.start = e.start.slice(0, 10) + 'T00:00'; e.end = e.end.slice(0, 10) + 'T23:59'; }
     if (!e.allDay && U.durMin(e.start, e.end) <= 0) { c._saving = false; DS.toast('日程结束需要晚于开始'); return false; }
+    /* U197: the event's final start date is the rule anchor; a rule that produces
+       no instance at all must not be created silently. */
+    if (e.repeat) {
+      let hasOcc = false;
+      DS.walkOccurrences(e.repeat, e.occStart, e.repeat.until || null, () => { hasOcc = true; return false; });
+      if (!hasOcc) {
+        c._saving = false;
+        DS.toast('按当前重复规则，从 ' + U.md(e.occStart) + ' 起没有任何真实实例；请调整开始日期或重复规则后再创建', null, null, { ttl: 7500 });
+        return false;
+      }
+    }
     DS.D.events.push(e);
     if (!DS.persist()) {
       DS.D.events = DS.D.events.filter((x) => x.id !== e.id);

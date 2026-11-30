@@ -14,7 +14,7 @@
       S.search.origin = DS.isMobile() ? S.mobTab : S.view;
       S.search.fromScroll = S.scroll;
     }
-    S.search.open = true; S.search.q = ''; S.search.sel = -1; S.search.shown = 8; S.search.return = null;
+    S.search.open = true; S.search.q = ''; S.search.sel = -1; S.search.shown = 50; S.search.return = null;
     DS.render();
   };
   DS.closeSearch = (keepReturn) => {
@@ -29,7 +29,7 @@
   DS.openSearchItem = (item) => {
     const res = document.getElementById('search-res');
     S.search.return = {
-      q: S.search.q, sel: S.search.sel, shown: S.search.shown || 8,
+      q: S.search.q, sel: S.search.sel, shown: S.search.shown || 50,
       scroll: res ? res.scrollTop : 0, open: true, origin: S.search.origin,
     };
     S.search.open = false;
@@ -60,7 +60,7 @@
      It reuses the live session draft like every other entry — never replaces it. */
   DS.searchCreate = (kind, q) => {
     const origin = S.search.origin || (DS.isMobile() ? S.mobTab : S.view) || 'today';
-    const ret = { q, sel: S.search.sel, shown: S.search.shown || 8, scroll: (document.getElementById('search-res') || {}).scrollTop || 0, origin };
+    const ret = { q, sel: S.search.sel, shown: S.search.shown || 50, scroll: (document.getElementById('search-res') || {}).scrollTop || 0, origin };
     S.search.open = false;
     /* S35: one return record, consumed by closeComposer / discardDraft, so
        cancelling a search-created draft restores the query, selection, scroll
@@ -160,16 +160,22 @@
   };
 
   DS.searchResultsHTML = (res, q) => {
-    const all = res.todos.concat(res.events);
+    /* U199: the two kinds page independently, ~50 rows each. Only the visible rows
+       become the keyboard list, so Enter can never open an unpainted result. */
+    const cap = S.search.shown || 50;
+    const shownTodos = res.todos.slice(0, cap);
+    const shownEvents = res.events.slice(0, cap);
+    const all = shownTodos.concat(shownEvents);
     DS.searchFlat = all;
-    const shown = Math.min(all.length, S.search.shown || 8);
+    DS.searchTotals = { todos: res.todos.length, events: res.events.length };
     let html = '', todoHead = false, evHead = false;
-    all.slice(0, shown).forEach((it, idx) => {
+    all.forEach((it, idx) => {
       if (it.kind === 'todo' && !todoHead) { html += '<div class="sr-group">待办 · ' + res.todos.length + '</div>'; todoHead = true; }
       if (it.kind === 'event' && !evHead) { html += '<div class="sr-group">日程 · ' + res.events.length + '</div>'; evHead = true; }
       html += row(it, idx);
     });
-    if (all.length > shown) html += '<button class="sr-more" type="button" data-more-search>还有 ' + (all.length - shown) + ' 条，继续加载</button>';
+    const left = Math.max(0, res.todos.length - shownTodos.length) + Math.max(0, res.events.length - shownEvents.length);
+    if (left) html += '<button class="sr-more" type="button" data-more-search>还有 ' + left + ' 条，继续加载</button>';
     if (!all.length) {
       html = '<div class="sr-empty"><b>没有找到「' + esc(q) + '」</b><p>可以直接创建一个同名对象；类型由你选，不会因为标题像日程就自动建成日程。</p>' +
         '<div class="sr-create"><button class="btn primary" type="button" data-new="todo">新建待办</button><button class="btn" type="button" data-new="event">新建日程</button></div></div>';
@@ -208,12 +214,18 @@
       if (S.search.pendingScroll != null) { fresh.scrollTop = S.search.pendingScroll; S.search.pendingScroll = null; }
       bindResults(fresh);
       const more = fresh.querySelector('[data-more-search]');
-      if (more) more.onclick = () => { S.search.shown = (S.search.shown || 8) + 8; paint(true); };
+      const loadMore = () => {
+        const totals = DS.searchTotals || { todos: 0, events: 0 };
+        if ((S.search.shown || 50) >= Math.max(totals.todos, totals.events)) return false;
+        S.search.shown = (S.search.shown || 50) + 50;
+        paint(true);
+        return true;
+      };
+      if (more) more.onclick = loadMore;
+      /* U199: scrolling near the bottom keeps loading, ~50 per kind at a time */
       fresh.addEventListener('scroll', () => {
         if (fresh.scrollTop + fresh.clientHeight < fresh.scrollHeight - 32) return;
-        if ((S.search.shown || 8) >= (DS.searchFlat || []).length) return;
-        S.search.shown = (S.search.shown || 8) + 8;
-        paint(true);
+        loadMore();
       });
     };
 
@@ -232,7 +244,7 @@
     };
 
     inp.addEventListener('input', () => {
-      S.search.q = inp.value; S.search.sel = -1; S.search.shown = 8;
+      S.search.q = inp.value; S.search.sel = -1; S.search.shown = 50;
       S.search.pendingScroll = null;
       clearTimeout(DS._searchTimer);
       const mySeq = ++DS._seq;
@@ -255,7 +267,7 @@
         e.preventDefault(); syncFlat();
         const list = DS.searchFlat || [];
         if (!list.length) { S.search.sel = -1; paintSel(); return; }
-        const max = Math.min(list.length, S.search.shown || 8) - 1;
+        const max = list.length - 1;
         S.search.sel = Math.min(max, S.search.sel + 1); paintSel();
       }
       if (e.key === 'ArrowUp') {

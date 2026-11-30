@@ -12,7 +12,11 @@
   DS.todoRowHTML = function (t, o) {
     o = o || {};
     const occ = o.date || null;
-    const done = o.done != null ? o.done : DS.isDone(t, occ || undefined);
+    /* U181: a series-level row (no concrete occurrence) has no single completion
+       state. Showing today's check while the action asks "which one" is a lie;
+       such a row stays neutral and opens the instance picker. */
+    const seriesNoOcc = !!t.repeat && !occ;
+    const done = o.done != null ? o.done : (seriesNoOcc ? false : DS.isDone(t, occ || undefined));
     const isSeries = !!t.repeat;
     const due = DS.dueChip(t, occ || (isSeries ? U.TODAY : null));
     /* U52: the list preferences are real switches, not decoration. Both the desktop
@@ -40,7 +44,7 @@
     const viewDate = o.viewDate || null;
     return '<div class="row-wrap' + (done ? ' done-row' : '') + '" data-row="' + t.id + '"' + (occ ? ' data-occ="' + occ + '"' : '') + (viewDate ? ' data-view="' + viewDate + '"' : '') + (o.group ? ' data-group="' + o.group + '"' : '') + '>' +
       '<div class="row">' +
-      '<button class="ck' + (done ? ' on' : '') + '" type="button" data-ck aria-label="' + (done ? '取消完成 ' : '完成 ') + esc(t.title) + '">' + (done ? I('check', 9) : '') + '</button>' +
+      '<button class="ck' + (done ? ' on' : '') + '" type="button" data-ck aria-label="' + (seriesNoOcc ? '选择要完成的实例' : (done ? '取消完成 ' : '完成 ') + esc(t.title)) + '">' + (done ? I('check', 9) : '') + '</button>' +
       '<button class="row-main" type="button" data-rowopen aria-label="打开 ' + esc(t.title) + '">' +
       '<span class="row-t">' + (t.priority === 3 ? '<span class="pflag">!</span> ' : '') + esc(t.title) + '</span>' +
       '<span class="row-m">' + meta + '</span></button>' +

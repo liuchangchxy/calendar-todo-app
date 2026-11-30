@@ -43,6 +43,30 @@
     return -d.getTimezoneOffset();
   }
 
+  /* U191: a UTC monthly/yearly rule whose anchor moves to another local DATE cannot
+     be reproduced by this rule model (month lengths/leap years no longer line up).
+     Preview marks it unsupported instead of creating a subtly wrong series. */
+  function ruleCrossDayUnsupported(o) {
+    if (!o || !o.repeat || (o.repeat.freq !== 'monthly' && o.repeat.freq !== 'yearly')) return false;
+    let src = null;
+    if (o.start && (o.start.utc || (o.end && o.end.utc))) src = o.start;
+    else if (!o.start && o.due && o.due.utc) src = o.due;
+    if (!src) return false;
+    const local = utcIcsToLocal(icsStamp(src.date + 'T' + (src.time || '00:00')) + 'Z');
+    return !!local && local.slice(0, 10) !== src.date;
+  }
+  /* one classification for preview AND the programmatic import entry */
+  function reasonsOf(o) {
+    const out = [];
+    if (o.dup) out.push('UID 已存在');
+    if (o.repeat && o.repeat.unsupported && o.repeat.unsupported.length) out.push('不支持的重复规则：' + o.repeat.unsupported.join('、'));
+    if (o.repeat && !o.repeat.freq && o.repeat.unsupported && o.repeat.unsupported.length === 0) out.push('无法识别的重复规则');
+    if (ruleCrossDayUnsupported(o)) out.push('UTC 跨日的每月/每年重复无法无损转换');
+    if (o.tz === 'TZID') out.push('不支持的时区（TZID）');
+    if (o.reminderUnsupported) out.push('不支持的提醒触发方式');
+    return out;
+  }
+
   /* ---------------- build ICS ---------------- */
   DS.buildICS = function (scope) {
     scope = scope || {};
@@ -297,15 +321,6 @@
     parsed.todos.forEach((t) => { if (t.uid) { if (seen.has(t.uid)) t.dup = true; else seen.add(t.uid); } });
     /* one classification per object, several reasons allowed (R42): duplicate,
        unsupported rule, unsupported zone, unsupported reminder, parse problem */
-    const reasonsOf = (o) => {
-      const out = [];
-      if (o.dup) out.push('UID 已存在');
-      if (o.repeat && o.repeat.unsupported && o.repeat.unsupported.length) out.push('不支持的重复规则：' + o.repeat.unsupported.join('、'));
-      if (o.repeat && !o.repeat.freq && o.repeat.unsupported && o.repeat.unsupported.length === 0) out.push('无法识别的重复规则');
-      if (o.tz === 'TZID') out.push('不支持的时区（TZID）');
-      if (o.reminderUnsupported) out.push('不支持的提醒触发方式');
-      return out;
-    };
     parsed.events.concat(parsed.todos).forEach((o) => { o.reasons = reasonsOf(o); });
     const dup = parsed.events.filter((e) => e.dup).length + parsed.todos.filter((t) => t.dup).length;
     const failed = parsed.events.concat(parsed.todos).filter((o) => !o.dup && o.reasons.length);
@@ -638,13 +653,16 @@
            also checked; only a missing calendar on a trash item is tolerated. */
         (Array.isArray(d.trash) ? d.trash : []).forEach((x) => {
           if (!isObj(x)) { errs.push('回收站条目无效'); return; }
-          if (x.children != null && !Array.isArray(x.children)) errs.push('回收站条目的 children 不是数组');
-          if ((x.children || []).some((c) => !isObj(c))) errs.push('回收站条目的子任务无效');
+          /* U188: stop walking the item as soon as its own shape is invalid — a
+             non-array children or a null child used to reach `.some` / `.tags`. */
+          if (x.children != null && !Array.isArray(x.children)) { errs.push('回收站条目的 children 不是数组'); return; }
+          const kids = Array.isArray(x.children) ? x.children : [];
+          if (kids.some((c) => !isObj(c))) { errs.push('回收站条目的子任务无效'); return; }
           const o = x.todo || x.event; if (!o) return;
           if (!isObj(o)) { errs.push('回收站对象无效'); return; }
-          const kids = Array.isArray(x.children) ? x.children : [];
-          const tagOf = [o].concat(kids);
-          tagOf.forEach((g) => (Array.isArray(g.tags) ? g.tags : []).forEach((gid) => { if (!tagIds.has(gid)) errs.push('回收站对象「' + (g.title || '未命名') + '」引用了不存在的标签'); }));
+          [o].concat(kids).forEach((g) => {
+            if (Array.isArray(g.tags)) g.tags.forEach((gid) => { if (!tagIds.has(gid)) errs.push('回收站对象「' + (g.title || '未命名') + '」引用了不存在的标签'); });
+          });
         });
         /* U155: validate the ids/parents of the NORMALIZED dataset as well. Legacy
            checklist subtasks become real child todos during migration; an id that
@@ -757,15 +775,6 @@
     DS.D.todos.forEach((t) => seen.add(t.icsUid || ('todo-' + t.id + '@dayspark')));
     parsed.events.forEach((e) => { if (e.uid) { if (seen.has(e.uid)) e.dup = true; else seen.add(e.uid); } });
     parsed.todos.forEach((t) => { if (t.uid) { if (seen.has(t.uid)) t.dup = true; else seen.add(t.uid); } });
-    const reasonsOf = (o) => {
-      const out = [];
-      if (o.dup) out.push('UID 已存在');
-      if (o.repeat && o.repeat.unsupported && o.repeat.unsupported.length) out.push('不支持的重复规则：' + o.repeat.unsupported.join('、'));
-      if (o.repeat && !o.repeat.freq && o.repeat.unsupported && o.repeat.unsupported.length === 0) out.push('无法识别的重复规则');
-      if (o.tz === 'TZID') out.push('不支持的时区（TZID）');
-      if (o.reminderUnsupported) out.push('不支持的提醒触发方式');
-      return out;
-    };
     parsed.events.concat(parsed.todos).forEach((o) => { o.reasons = reasonsOf(o); });
     const cleanE = parsed.events.filter((e) => !e.dup && !e.reasons.length);
     const cleanT = parsed.todos.filter((t) => !t.dup && !t.reasons.length);

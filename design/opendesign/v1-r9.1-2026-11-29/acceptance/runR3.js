@@ -1633,7 +1633,7 @@ module.exports = async (b) => {
         due:{hasTime:false,date:anchor,time:null}, allocs:[], occDone:{}, reminders:[], done:false };
       DS.D.todos.push(t); return t;
     }
-    const w=mk('q-w', { freq:'weekly', interval:1, byWeekday:[1,3], until:null, count:3 }, '2026-11-25');
+    const w=mk('q-w', { freq:'weekly', interval:1, byWeekday:[1,3], until:null, count:3 }, '2028-01-31');
     const m=mk('q-m', { freq:'monthly', interval:1, byWeekday:[], until:null, count:3 }, '2027-01-31');
     const y=mk('q-y', { freq:'yearly', interval:1, byWeekday:[], until:null, count:3 }, '2028-02-29');
     DS.persist();
@@ -1641,7 +1641,11 @@ module.exports = async (b) => {
     DS.state.exp=DS.state.exp||{}; ['overdue','today','series','later','none','done'].forEach(function(k){DS.state.exp['todo:'+k]=true;});
     DS.render();
     function ask(id){
-      const row=document.querySelector('[data-row="'+id+'"]');
+      /* U181: a concrete 今天截止 instance row now completes that instance directly;
+         the 重复系列 row is the one whose checkbox opens the full instance chooser.
+         Q04 is about the chooser's contents, so use the series row (fall back for
+         items that have no series row at all). */
+      const row=document.querySelector('[data-row="'+id+'"][data-group="series"]') || document.querySelector('[data-row="'+id+'"]');
       if(!row) return { err:'no row '+id };
       row.querySelector('[data-ck]').click();
       const o=document.querySelector('.ov')||document.querySelector('.mob');
@@ -1656,7 +1660,7 @@ module.exports = async (b) => {
     return out;
   })()`);
   ok('Q04 weekly COUNT=3 offers exactly the real occurrences in the picker',
-    J(q04.w) === J(['2026-11-25','2026-11-30','2026-12-02']), q04.w);
+    J(q04.w) === J(['2028-01-31','2028-02-02','2028-02-07']), q04.w);
   ok('Q04 monthly COUNT=3 skips months without the anchor day',
     J(q04.m) === J(['2027-01-31','2027-03-31','2027-05-31']), q04.m);
   /* the picker only offers instances inside its declared 730-day window; the first

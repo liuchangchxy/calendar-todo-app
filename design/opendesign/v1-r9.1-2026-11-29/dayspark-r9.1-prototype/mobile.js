@@ -26,7 +26,10 @@
     o = o || {};
     const occ = o.occ !== undefined ? o.occ : (t.repeat ? (o.date || null) : null);
     const viewDate = o.viewDate || o.date || U.TODAY;
-    const done = o.done != null ? o.done : DS.isDone(t, occ || undefined);
+    /* U181: a series-level row is a neutral "choose an instance" entry, not a
+       fake whole-series completion state. */
+    const seriesNoOcc = !!t.repeat && !occ;
+    const done = o.done != null ? o.done : (seriesNoOcc ? false : DS.isDone(t, occ || undefined));
     const isSeries = !!t.repeat;
     const due = DS.dueChip(t, occ || (isSeries ? U.TODAY : null));
     /* U52: the same list preferences drive the mobile list as the desktop list. */
@@ -43,7 +46,7 @@
     if (o.missed) addMeta('遗漏 ' + o.missed + ' 次');
     const dueRow = showDue && due ? '<span class="due' + (due.red ? ' red' : '') + '">' + esc(due.txt) + '</span>' : '';
     return '<div class="m-row-wrap' + (done ? ' done' : '') + '" data-mrow="' + t.id + '"' + (occ ? ' data-mocc="' + occ + '"' : '') + ' data-mview="' + viewDate + '"' + (o.group ? ' data-mgroup="' + o.group + '"' : '') + '>' +
-      '<button class="ck' + (done ? ' on' : '') + '" type="button" data-mck aria-label="' + (done ? '取消完成 ' : '完成 ') + esc(t.title) + '">' + (done ? I('check', 10) : '') + '</button>' +
+      '<button class="ck' + (done ? ' on' : '') + '" type="button" data-mck aria-label="' + (seriesNoOcc ? '选择要完成的实例' : (done ? '取消完成 ' : '完成 ') + esc(t.title)) + '">' + (done ? I('check', 10) : '') + '</button>' +
       '<button class="txt" type="button" data-mopen aria-label="打开 ' + esc(t.title) + '"><span class="t">' + esc(t.title) + '</span><span class="m">' + meta + '</span>' + dueRow + '</button>' +
       '<button class="act" type="button" data-marr aria-label="安排 ' + esc(t.title) + '">' + I('squareCheck', 14) + '</button></div>';
   }
@@ -85,7 +88,7 @@
           '<span class="bar ev"></span><span class="c"><b>' + esc(a.ev.title) + '</b><span>' + (a.allDay ? '全天' : a.at + '–' + (seg && seg.endMin >= 1440 ? '24:00' : a.ev.end.slice(11, 16))) + ' · ' + esc(DS.calName(a.ev.cal)) + '</span></span></button>';
       }
       if (a.kind === 'alloc') return '<button class="m-tl-row" type="button" style="' + DS.catVars(a.todo.cal) + '" data-td="' + a.todo.id + '" data-tddate="' + date + '" data-alloc="' + (a.alloc && a.alloc.id || '') + '" data-occ="' + (a.alloc && a.alloc.occDate || '') + '"><span class="tm">' + a.at + '</span>' +
-        '<span class="bar al"></span><span class="c"><b>' + esc(a.todo.title) + '</b><span>' + a.at + '–' + (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? '24:00' : a.alloc.end) + ' · 计划执行</span></span></button>';
+        '<span class="bar al"></span><span class="c"><b>' + esc(a.todo.title) + '</b><span>' + a.at + '–' + (a.seg ? a.seg.end : (U.mins(a.alloc.end) <= U.mins(a.alloc.start) ? '24:00' : a.alloc.end)) + ' · 计划执行</span></span></button>';
       return '<button class="m-tl-row due" type="button" data-td="' + a.todo.id + '" data-tddate="' + date + '" data-occ="' + (a.alloc && a.alloc.occDate || '') + '"><span class="tm">' + a.at + '</span>' +
         '<span class="bar due"></span><span class="c"><b>' + esc(a.todo.title) + '</b><span>截止 · 不占时间轴</span></span></button>';
     }).join('') + '</div>';
@@ -249,7 +252,7 @@
       const series = active.filter((t) => !dueToday.includes(t) && !overdue.includes(t) && t.repeat);
       const later = active.filter((t) => !dueToday.includes(t) && !overdue.includes(t) && !t.repeat && DS.dueDate(t) && DS.dueDate(t) >= U.TODAY);
       const none = active.filter((t) => !dueToday.includes(t) && !overdue.includes(t) && !later.includes(t) && !t.repeat && !DS.dueDate(t));
-      out = grp('overdue', '逾期', overdue) + grp('today', '今天截止', dueToday) + grp('series', '重复系列', series) + grp('later', '之后', later) + grp('none', '无截止', none);
+      out = grp('overdue', '逾期', overdue, { date: U.TODAY }) + grp('today', '今天截止', dueToday, { date: U.TODAY }) + grp('series', '重复系列', series) + grp('later', '之后', later) + grp('none', '无截止', none);
       const done = DS.D.todos.filter((t) => !t.parentId && !t.repeat && t.done && !isRecent(t)).filter(pass);
       if (S.showDone && done.length) out += grp('done', '已完成', done, { open: false, done: true });
     } else if (S.todoMode === 'unscheduled') {
@@ -260,9 +263,11 @@
       const onDay = (t) => (t.repeat ? DS.repMatch(t.repeat, t.occStart, S.browse) : t.due.date === S.browse);
       const arr = DS.D.todos.filter((t) => !t.parentId && onDay(t) && !DS.isDone(t, S.browse)).filter(pass);
       /* U114: a plain todo completed while browsing a due date keeps its place on
-         that date; the record now carries the surface date. */
+         that date; the record now carries the surface date.
+         U179: a repeat record must also name THIS day's occurrence. */
       const pinned = recentAll.filter((r) => (r.date || r.occ || null) === S.browse)
-        .map((r) => ({ r, t: DS.todo(r.id) })).filter((x) => x.t && onDay(x.t) && pass(x.t));
+        .map((r) => ({ r, t: DS.todo(r.id) })).filter((x) => x.t && onDay(x.t) && pass(x.t) &&
+          (x.t.repeat ? (x.r.occ || null) === S.browse : true));
       const pinIds = pinned.map((x) => x.t.id);
       const done = DS.D.todos.filter((t) => !t.parentId && onDay(t) && DS.isDone(t, S.browse) && !pinIds.includes(t.id)).filter(pass);
       out = arr.map((t) => mRow(t, t.repeat ? { date: S.browse, group: 'due' } : { date: S.browse, group: 'due' })).join('') +
@@ -324,7 +329,10 @@
         const blocks = DS.blocksOn(d).length;
         /* every date marks its real due items, not only today (R34) */
         const dues = DS.dueMarkers(d).length;
-        const n = blocks + dues;
+        /* U194: real all-day instances are content too — the month dot count must
+           include them, exactly like a timed block. */
+        const allday = DS.allDayInstancesOn(d).length;
+        const n = blocks + dues + allday;
         return '<button type="button" class="mmc' + (out ? ' out' : '') + (d === S.browse ? ' sel' : '') + (d === U.TODAY ? ' today' : '') + '" data-mday="' + d + '" aria-label="' + U.ymd(d) + '">' +
           '<span class="dn">' + (+d.slice(8)) + '</span><span class="mmc-dots">' + (n ? new Array(Math.min(3, n)).fill('<i></i>').join('') : '') + '</span></button>';
       }).join('') + '</div></div>' +
@@ -369,10 +377,10 @@
         r.querySelector('[data-ok]').onclick = () => close();
       },
     }));
+    /* U200: a tap on a Month cell only moves Browse Date and the Agenda. Entering
+       Day is the separate 日视图 button (desktop keeps its double-click). */
     root.querySelectorAll('[data-mday]').forEach((b) => b.onclick = () => {
-      const d = b.dataset.mday;
-      if (d !== S.browse) { S.browse = d; DS.render(); return; }
-      S.mobCalView = 'day'; DS.render(); /* tapping the selected day enters Day */
+      S.browse = b.dataset.mday; DS.render();
     });
     root.querySelectorAll('[data-mwk]').forEach((b) => b.onclick = () => { S.browse = b.dataset.mwk; DS.render(); });
     root.querySelectorAll('[data-mdayview]').forEach((b) => b.onclick = () => { S.mobCalView = 'day'; DS.render(); });
@@ -409,8 +417,11 @@
       /* the plan sheet lists every unscheduled todo (search + accurate groups), and
          remembers the tapped blank hour so picking one fills that slot (E07/E09) */
       const list = DS.unscheduled().filter((t) => !q || t.title.toLowerCase().includes(q));
-      const groups = [['逾期', list.filter((t) => DS.isOverdue(t))], ['今天截止', list.filter((t) => DS.isDueToday(t))],
-        ['之后', list.filter((t) => { const d = DS.dueDate(t); return d && d > U.TODAY; })], ['无截止', list.filter((t) => !DS.dueDate(t))]];
+      /* U193: the same shared classification as Desktop, so every eligible series
+         appears exactly once and count == visible rows. */
+      const buckets = { overdue: [], today: [], series: [], later: [], none: [] };
+      list.forEach((t) => { buckets[DS.planGroup(t)].push(t); });
+      const groups = [['逾期', buckets.overdue], ['今天截止', buckets.today], ['重复系列', buckets.series], ['之后', buckets.later], ['无截止', buckets.none]];
       DS.dialog({
         title: '待安排', width: 440, mobileSheet: true,
         body: '<label class="srch"><span class="lb">搜索</span><input data-pq placeholder="标题" value="' + esc(q) + '"></label>' +
