@@ -17,7 +17,7 @@ if [ $# -gt 0 ]; then
 fi
 # runReg is the smoke floor (ERRORS [] only); runR3 carries this round's real assertions,
 # so it is part of the gate rather than an optional extra.
-for f in runA2b.js runB.js runC.js runD.js runE.js runF.js runG.js runH.js runR3.js runReg.js runStop.js; do
+for f in runA2b.js runB.js runC.js runD.js runE.js runF.js runG.js runH.js runR3.js runR5.js runReg.js runStop.js; do
   echo "=== $f"
   # tee hides node's status; assert each script really exited 0 instead of pretending
   node cdp.js "$f" | tee "results/logs/$(basename "$f" .js).log"

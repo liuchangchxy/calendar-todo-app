@@ -465,7 +465,10 @@
     S.mobScroll = S.mobScroll || {};
     if (sc) S.mobScroll[S.mobTab] = sc.scrollTop;
     if (S.mobTab === 'me' && sc) S.mobMeScroll = sc.scrollTop;
-    S.mobTab = tab; S.mobStack = [];
+    /* U68: switching tabs leaves every deeper page. Desktop's S.detail must not
+       keep a copy of a detail the user has visibly closed. */
+    S.mobTab = tab; S.mobStack = []; S.detail = null;
+    S.settings.open = false; S.accountOpen = false; S.aiOpen = false; S.aux = null;
   };
 
   function restoreScroll(root) {

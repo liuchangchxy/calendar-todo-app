@@ -136,7 +136,8 @@
     const wantEvent = !!(p.start && isEvent);
     const items = [];
     if (wantEvent && p.start) {
-      const start = U.stamp(p.date, p.start), end = U.stamp(p.date, U.clock(U.mins(p.start) + 60));
+      /* U64: a 23:30 proposal ends at the next day's 00:30, never a 24:00 clock. */
+      const start = U.stamp(p.date, p.start), end = U.stampAddMin(start, 60);
       items.push({ kind: 'event', kindLabel: '日程',
         text: '创建日程「' + title + '」 ' + U.rel(p.date) + ' ' + p.start + '–' + end.slice(11, 16) + ' · ' + DS.calName(DS.D.defaultCal),
         cal: DS.D.defaultCal, data: { title, start, end, allDay: false, loc, repeat: null } });
@@ -179,6 +180,8 @@
   DS.findProposalTarget = findTarget;
 
   DS.propose = propose;
+  /* the same reviewed commit used by the UI's Apply button (acceptance + tests) */
+  DS.applyProposal = applyProposal;
 
   DS.bindAI = function (root) {
     const back = root.querySelector('[data-back]');
@@ -400,7 +403,13 @@
   function applyProposal(text, items) {
     const changes = [];
     const fails = [];
-    items.forEach((it) => {
+    /* U58: stage the whole proposal, commit once. A batch never leaves the first
+       half on disk while the second half is refused. */
+    const before = DS.snapshot();
+    DS.beginBatch();
+    let landed = true;
+    try {
+      items.forEach((it) => {
       if (it.skip) return;
       if (it.kind === 'todo') {
         const t = { id: DS.uid('t'), title: it.data.title, notes: '', cal: it.cal, priority: 0, tags: [],
@@ -444,16 +453,13 @@
         fails.push({ kindLabel: it.kindLabel, text: it.text });
       }
     });
-    /* S47: the success branch must follow the REAL write result. If storage refused
-       the write, nothing is reported as applied — the in-memory additions are rolled
-       back to the snapshot so the page and disk agree, and the proposal stays usable. */
-    if (changes.length && !DS.persist()) {
-      changes.slice().reverse().forEach((c) => {
-        if (c.type === 'todo') DS.D.todos = DS.D.todos.filter((x) => x.id !== c.obj.id);
-        else if (c.type === 'event') DS.D.events = DS.D.events.filter((x) => x.id !== c.obj.id);
-        else if (c.type === 'alloc') { const tt = DS.todo(c.todoId); if (tt) DS.removeAlloc(tt, c.allocId); }
-        else if (c.type === 'remind') { const tt = DS.todo(c.todoId); if (tt) tt.reminders = (tt.reminders || []).filter((r) => r.id !== c.remId); }
-      });
+    } finally {
+      landed = DS.endBatch(changes.length > 0);
+    }
+    /* S47/U58: the success branch follows the REAL single commit. On refusal the
+       exact pre-proposal dataset is restored, so memory and disk cannot disagree. */
+    if (changes.length && !landed) {
+      DS.restoreSnapshot(before);
       DS.render();
       DS.toast('本地存储写入失败：本次提案没有应用（' + changes.length + ' 项已回滚）。请检查浏览器存储权限后重试。', null, null, { ttl: 8000 });
       return;

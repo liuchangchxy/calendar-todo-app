@@ -7,8 +7,12 @@
   const I = DS.icon, esc = DS.esc;
 
   /* ---------- NLP: only suggestions, never writes ---------- */
-  function parseNLP(text, forType) {
+  function parseNLP(text, forType, baseDate) {
     let t = String(text || '');
+    /* U62/U63: every phrase resolves against one explicit base day. Production uses
+       the live today; the acceptance gate can pass a fixed Thursday/Sunday without
+       touching the system clock. */
+    const base = baseDate || U.TODAY;
     const out = { kind: null, date: null, start: null, end: null, dueTime: null, dateOnly: false, label: '' };
     // amounts like 提醒 15 分钟 earlier
     let m;
@@ -19,7 +23,7 @@
     ];
     let dayOffset = null;
     rel.forEach(([re, n]) => { if (re.test(t) && dayOffset == null) dayOffset = n; });
-    if (dayOffset != null) out.date = U.addD(U.TODAY, dayOffset);
+    if (dayOffset != null) out.date = U.addD(base, dayOffset);
 
     if (!out.date) {
       m = t.match(/(\d{1,4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/);
@@ -27,30 +31,36 @@
     }
     if (!out.date) {
       m = t.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/);
-      if (m) { const y = U.TODAY.slice(0, 4); const d = y + '-' + U.pad(+m[1]) + '-' + U.pad(+m[2]); out.date = d < U.TODAY ? (String(+y + 1) + '-' + U.pad(+m[1]) + '-' + U.pad(+m[2])) : d; }
+      if (m) { const y = base.slice(0, 4); const d = y + '-' + U.pad(+m[1]) + '-' + U.pad(+m[2]); out.date = d < base ? (String(+y + 1) + '-' + U.pad(+m[1]) + '-' + U.pad(+m[2])) : d; }
     }
     if (!out.date) {
       m = t.match(/(\d{1,2})\s*[日号]/);
-      if (m) { const d = U.TODAY.slice(0, 8) + U.pad(+m[1]); out.date = d < U.TODAY ? U.safeMonth(d, 1) : d; }
+      if (m) { const d = base.slice(0, 8) + U.pad(+m[1]); out.date = d < base ? U.safeMonth(d, 1) : d; }
     }
     if (!out.date) {
       const names = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0 };
       m = t.match(/(下下|下)?周([一二三四五六日天])/);
       if (m) {
         const target = names[m[2]];
-        let d = U.TODAY;
-        const cur = U.parseISO(d).getDay();
-        let delta = (target - cur + 7) % 7;
-        if (delta === 0) delta = 7;
-        if (m[1] === '下' && delta < 7) delta += 7;
-        if (m[1] === '下下' && delta < 14) delta += 14;
-        out.date = U.addD(d, delta);
-      } else if (/下+周|下周/.test(t) && !/周[一二三四五六日天]/.test(t)) {
-        out.date = U.addD(U.TODAY, 7 - U.mondayIndex(U.TODAY));
+        if (m[1]) {
+          /* U62: "下周三" means Wednesday of NEXT week, computed from next Monday's
+             week boundary. Adding seven days to "the next Wednesday from today"
+             skipped a week whenever that weekday was still ahead this week. */
+          const weeks = m[1] === '下下' ? 2 : 1;
+          const nextMon = U.addD(base, weeks * 7 - U.mondayIndex(base));
+          out.date = U.addD(nextMon, (target + 6) % 7);
+        } else {
+          let delta = (target - U.parseISO(base).getDay() + 7) % 7;
+          if (delta === 0) delta = 7;
+          out.date = U.addD(base, delta);
+        }
       } else if (/周末/.test(t)) {
-        /* same formula as the date quick-picks (B06): Saturday of the current week */
-        const mon = U.mondayIndex(U.TODAY);
-        out.date = U.addD(U.TODAY, ((5 - mon) % 7 + 7) % 7);
+        /* U63: "this weekend" is the current week's Saturday; on Sunday the current
+           weekend is already today. "下周末" moves that same anchor one week on. */
+        const w = U.weekendStart(base);
+        out.date = /下+周末/.test(t) ? U.addD(w, 7) : w;
+      } else if (/下+周|下周/.test(t)) {
+        out.date = U.addD(base, 7 - U.mondayIndex(base));
       }
     }
     // times
@@ -69,7 +79,7 @@
     /* a bare clock reading is not a title: 「下午三点」 left behind after the
        preposition would otherwise become a one-character task name */
     if (out.clockText) t = t.replace(out.clockText, ' ');
-    if (!out.date && out.start) out.date = U.TODAY;
+    if (!out.date && out.start) out.date = base;
 
     m = t.match(/提醒\s*我?\s*(?:提前)?\s*(\d{1,3})\s*(分钟|小时)?/);
     if (m) out.remindMin = (+m[1]) * (m[2] === '小时' ? 60 : 1);
@@ -81,6 +91,16 @@
     return out;
   }
   DS.parseNLP = parseNLP;
+
+  /* U64: a tapped slot without an explicit end is a real one-hour interval. At
+     23:30 that means 00:30 the NEXT day, not a 24:00 clock on the same day. */
+  function slotEndStamp(day, slot) {
+    const st = (slot && slot.start) || '09:00';
+    if (slot && slot.end) {
+      return slot.end === '24:00' ? U.stamp(U.addD(day, 1), '00:00') : U.stamp(day, slot.end);
+    }
+    return U.stampAddMin(U.stamp(day, st), 60);
+  }
 
   /* S30: shift a full interval onto another day, preserving its real length and
      whether it crossed midnight. Returns full stamps, never a spliced pair. */
@@ -101,7 +121,9 @@
   DS.shiftRange = shiftRange;
 
   /* ---------- draft rendering ---------- */  function chip(label, icon, on, attrs) {
-    return '<button class="chip' + (on ? ' soft' : ' add') + '" type="button" ' + (attrs || '') + '>' + (icon ? I(icon, 11) : '') + label + '</button>';
+    /* U73: every chip label is plain text. A location such as «A & B <3F>» must be
+       displayed, never parsed as markup. */
+    return '<button class="chip' + (on ? ' soft' : ' add') + '" type="button" ' + (attrs || '') + '>' + (icon ? I(icon, 11) : '') + esc(label) + '</button>';
   }
   function dueLabel(d) {
     if (!d || !d.date) return null;
@@ -248,14 +270,15 @@
            takes the tapped slot. An existing draft's own interval is never
            overwritten by a second write (S26/S29). */
         const day = opts.date || S.browse || U.TODAY;
-        const st = opts.slot.start || '09:00', en = opts.slot.end || U.clock(U.mins(st) + 60);
-        const endStamp = en === '24:00' ? U.stamp(U.addD(day, 1), '00:00') : U.stamp(day, en);
+        const st = opts.slot.start || '09:00';
+        const endStamp = slotEndStamp(day, opts.slot);
+        const endDate = endStamp.slice(0, 10), en = endStamp.slice(11, 16);
         if (DS.hasDraft(existing)) {
           DS.toast('已保留现有草稿；这段时间没有写入草稿。需要新对象请从「新建」或空槽重新开始。');
         } else {
           existing.event.start = U.stamp(day, st);
           existing.event.end = endStamp;
-          existing.todo.alloc = { id: DS.uid('a'), date: day, start: st, end: en === '24:00' ? '00:00' : en, endDate: en === '24:00' ? U.addD(day, 1) : null };
+          existing.todo.alloc = { id: DS.uid('a'), date: day, start: st, end: en, endDate: endDate !== day ? endDate : null };
           existing.manual.time = true;
         }
         if (DS.isMobile()) DS.openMobileComposer(existing); else DS.render();
@@ -277,12 +300,14 @@
     /* a tapped blank hour prefills both ends, so "新建" starts on that slot */
     if (opts.slot) {
       const day = opts.date || S.browse || U.TODAY;
-      const st = opts.slot.start || '09:00', en = opts.slot.end || U.clock(U.mins(st) + 60);
-      /* S27: an end at 00:00 on the last slot is stored as the NEXT day's 00:00,
-         and the plan keeps its real endDate — never a silent half interval */
+      const st = opts.slot.start || '09:00';
+      /* S27/U64: the end is a complete stamp. A last-slot 24:00 becomes next-day
+         00:00; a default hour after 23:00 becomes next-day 00:30. */
+      const endStamp = slotEndStamp(day, opts.slot);
+      const endDate = endStamp.slice(0, 10), en = endStamp.slice(11, 16);
       d.event.start = U.stamp(day, st);
-      d.event.end = en === '24:00' ? U.stamp(U.addD(day, 1), '00:00') : U.stamp(day, en);
-      d.todo.alloc = { id: DS.uid('a'), date: day, start: st, end: en === '24:00' ? '00:00' : en, endDate: en === '24:00' ? U.addD(day, 1) : null };
+      d.event.end = endStamp;
+      d.todo.alloc = { id: DS.uid('a'), date: day, start: st, end: en, endDate: endDate !== day ? endDate : null };
     }
     if (opts.due) d.todo.due = opts.due;
     if (opts.title) d.title = opts.title;
@@ -432,6 +457,9 @@
         if (el) { el.focus(); try { el.setSelectionRange(title.value.length, title.value.length); } catch (e) {} }
       };
       title.onkeydown = (e) => {
+        /* U74 class: Enter while an IME candidate window is open commits the word,
+           not the draft. */
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); DS.applyCreate(c); }
         if (e.key === 'Escape') { e.preventDefault(); DS.closeComposer(); }
       };
@@ -534,7 +562,9 @@
           : c.event.start;
         DS.reminderEditor(anchor, c.reminders, (list) => { c.reminders = list; DS.paintDraft(root, c); });
       } else if (f === 'attach') {
-        DS.attachEditor(false, null, (list) => { c.attachments = list; DS.paintDraft(root, c); });
+        /* U48: the editor must start from the draft's current attachments. Starting
+           empty made Apply silently drop everything that was already attached. */
+        DS.attachEditor(true, { attach: c.attachments || [] }, (list) => { c.attachments = list; DS.paintDraft(root, c); });
       } else if (f === 'cal') {
         DS.calendarPicker(c.cal, (id) => { c.cal = id; c.manual.cal = true; DS.paintDraft(root, c); }, b);
       } else if (f === 'notes') {
@@ -606,6 +636,7 @@
     DS.paintMobileSheet(c);
   };
   DS.paintMobileSheet = function (c) {
+    if (!DS.isMobile()) return;
     const l = document.getElementById('layer');
     l.innerHTML = '';
     const scrim = document.createElement('div');

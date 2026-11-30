@@ -130,10 +130,12 @@
     if (isT) {
       const d = DS.dueDate(o);
       const rep = o.repeat ? DS.repLabel(o.repeat) : '';
-      meta = esc(DS.calName(o.cal)) + (d ? ' · ' + U.mdShort(d) + ' 截止' : '') + (rep ? ' · ' + esc(rep) : '');
+      /* U61: build the meta line as plain text; DS.hl escapes it exactly once.
+         Pre-escaping here rendered "A & B" as "A &amp; B" in the result row. */
+      meta = DS.calName(o.cal) + (d ? ' · ' + U.mdShort(d) + ' 截止' : '') + (rep ? ' · ' + rep : '');
       badge = o.done ? '已完成' : o.repeat ? '重复待办' : '待办';
     } else {
-      meta = U.mdShort(o.start.slice(0, 10)) + ' · ' + (o.allDay ? '全天' : o.start.slice(11, 16) + '–' + o.end.slice(11, 16)) + ' · ' + esc(DS.calName(o.cal)) + (o.loc ? ' · ' + esc(o.loc) : '');
+      meta = U.mdShort(o.start.slice(0, 10)) + ' · ' + (o.allDay ? '全天' : o.start.slice(11, 16) + '–' + o.end.slice(11, 16)) + ' · ' + DS.calName(o.cal) + (o.loc ? ' · ' + o.loc : '');
       badge = o.repeat ? '重复日程' : '日程';
     }
     return '<button class="sr-item' + (idx === S.search.sel ? ' on' : '') + '" type="button" data-si="' + idx + '" data-k="' + it.kind + '" data-id="' + it.id + '"' +
@@ -144,12 +146,18 @@
       '<span class="badge">' + badge + '</span></button>';
   }
 
-  DS.searchEmptyHTML = () => '<div class="search-res" id="search-res"><div class="sr-empty">' +
+  DS.searchEmptyHTML = () => {
+    /* U59: an empty query owns an empty result set. The previous flat list must not
+       survive behind the empty state — arrow keys and Enter read that array. */
+    DS.searchFlat = [];
+    S.search.sel = -1;
+    return '<div class="search-res" id="search-res"><div class="sr-empty">' +
     '<b>搜索待办与日程</b><p>标题、备注、地点、日历名与标签都会命中；输入即搜，不用按回车。</p></div>' +
     '<div class="sr-group">可以搜</div>' +
     ['待办标题 · 备注', '日程标题 · 备注 · 地点', '日历名 · 标签名'].map((l) => '<div class="sr-hint">' + l + '</div>').join('') +
     '<div class="ok-note">空查询不会出现伪造的「最近搜索」；附件文件名在 R9.1 不参与搜索。新建见下方按钮。</div>' +
     '<div class="sr-create"><button class="btn" type="button" data-new="todo">新建待办</button><button class="btn" type="button" data-new="event">新建日程</button></div></div>';
+  };
 
   DS.searchResultsHTML = (res, q) => {
     const all = res.todos.concat(res.events);
@@ -183,6 +191,9 @@
     const container = () => root.querySelector('.search-panel') || root.querySelector('.m-search') || root;
     const paint = (keepScroll) => {
       const q = S.search.q.trim();
+      /* U59: painting the empty state also empties the flat list and selection, so
+         no keyboard action can reach an object that is no longer on screen. */
+      if (!q) { DS.searchFlat = []; S.search.sel = -1; }
       const c = container();
       const old = c.querySelector('.search-res');
       const keepTop = keepScroll && old ? old.scrollTop : 0;
@@ -229,6 +240,9 @@
     });
 
     inp.addEventListener('keydown', (e) => {
+      /* U60: during Chinese IME composition Enter/Escape belong to the candidate
+         window. Acting here would close search or open a row mid-word. */
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') { e.preventDefault(); DS.closeSearch(); return; }
       /* S34: keyboard actions only ever see the results of the CURRENT query. If
          the text changed and the debounce has not painted yet, paint synchronously
@@ -237,16 +251,27 @@
         const q = S.search.q.trim();
         if (DS.searchPaintedQ !== q) paint(true);
       };
-      const shownMax = Math.min((DS.searchFlat || []).length, S.search.shown || 8) - 1;
-      if (e.key === 'ArrowDown') { e.preventDefault(); syncFlat(); S.search.sel = Math.min(Math.min((DS.searchFlat || []).length, S.search.shown || 8) - 1, S.search.sel + 1); paintSel(); }
-      if (e.key === 'ArrowUp') { e.preventDefault(); syncFlat(); S.search.sel = Math.max(0, S.search.sel - 1); paintSel(); }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault(); syncFlat();
+        const list = DS.searchFlat || [];
+        if (!list.length) { S.search.sel = -1; paintSel(); return; }
+        const max = Math.min(list.length, S.search.shown || 8) - 1;
+        S.search.sel = Math.min(max, S.search.sel + 1); paintSel();
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault(); syncFlat();
+        const list = DS.searchFlat || [];
+        if (!list.length) { S.search.sel = -1; paintSel(); return; }
+        S.search.sel = Math.max(0, S.search.sel - 1); paintSel();
+      }
       if (e.key === 'Enter') {
         e.preventDefault();
         clearTimeout(DS._searchTimer);
-        /* Enter during a pending debounce must not open a stale result: paint the
-           current query first, then read from that list */
+        /* Enter during a pending debounce must not open a stale result */
+        if (!S.search.q.trim()) { DS.searchFlat = []; S.search.sel = -1; paint(); paintSel(); return; }
         const mySeq = ++DS._seq;
         paint();
+        if (S.search.sel < 0) return;
         const flat = DS.searchFlat || [];
         const it = flat[S.search.sel];
         if (it) DS.openSearchItem(it);

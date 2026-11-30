@@ -25,6 +25,9 @@
     return md(s);
   };
   const weekStart = (s) => { const c = parseISO(s).getDay(); return addD(s, c === 0 ? -6 : 1 - c); };
+  /* U63: one shared weekend anchor for the parser and the date quick-picks.
+     Saturday of the current week; on Sunday the current weekend is today. */
+  const weekendStart = (s) => { const c = parseISO(s).getDay(); return c === 0 ? s : addD(s, 6 - c); };
   const mins = (t) => { const p = String(t || '00:00').split(':').map(Number); return p[0] * 60 + (p[1] || 0); };
   const clock = (m) => { m = Math.max(0, Math.min(1440, Math.round(m))); return pad(Math.floor(m / 60)) + ':' + pad(m % 60); };
   const durTxt = (a, b) => { const d = mins(b) - mins(a); if (d <= 0) return '0 分钟'; const h = Math.floor(d / 60), m = d % 60; return (h ? h + ' 小时' : '') + (m ? (h ? ' ' : '') + m + ' 分钟' : ''); };
@@ -236,9 +239,11 @@
     }
     if (!raw.freq) return null;
     return {
-      freq: freqMap[raw.freq] || 'daily', interval: Math.max(1, +raw.interval || 1),
+      /* U66: stored rules are integers too. A fractional value from old data is
+         floored to a real repeat interval instead of generating half occurrences. */
+      freq: freqMap[raw.freq] || 'daily', interval: Math.max(1, Math.floor(+raw.interval) || 1),
       byWeekday: (raw.byWeekday || []).map(Number).filter((n) => n >= 1 && n <= 7),
-      until: raw.until || null, count: raw.count ? Math.max(1, +raw.count) : null,
+      until: raw.until || null, count: raw.count ? Math.max(1, Math.floor(+raw.count) || 1) : null,
     };
   }
   function normReminders(list, fallbackIso) {
@@ -354,7 +359,12 @@
      persist() reports the truth: true only when the whole data set really landed
      in localStorage. Every shared writer checks it and rolls back on failure (T04). */
   let lastFail = 0;
+  /* U58: a multi-item operation must land as ONE commit. Inside a batch, writers
+     report true (the state is staged) and the single endBatch() decides whether the
+     whole change reaches storage. No item is ever half-persisted. */
+  let batchDepth = 0;
   function persist() {
+    if (batchDepth > 0) return true;
     try {
       const prefs = { theme: S.theme, accent: S.accent, lang: S.lang, startup: S.startup, aiOn: S.aiOn, showDone: S.showDone, todoPref: S.todoPref, railStart: S.railStart, exp: S.exp };
       localStorage.setItem(LS, JSON.stringify({ prefs, data: D, aiLog: S.aiLog.slice(-6) }));
@@ -372,12 +382,19 @@
 
   DS.D = D;
   DS.persist = persist;
+  DS.beginBatch = () => { batchDepth += 1; };
+  DS.endBatch = (commit) => {
+    if (batchDepth > 0) batchDepth -= 1;
+    if (batchDepth > 0) return true;
+    if (commit === false) return true;
+    return persist();
+  };
   DS.uid = uid;
   DS.normalize = normalize;
   DS.clone = clone;
 
   const U = {
-    pad, isoOf, parseISO, addD, diffD, wd, md, mdShort, ymd, rel, weekStart, mins, clock, durTxt, nowMin,
+    pad, isoOf, parseISO, addD, diffD, wd, md, mdShort, ymd, rel, weekStart, weekendStart, mins, clock, durTxt, nowMin,
     nearest30up, mondayIndex, weekDayIdx, stamp, stampDate, stampTime, stampMin, stampAddMin, durMin,
     durStampTxt, absMin, fromAbs, daySpan,
   };
@@ -1484,6 +1501,11 @@
   DS.popMobile = () => {
     const popped = S.mobStack.length ? S.mobStack.pop() : null;
     S.detail = null;
+    /* U68: closing a mobile auxiliary page also clears the desktop flag, so a later
+       resize cannot reopen a page the user already left. */
+    if (popped && popped.kind === 'settings') { S.settings.open = false; S.aux = null; }
+    if (popped && popped.kind === 'account') { S.accountOpen = false; S.aux = null; }
+    if (popped && popped.kind === 'ai') { S.aiOpen = false; S.aux = null; }
     /* the previous page on the stack is whatever it was — a parent detail of any
        depth, a settings page or the root. Returning is just leaving the top. */
     if (!S.mobStack.length && S.search.return) { DS.returnFromSearch(); return; }
@@ -1500,6 +1522,15 @@
 
   /* ---------------- stats ---------------- */
   DS.snapshot = () => clone(D);
+  /* U58: after a refused atomic commit, put the exact pre-batch dataset back.
+     Nothing that the batch staged may survive in memory. */
+  DS.restoreSnapshot = (snap) => {
+    D = normalize(clone(snap));
+    DS.D = D;
+    DS.bumpRev();
+    DS.invalidateUi();
+    return D;
+  };
   /* A whole-dataset swap. The caller gets back the exact data set that was live
      before, so an Undo can restore it; dataRev makes clear that any callback
      created before the swap belongs to a dataset that no longer exists.

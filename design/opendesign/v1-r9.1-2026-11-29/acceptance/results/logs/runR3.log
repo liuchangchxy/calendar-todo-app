@@ -15,7 +15,7 @@ PASS A4/S17 plain→repeat keeps its plan with a real occurrence {"repeat":true,
 PASS A4/S05 series stays in the inventory after one instance is done {"hasGroup":true,"open":true,"rows":1,"named":true}
 PASS A4/S57 this-view due is the derived occurrence due {"plan":"计划执行\n本次 1 段 · 系列共 3 段","rows":1,"due":"11 月 30 日 19:00\n本次派生"}
 PASS A4/S58 the plan summary counts only this instance "计划执行\n本次 1 段 · 系列共 3 段"
-PASS A4/S49 a repeating todo is listed for the empty slot {"d":"2026-12-03","listed":true,"id":"t-mx24p6x3-2","unsched":["t-mx24p6x3-2","t2","t3","t4","t5","t6","t7","t8"]}
+PASS A4/S49 a repeating todo is listed for the empty slot {"d":"2026-12-03","listed":true,"id":"t-mx2ljluj-2","unsched":["t-mx2ljluj-2","t2","t3","t4","t5","t6","t7","t8"]}
 PASS A4/S49 the occurrence is asked before any write "安排哪一次？"
 PASS A4/S49 slot date/time kept and the plan carries the chosen instance {"picked":"2026-11-30","n":1,"a":{"date":"2026-12-03","start":"10:00","end":"11:00","occDate":"2026-11-30"}}
 PASS A4/S20 occurrence memory is per object {"a":null,"b":"2026-12-03","e1d":"2026-11-27"}
@@ -31,16 +31,16 @@ PASS B2/S16 completion keeps history, releases future, refuses new plans {"r":tr
 PASS B3/S50 arrange starts on the Browse Date {"open":true,"md":"1 月 9 日 · 周六","date":"2027-01-09","browse":"2027-01-09","due":"2026-12-09"}
 PASS B3/S51 a later segment is not silently moved {"start":"2026-11-30T23:00","endDate":"2026-12-01","toast":"跨日计划的后半段不能单独拖动；请拖动开始那天的分段，或在详情里改时间"}
 PASS B3/S59 a 3-day plan names its real end day "11 月 30 日\n09:00–10:00 · 3 天后（第 3 天） 12/2\n1 小时 · 跨日"
-PASS B3/S60 mobile detail focuses the tapped plan {"focus":["a-mx24p847-c"],"want":"a-mx24p847-c"}
+PASS B3/S60 mobile detail focuses the tapped plan {"focus":["a-mx2ljn1j-c"],"want":"a-mx2ljn1j-c"}
 PASS B2/S15 mobile keeps the completed row in place {"rec":true,"painted":true,"id":"t1"}
 PASS B2/S12 the Now card names the real occurrence and plan segment {"obj":"todo","id":"q-t12","occ":"","alloc":"q-a12","want":"q-a12","detail":{"kind":"todo","id":"q-t12","occ":null,"alloc":"q-a12"}}
 PASS B2/S13 the Today row carries today’s occurrence and completes it without a picker {"occ":"2026-11-30","todayDone":true,"overlay":false}
 PASS B2/S14 a completed Today row is pinned for the window then regroups {"now":{"pinnedNow":true,"painted":true,"id":"q-t14"},"after":{"gone":true,"still":true}}
 PASS S26 existing draft is preserved on slot create {"confirm":"现有草稿还在？\n\n当前有一份未提交的草稿。继续新建会把它覆盖；继续编辑草稿则不会丢失任何内容。\n\n取消\n放弃旧草稿并新建\n保留草稿，继续编辑","title":"保留的草稿","start":"2026-11-30T07:00"}
-PASS S26 "discard and create" starts a fresh slot draft {"fresh":{"title":"","start":"2026-12-01T00:00","alloc":{"id":"a-mx24p90t-d","date":"2026-12-01","start":"00:00","end":"01:00","endDate":null}},"createdOld":false}
+PASS S26 "discard and create" starts a fresh slot draft {"fresh":{"title":"","start":"2026-12-01T00:00","alloc":{"id":"a-mx2ljnys-d","date":"2026-12-01","start":"00:00","end":"01:00","endDate":null}},"createdOld":false}
 PASS S27 last-hour plan is stored as next-day 00:00 {"created":true,"alloc":{"date":"2026-11-30","start":"23:00","end":"00:00","endDate":"2026-12-01"},"valid":true}
 PASS S28 date-only create asks before replacing a live draft {"text":"现有草稿还在？\n\n当前有一份未提交的草稿。继续新建会把它覆盖；继续编辑草稿则不会丢失任何内容。\n\n取消\n放弃旧草稿并新建\n保留草稿，继续编辑","alt":true}
-PASS S28 the new draft carries the requested date-only due {"due":"2026-12-30","start":"2026-11-30T02:00","end":"2026-11-30T03:00","title":""}
+PASS S28 the new draft carries the requested date-only due {"due":"2026-12-30","start":"2026-11-30T10:00","end":"2026-11-30T11:00","title":""}
 PASS S30 the old draft was not turned into an object false
 PASS S30 the retargeted event ends on the real next day {"start":"2026-12-03T09:00","end":"2026-12-03T10:00","alt":true}
 PASS S31 a manual due is only replaced after confirmation {"due":"2026-12-05","chips":["替换截止为 明天 15:00（约 1 小时）","安排时间 明天 15:00（约 1 小时）","忽略"],"asked":true,"manual":true}
@@ -49,7 +49,7 @@ PASS S33 a stale row inside the debounce does nothing {"clicked":true,"detail":n
 PASS S34 Enter opens a result of the current query {"opened":true,"title":"每周瑜伽","q":"瑜伽"}
 PASS S35 cancel restores query, selection and scroll {"ret":{"q":"报告","sel":-1,"shown":8},"open":true,"q":"报告","scroll":null}
 PASS S36 Search create asks before replacing a draft of another type {"confirm":true,"type":"todo","title":"旧待办草稿","hasAlt":true}
-PASS S36 the explicit new event is the one opened {"type":"event","title":"不存在的词xyz","due":{"hasTime":false,"date":null,"time":null},"objStart":"2026-11-30T02:00"}
+PASS S36 the explicit new event is the one opened {"type":"event","title":"不存在的词xyz","due":{"hasTime":false,"date":null,"time":null},"objStart":"2026-11-30T10:00"}
 PASS S37 a sub-task is searchable by note, tag and calendar {"byNote":true,"byTag":true,"byCal":true}
 PASS S68 a draft never keeps a deleted calendar {"cal":"personal","valid":true,"title":"引用待删日历"}
 PASS D2/S23 undo of the first tag removal keeps the second removed ["tg1"]
@@ -59,12 +59,12 @@ PASS D1/S07 tag Undo restores exactly the removed child reference, no sibling {"
 PASS D1/S09 partial restore inserts only missing objects and Undo keeps the pre-existing child {"liveIds":["q-k9a","q-k9b","q-p9"],"afterUndo":["q-k9a"],"backInTrash":true}
 PASS T06 setup reached the delete dialog {"childInTrash":true,"badLive":0,"parentOk":true,"setup":{"ok":true,"dialogNow":true,"edit":"q-calY","yCal":true}}
 PASS T06 a cross-calendar child is trashed on its own, never left with a dead calendar {"childInTrash":true,"badLive":0,"parentOk":true}
-PASS D3/S53 undo of the current default calendar is refused {"still":true,"defaultOk":true,"blockedByUse":true,"made":"cal-mx24pcoe-m"}
-PASS D3/S54 a calendar with content cannot be silently removed {"still":true,"defaultOk":true,"blockedByUse":true,"made":"cal-mx24pcoe-m"}
+PASS D3/S53 undo of the current default calendar is refused {"still":true,"defaultOk":true,"blockedByUse":true,"made":"cal-mx2ljrn7-m"}
+PASS D3/S54 a calendar with content cannot be silently removed {"still":true,"defaultOk":true,"blockedByUse":true,"made":"cal-mx2ljrn7-m"}
 PASS D3/S55 undo never writes a deleted calendar as the default {"wroteDead":false,"defaultIsReal":true,"msgs":["原来的默认日历已被删除，无法恢复"],"dbg":{"cals":[],"before":"personal"}}
 PASS D4/S25 seven Undos all live 7
 PASS D4/S18 an empty title keeps the original {"before":"每周瑜伽","after":"每周瑜伽","shown":"每周瑜伽"}
-PASS D4/S19 repeat-off Undo restores the exact rule, anchor and history {"opened":true,"ruleOff":true,"confirmed":true,"hasToast":true,"confirm":"关闭重复？这个系列有 1 条实例完成记录。关闭重复后它们会从列表里收起；撤销或在系列设置里恢复重复时会重新出现。取消关闭重复","before":{"rule":"{\"freq\":\"weekly\",\"interval\":1,\"byWeekday\":[1],\"until\":null,\"count\":null}","anchor":"2026-11-30","hist":1,"id":"t-mx24p6x3-2"},"after":{"rule":"{\"freq\":\"weekly\",\"interval\":1,\"byWeekday\":[1],\"until\":null,\"count\":null}","anchor":"2026-11-30","hist":1}}
+PASS D4/S19 repeat-off Undo restores the exact rule, anchor and history {"opened":true,"ruleOff":true,"confirmed":true,"hasToast":true,"confirm":"关闭重复？这个系列有 1 条实例完成记录。关闭重复后它们会从列表里收起；撤销或在系列设置里恢复重复时会重新出现。取消关闭重复","before":{"rule":"{\"freq\":\"weekly\",\"interval\":1,\"byWeekday\":[1],\"until\":null,\"count\":null}","anchor":"2026-11-30","hist":1,"id":"t-mx2ljluj-2"},"after":{"rule":"{\"freq\":\"weekly\",\"interval\":1,\"byWeekday\":[1],\"until\":null,\"count\":null}","anchor":"2026-11-30","hist":1}}
 PASS D2/S22 undoing the first occurrence deletion keeps the second excluded {"d1":"2026-11-30","d2":"2026-12-07","both":["2026-11-30","2026-12-07"],"after":["2026-12-07"]}
 PASS D4/S56 the trash preview shows the real record and does not restore it {"preview":{"title":true,"name":true,"readonly":true},"stillTrash":true}
 PASS D4/S69 tag-creation Undo is blocked while objects reference the tag {"still":true,"usedOk":true,"msg":"「已被使用」已经被对象使用；先解除引用再撤销"}
@@ -86,7 +86,7 @@ PASS G1/S08 a backup the app itself produced (with a trashed object whose calend
 PASS H1/S44 a date-only due gets no invented relative reminder {"before":0,"review":false,"after":0,"msgs":["已恢复「备份里的回收站待办」"]}
 PASS H2/S45 the shared arrange gate refuses a completed todo {"gate":false,"why":"这条待办已完成，不能再安排"}
 PASS B3/S52 a dragged plan keeps its id, a valid exact interval and a working Undo {"drop":{"id":"q-a52","start":"14:00","end":"15:00","date":"2026-11-30","valid":true,"storedStart":"14:00"},"undo":{"id":"q-a52","start":"10:00","end":"11:00"}}
-PASS H3/S46 the AI Undo is refused once the created todo has a sub-task {"created":"t-mx24pk51-1","kidCount":1,"still":true,"kid":true,"msg":"这条提案创建的对象已经有后续内容（子任务或计划）；先处理它们再撤销"}
+PASS H3/S46 the AI Undo is refused once the created todo has a sub-task {"created":"t-mx2ljzmg-1","kidCount":1,"still":true,"kid":true,"msg":"这条提案创建的对象已经有后续内容（子任务或计划）；先处理它们再撤销"}
 PASS F/S47 a failed AI save does not report or keep the proposal {"added":0,"msgs":["本地存储写入失败：本次修改只保留在当前页面，刷新会丢失。请检查浏览器存储权限或空间。","本地存储写入失败：本次提案没有应用（1 项已回滚）。请检查浏览器存储权限后重试。"]}
 PASS F/S48 a failed import write rolls back objects and UID records {"before":{"todos":23,"uids":0},"after":{"todos":23,"uids":0,"has":false},"dialog":null,"msgs":["本地存储写入失败：本次提案没有应用（1 项已回滚）。请检查浏览器存储权限后重试。","本地存储写入失败：导入没有保存，1 个对象已回滚。请检查浏览器存储权限后重试。"]}
 PASS Q04 weekly COUNT=3 offers exactly the real occurrences in the picker ["2026-11-25","2026-11-30","2026-12-02"]

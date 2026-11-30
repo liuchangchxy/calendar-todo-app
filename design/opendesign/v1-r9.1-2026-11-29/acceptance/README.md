@@ -30,6 +30,7 @@ node cdp.js runShots.js   # 只重拍视觉回归截图到 results/*.png
 | `runH.js` | H 组：R43 R44 R45 R46 R47 + 失败项单独反馈 + AI 撤销隔离 |
 | `runReg.js` | V01–V20 回归 |
 | `runStop.js` | 停止条件复核：创建→完成→撤销→移回收站→恢复→刷新，无重复 ID / 孤儿 / 非法日历归属 |
+| `runR5.js` | 第五轮：U48 U58 U59–U74（搜索清空/IME、周边界、跨午夜、重复整数、跨断点、浮层优先级、转义） |
 | `runShots.js` | 视觉回归截图（Today/Todo/Calendar × 1440 / 1100 / 390） |
 
 `fixtures/` 内是脚本使用的真实文件：`g-r91.ics`（支持/不支持的 ICS 对象）与五份非法备份。

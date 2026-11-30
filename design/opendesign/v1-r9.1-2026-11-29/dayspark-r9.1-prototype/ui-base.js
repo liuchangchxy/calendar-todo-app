@@ -180,7 +180,12 @@
     const l = layerEl(); if (!l.childElementCount) l.innerHTML = '';
     S.overlay = null;
   }
-  DS.closeOverlay = () => { const cb = active && active.onDismiss; dispose(); if (cb) cb(); };
+  /* U71: every close entry point goes through the surface's own close(), so onClose
+     (restoring a parent editor, keeping a draft) runs exactly as Esc / scrim do. */
+  DS.closeOverlay = () => {
+    if (active && active.close) { active.close(true); return; }
+    dispose();
+  };
 
   function mountSurface(o) {
     dispose();
@@ -236,7 +241,7 @@
     }
     active = {
       onKey, element: panel, scrim, cleanup: o.cleanup,
-      onDismiss: o.onDismiss,
+      onDismiss: o.onDismiss, close,
     };
     S.overlay = o.tag || true;
     if (o.onMount) o.onMount(panel, (cancel) => close(cancel));
@@ -338,7 +343,12 @@
         const inp = root.querySelector('[data-tp]');
         inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
         inp.oninput = () => { v = inp.value; };
-        inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); close(); if (cb) cb(v.trim()); } };
+        inp.onkeydown = (e) => {
+          /* U74: IME candidate selection uses Enter too. Only a committed Enter
+             submits; the composing Enter belongs to the input method. */
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Enter') { e.preventDefault(); close(); if (cb) cb(v.trim()); }
+        };
         root.querySelector('[data-c]').onclick = () => close(true);
         root.querySelector('[data-ok]').onclick = () => { close(); if (cb) cb(v.trim()); };
       },

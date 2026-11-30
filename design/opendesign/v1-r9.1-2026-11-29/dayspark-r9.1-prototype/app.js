@@ -171,28 +171,40 @@
   document.addEventListener('keydown', (e) => {
     const typing = /input|textarea|select/i.test((e.target && e.target.tagName) || '') || (e.target && e.target.isContentEditable);
     const overlayOpen = !!document.querySelector('.scrim') || !!S.overlay;
+    const composerOpen = !!(S.composer && S.composer.open !== false);
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
+      /* U72: an open editor/dialog owns the keyboard. Opening Search underneath it
+         would create a hidden interactive layer. */
+      if (overlayOpen || composerOpen) return;
       if (S.search.open) DS.closeSearch(); else DS.openSearch();
       return;
     }
     if (e.key === 'Escape') {
+      if (e.isComposing || e.keyCode === 229) return;
       if (S.overlay) { DS.closeOverlay(); return; }
       if (S.search.open) { DS.closeSearch(); return; }
       if (DS.isMobile() && S.mobStack.length) { DS.popMobile(); return; }
       if (S.detail) { DS.closeDetail(); return; }
       if (S.settings.open || S.accountOpen || S.aiOpen) { DS.closeAux(); return; }
-      if (S.composer && S.composer.open !== false) { DS.closeComposer(); return; }
+      if (composerOpen) { DS.closeComposer(); return; }
       return;
     }
-    if (typing || overlayOpen || S.search.open) return;
+    if (typing || overlayOpen || S.search.open || composerOpen) return;
     /* S65: shortcuts act only in a real workspace. Settings / Account / AI are
        auxiliary surfaces — N/E there would create a draft nobody can see. */
     if (S.settings.open || S.accountOpen || S.aiOpen || S.aux) return;
+    /* U70: the visible workspace decides. On mobile that is S.mobTab, never the
+       desktop S.view left over from before the breakpoint. A deep mobile page or the
+       "me" hub has no workspace to create into. */
+    if (DS.isMobile()) {
+      const top = S.mobStack.length ? S.mobStack[S.mobStack.length - 1] : null;
+      if (S.mobTab === 'me' || (top && top.kind !== 'root')) return;
+    }
+    const tab = DS.isMobile() ? S.mobTab : S.view;
+    const origin = tab === 'calendar' ? 'calendar' : tab === 'todo' ? 'todo' : 'today';
     if (e.key === 'n' || e.key === 'N') {
-      const origin = S.view === 'calendar' ? 'calendar' : S.view === 'todo' ? 'todo' : 'today';
-      if (DS.isMobile()) DS.openComposer(origin === 'calendar' ? 'event' : 'todo', origin);
-      else DS.openComposer(origin === 'calendar' ? 'event' : 'todo', origin);
+      DS.openComposer(origin === 'calendar' ? 'event' : 'todo', origin);
     }
     if (e.key === 'e' || e.key === 'E') {
       if (DS.isMobile()) return;
@@ -211,39 +223,93 @@
   const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (S.theme === 'system') DS.render(); });
   let lastW = window.innerWidth;
-  /* S62: crossing the mobile boundary must carry the current workspace, the open
-     object/instance and the draft across, not jump to a default page. The mobile
-     stack is rebuilt from the desktop detail (and vice versa) so a resize keeps the
-     user exactly where they were. */
+  DS._mode = DS.isMobile() ? 'm' : 'd';
+  /* S62/U67/U68/U69: crossing the mobile boundary must carry the current workspace,
+     the open object/instance, the closed-detail state and the draft across — in both
+     directions. Mobile navigation owns the truth while mobile; desktop navigation
+     owns it while desktop. */
   function syncDetailAcrossModes(wasMobile) {
     const nowMobile = DS.isMobile();
     if (wasMobile === nowMobile) return;
     if (nowMobile) {
-      S.mobTab = S.view === 'todo' || S.view === 'calendar' ? S.view : (S.view || 'today');
+      const tab = S.view === 'todo' || S.view === 'calendar' ? S.view : 'today';
+      S.mobTab = tab;
       S.mobStack = [];
-      if (S.detail) {
-        S.mobStack.push({ kind: 'root', tab: S.mobTab });
-        S.mobStack.push({ kind: S.detail.kind + '-detail', id: S.detail.id, date: S.detail.date || null, allocId: S.detail.allocId || null, trail: S.detail.trail || [] });
+      const detail = S.detail;
+      if (detail) {
+        S.mobStack.push({ kind: 'root', tab });
+        S.mobStack.push({ kind: detail.kind + '-detail', id: detail.id, date: detail.date || null, allocId: detail.allocId || null, trail: detail.trail || [] });
       }
+      if (S.settings.open) S.mobStack.push({ kind: 'settings' });
+      else if (S.accountOpen) S.mobStack.push({ kind: 'account' });
+      else if (S.aiOpen) S.mobStack.push({ kind: 'ai' });
+      /* the mobile stack now owns this navigation; do not leave a desktop copy that
+         could revive after the stack is cleared */
+      S.detail = null;
     } else {
-      if (S.mobStack && S.mobStack.length) {
-        const top = S.mobStack[S.mobStack.length - 1];
-        if (top && /-detail$/.test(top.kind)) {
-          S.detail = { kind: top.kind.replace('-detail', ''), id: top.id, date: top.date || null, allocId: top.allocId || null, trail: top.trail || [], from: { view: S.view, browse: S.browse, todoMode: S.todoMode } };
-        }
-        S.view = (S.mobStack[0] && S.mobStack[0].tab) || S.view || 'today';
+      const stack = S.mobStack || [];
+      const top = stack[stack.length - 1];
+      const root = stack[0];
+      const details = stack.filter((p) => /-detail$/.test(p.kind));
+      const detailTop = details[details.length - 1];
+      if (detailTop) {
+        S.detail = {
+          kind: detailTop.kind.replace('-detail', ''), id: detailTop.id, date: detailTop.date || null,
+          allocId: detailTop.allocId || null,
+          trail: details.slice(0, -1).map((p) => ({ kind: p.kind.replace('-detail', ''), id: p.id, date: p.date || null })),
+          from: { view: (root && root.tab) || S.view, browse: S.browse, todoMode: S.todoMode },
+        };
+      } else {
+        S.detail = null;
       }
+      const tab = (root && root.tab) || S.mobTab;
+      if (tab === 'today' || tab === 'todo' || tab === 'calendar') S.view = tab;
+      /* auxiliary pages: only the one still on top stays open on desktop */
+      S.settings.open = !!(top && top.kind === 'settings');
+      S.accountOpen = !!(top && top.kind === 'account');
+      S.aiOpen = !!(top && top.kind === 'ai');
+      S.aux = S.settings.open ? 'settings' : S.accountOpen ? 'account' : S.aiOpen ? 'ai' : null;
       S.mobStack = [];
     }
   }
+
+  function syncSurfaceAcrossModes(wasMobile) {
+    const nowMobile = DS.isMobile();
+    if (wasMobile === nowMobile) return;
+    if (!nowMobile) {
+      /* the mobile draft sheet lives in the layer; remove only that surface, never a
+         dialog that happens to be open above it */
+      const l = document.getElementById('layer');
+      const sheet = l && l.querySelector('.msheet-host');
+      if (sheet) {
+        const sc = sheet.previousElementSibling;
+        if (sc && sc.classList.contains('scrim')) sc.remove();
+        sheet.remove();
+      }
+    }
+    syncDetailAcrossModes(wasMobile);
+    if (S.composer && S.composer.open !== false && S.composer.origin && ['today', 'todo', 'calendar'].indexOf(S.composer.origin) >= 0) {
+      if (nowMobile) { S.mobTab = S.composer.origin; S.mobStack = []; }
+      else S.view = S.composer.origin;
+    }
+  }
+
   window.addEventListener('resize', () => {
     const mode = DS.isMobile() ? 'm' : 'd';
     const w = window.innerWidth;
-    if (DS._mode !== mode || Math.abs(w - lastW) > 1) {
-      const wasMobile = DS._mode === 'm';
-      lastW = w; DS._mode = mode;
-      syncDetailAcrossModes(wasMobile);
-      if (!S.search.open && !S.overlay) DS.render();
+    if (DS._mode === mode && Math.abs(w - lastW) <= 1) return;
+    const wasMobile = DS._mode === 'm';
+    lastW = w; DS._mode = mode;
+    const crossed = wasMobile !== DS.isMobile();
+    if (crossed) syncSurfaceAcrossModes(wasMobile);
+    /* U69: a breakpoint crossed while Search/a dialog is open still re-renders the
+       page underneath. The layer keeps its surface; Search is re-bound in the new
+       mode. Same-mode resizes keep the old restraint. */
+    if (crossed || (!S.search.open && !S.overlay)) DS.render();
+    if (crossed && DS.isMobile() && S.composer && S.composer.open !== false && !S.overlay && !S.search.open) {
+      setTimeout(() => {
+        if (DS.isMobile() && S.composer && S.composer.open !== false && !S.overlay) DS.openMobileComposer(S.composer);
+      }, 0);
     }
   });
 })();

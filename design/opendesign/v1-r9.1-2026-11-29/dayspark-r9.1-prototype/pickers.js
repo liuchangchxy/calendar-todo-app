@@ -80,8 +80,9 @@
   function quickDates() {
     const today = U.TODAY;
     const mon = U.mondayIndex(today); // 0=Mon
-    /* Saturday of *this* week: Monday index 0 → +5, Sunday index 6 → the Saturday one day back */
-    const weekend = U.addD(today, ((5 - mon) % 7 + 7) % 7);
+    /* U63: one shared weekend anchor. Saturday of this week; on Sunday the current
+       weekend is today (the old formula jumped to next Saturday). */
+    const weekend = U.weekendStart(today);
     return [['今天', today], ['明天', U.addD(today, 1)], ['本周末', weekend], ['下周', U.addD(today, 7 - mon)]];
   }
   DS.quickDates = quickDates;
@@ -229,6 +230,12 @@
       end: v.end && v.end.length > 10 ? v.end.slice(11, 16) : '10:00',
       cursor: sd.slice(0, 7), view: 'grid', which: 'start',
     };
+    /* U64: one hour after 23:30 is the next day's 00:30. U.clock(1470) clamps to
+       "24:00" and would save an impossible same-day end. */
+    const autoEnd = (date, start) => {
+      const s = U.stampAddMin(U.stamp(date, start), 60);
+      return { date: s.slice(0, 10), time: s.slice(11, 16) };
+    };
     const paint = (err) => {
       const sStamp = U.stamp(st.date, st.start), eStamp = U.stamp(st.endDate, st.end);
       const d = U.durMin(sStamp, eStamp);
@@ -256,7 +263,7 @@
               /* R29: switching a multi-day timed range to all-day keeps both ends;
                  only a same-day range stays same-day */
               if (ad) { if (st.endDate < st.date) st.endDate = st.date; }
-              else if (st.endDate === st.date) { st.end = U.clock(U.mins(st.start) + 60); }
+              else if (st.endDate === st.date) { const n = autoEnd(st.date, st.start); st.endDate = n.date; st.end = n.time; }
             }
             st.allDay = ad; paint();
           });
@@ -272,7 +279,7 @@
           if (s) s.onchange = () => {
             st.start = s.value;
             const a = U.stamp(st.date, st.start), b = U.stamp(st.endDate, st.end);
-            if (U.durMin(a, b) <= 0) { st.end = U.clock(U.mins(st.start) + 60); st.endDate = st.date; }
+            if (U.durMin(a, b) <= 0) { const n = autoEnd(st.date, st.start); st.endDate = n.date; st.end = n.time; }
             paint();
           };
           if (e) e.onchange = () => { st.end = e.value; paint(); };
@@ -298,21 +305,28 @@
 
   /* ---------- Repeat editor — real rules, natural language only ---------- */
   const FREQ = [['none', '不重复'], ['daily', '每天'], ['weekly', '每周'], ['monthly', '每月'], ['yearly', '每年']];
+  /* U66: only a decimal-free integer inside the field's range may reach the model. */
+  const posInt = (v, min, max) => {
+    const s = String(v == null ? '' : v).trim();
+    if (!/^\d+$/.test(s)) return null;
+    const n = +s;
+    return n >= min && n <= max ? n : null;
+  };
   DS.repeatPicker = function (current, apply, opts) {
     opts = opts || {};
     const baseDate = opts.baseDate || U.TODAY;
     const seedWeekday = U.weekDayIdx(baseDate);
     const st = current
-      ? { freq: current.freq, interval: current.interval || 1, byWeekday: (current.byWeekday || []).slice(), until: current.until || null, count: current.count || null }
+      ? { freq: current.freq, interval: posInt(current.interval, 1, 30) || 1, byWeekday: (current.byWeekday || []).slice(), until: current.until || null, count: current.count ? posInt(current.count, 1, 999) : null }
       : { freq: 'none', interval: 1, byWeekday: [seedWeekday], until: null, count: null };
-    const paint = () => {
+    const paint = (err) => {
       const wk = st.byWeekday.length ? st.byWeekday : [seedWeekday];
       const body =
         '<div class="rep-list">' + FREQ.map(([k, l]) =>
           '<button type="button" data-r="' + k + '" class="rep-row' + (st.freq === k ? ' on' : '') + '"><span>' + l + '</span>' +
           (st.freq === k ? '<span class="tick">' + I('check', 12) + '</span>' : '') + '</button>').join('') + '</div>' +
         (st.freq !== 'none' ?
-          '<div class="rep-row-lite"><label>每</label><input class="tinput num" type="number" min="1" max="30" value="' + st.interval + '" data-int><label>' +
+          '<div class="rep-row-lite"><label>每</label><input class="tinput num" type="number" min="1" max="30" step="1" value="' + st.interval + '" data-int><label>' +
           ({ daily: '天', weekly: '周', monthly: '个月', yearly: '年' }[st.freq]) + '一次</label></div>' : '') +
         (st.freq === 'weekly' ? '<div class="section-h" style="margin-top:12px"><b>在这些天</b></div><div class="wd-pick">' +
           [1, 2, 3, 4, 5, 6, 7].map((n) => '<button type="button" data-wd="' + n + '" class="' + (wk.includes(n) ? 'on' : '') + '">' + '周' + WD_LABEL[(n + 6) % 7] + '</button>').join('') + '</div>' : '') +
@@ -322,7 +336,8 @@
           '<button type="button" data-end="2" class="' + (st.count ? 'on' : '') + '">指定次数</button>' +
           (st.until ? '<span class="until">至 ' + esc(U.md(st.until)) + '</span>' : '') + '</div>' +
           (st.until ? '<div style="margin-top:8px"><input type="date" class="tinput" data-until value="' + st.until + '" min="' + U.TODAY + '"></div>' : '') +
-          (st.count ? '<div class="rep-row-lite" style="margin-top:8px"><label>共</label><input class="tinput num" type="number" min="1" max="999" value="' + st.count + '" data-count><label>次</label></div>' : '') : '') +
+          (st.count ? '<div class="rep-row-lite" style="margin-top:8px"><label>共</label><input class="tinput num" type="number" min="1" max="999" step="1" value="' + st.count + '" data-count><label>次</label></div>' : '') : '') +
+        (err ? '<div class="field-err" role="alert">' + esc(err) + '</div>' : '') +
         '<div class="ok-note">重复的标题、日历、优先级、标签属于整个系列；完成某一次只影响那一次。</div>';
       DS.dialog({
         title: '重复',
@@ -337,7 +352,13 @@
             paint();
           });
           const int = root.querySelector('[data-int]');
-          if (int) int.onchange = () => { st.interval = Math.max(1, Math.min(30, +int.value || 1)); paint(); };
+          /* U66: validate in place. A decimal or out-of-range value marks the field;
+             Apply refuses it below instead of silently writing 2.5 occurrences. */
+          if (int) int.oninput = () => {
+            const n = posInt(int.value, 1, 30);
+            int.classList.toggle('err', n == null);
+            if (n != null) st.interval = n;
+          };
           root.querySelectorAll('[data-wd]').forEach((b) => b.onclick = () => {
             const n = +b.dataset.wd;
             st.byWeekday = st.byWeekday.includes(n) ? st.byWeekday.filter((x) => x !== n) : st.byWeekday.concat([n]).sort();
@@ -354,12 +375,27 @@
           const un = root.querySelector('[data-until]');
           if (un) un.onchange = () => { st.until = un.value || null; paint(); };
           const cn = root.querySelector('[data-count]');
-          if (cn) cn.onchange = () => { st.count = Math.max(1, Math.min(999, +cn.value || 1)); paint(); };
+          if (cn) cn.oninput = () => {
+            const n = posInt(cn.value, 1, 999);
+            cn.classList.toggle('err', n == null);
+            if (n != null) st.count = n;
+          };
           root.querySelector('[data-c]').onclick = () => close(true);
           root.querySelector('[data-ok]').onclick = () => {
+            if (st.freq === 'none') { close(); apply(null); return; }
+            /* U66: read the real fields at Apply. Illegal values keep the dialog open
+               with a named reason; the model never receives a fractional interval. */
+            const ivEl = root.querySelector('[data-int]');
+            const iv = posInt(ivEl ? ivEl.value : st.interval, 1, 30);
+            if (iv == null) { paint('重复间隔需要 1–30 的正整数。'); return; }
+            let count = null;
+            if (st.count != null) {
+              const cnEl = root.querySelector('[data-count]');
+              count = posInt(cnEl ? cnEl.value : st.count, 1, 999);
+              if (count == null) { paint('重复次数需要 1–999 的正整数。'); return; }
+            }
             close();
-            if (st.freq === 'none') { apply(null); return; }
-            apply({ freq: st.freq, interval: Math.max(1, st.interval || 1), byWeekday: st.freq === 'weekly' ? st.byWeekday.slice() : [], until: st.until || null, count: st.count || null });
+            apply({ freq: st.freq, interval: iv, byWeekday: st.freq === 'weekly' ? st.byWeekday.slice() : [], until: st.until || null, count: count });
           };
         },
       });
@@ -375,7 +411,9 @@
     /* no invented 09:00 anchor: absolute reminders work without a due; relative
        presets only appear when a real timed anchor exists (F补) */
     const base = anchorStamp || null;
-    const fallbackBase = base || (U.TODAY + 'T' + U.clock(U.nowMin() + 60));
+    /* U65: "an hour from now" must be a real timestamp. U.clock clamps 23:30+60 to
+       "24:00" and the date stayed today, producing an invalid 24:00 default. */
+    const fallbackBase = base || U.stampAddMin(U.stamp(U.TODAY, U.clock(U.nowMin())), 60);
     const paint = () => {
       DS.dialog({
         title: '提醒',

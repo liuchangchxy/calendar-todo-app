@@ -492,6 +492,14 @@ html[data-theme="dark"]{
 .mmenu .grp{height:8px;background:var(--surf3);border-radius:14px 14px 0 0}
 .mmenu button{height:52px;padding:0 16px;font-size:15px;border-bottom:1px solid var(--line2);display:flex;align-items:center;gap:10px}
 .mmenu button.dang{color:var(--err)}
+/* U69: a sheet/menu mounted on mobile may survive a resize to desktop. Keep it a
+   centred surface there instead of a full-width bottom bar. Mobile rules above are
+   untouched because this only applies at the desktop breakpoint. */
+@media (min-width:1000px){
+  .mob{left:50%;right:auto;bottom:auto;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));max-height:min(88vh,760px);border-radius:var(--r3);padding-bottom:0}
+  .mob .sheet-grip{display:none}
+  .mmenu{left:50%;right:auto;bottom:auto;top:50%;transform:translate(-50%,-50%);width:min(320px,calc(100vw - 32px));border-radius:var(--r3)}
+}
 
 /* pickers */
 .cal-pick{user-select:none}
