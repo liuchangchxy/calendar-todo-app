@@ -67,6 +67,35 @@
   /* date-only all-day ranges are inclusive of the end date */
   const daySpan = (startDate, endDate) => Math.max(0, diffD(endDate, startDate));
 
+  /* U165/U167: a calendar date must really exist (leap years included); no JS
+     Date auto-carry. A clock is 00:00–23:59 — 24:00 is a display boundary only. */
+  const isRealDate = (s) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+    const p = String(s).split('-').map(Number);
+    if (p[0] < 1 || p[1] < 1 || p[1] > 12 || p[2] < 1) return false;
+    return p[2] <= new Date(p[0], p[1], 0).getDate();
+  };
+  const isClock = (t) => {
+    const m = String(t == null ? '' : t).match(/^(\d{2}):(\d{2})$/);
+    if (!m) return false;
+    return +m[1] >= 0 && +m[1] <= 23 && +m[2] >= 0 && +m[2] <= 59;
+  };
+  /* U163: the structured value the AI review shows ("YYYY-MM-DD HH:MM") is a
+     real value, not natural language. Parse it strictly; NLP never sees it. */
+  const parseStampInput = (str) => {
+    const s = String(str == null ? '' : str).trim();
+    const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?$/);
+    if (!m) return { valid: false, structured: false };
+    const date = m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]);
+    if (!isRealDate(date)) return { valid: false, structured: true, reason: '日期「' + m[1] + '-' + m[2] + '-' + m[3] + '」不存在' };
+    if (m[4] != null) {
+      const hh = +m[4], mm = +m[5];
+      if (hh > 23 || mm > 59) return { valid: false, structured: true, reason: '时刻需要在 00:00–23:59 之间' };
+      return { valid: true, structured: true, date, time: pad(hh) + ':' + pad(mm), hasTime: true };
+    }
+    return { valid: true, structured: true, date, time: null, hasTime: false };
+  };
+
   /* ---------------- ids ---------------- */
   let seq = 0;
   const uid = (p) => (p || 'id') + '-' + Date.now().toString(36) + '-' + (++seq).toString(36);
@@ -408,11 +437,14 @@
   const U = {
     pad, isoOf, parseISO, addD, diffD, wd, md, mdShort, ymd, rel, weekStart, weekendStart, mins, clock, durTxt, nowMin,
     nearest30up, mondayIndex, weekDayIdx, stamp, stampDate, stampTime, stampMin, stampAddMin, durMin,
-    durStampTxt, absMin, fromAbs, daySpan,
+    durStampTxt, absMin, fromAbs, daySpan, isRealDate, isClock, parseStampInput,
   };
   Object.defineProperty(U, 'TODAY', { get: todayISO, configurable: true, enumerable: true });
   DS.U = U;
   DS.U2 = U;
+  DS.isRealDate = isRealDate;
+  DS.isClock = isClock;
+  DS.parseStampInput = parseStampInput;
   Object.defineProperty(DS, 'TODAY', { get: todayISO, configurable: true, enumerable: true });
   DS.CAL = CAL;
   DS.ACCENTS = ACCENTS;
@@ -487,6 +519,8 @@
     parentsFirst.forEach((o) => {
       if (DS.todo(o.id)) return;
       o.cal = DS.cal(o.cal) ? o.cal : rootCal;
+      /* U148/U151: never resurrect a tag id that no longer exists */
+      o.tags = (o.tags || []).filter((gid) => !!DS.tag(gid));
       D.todos.unshift(o);
       inserted.push(o.id);
     });
@@ -498,6 +532,40 @@
     if (!o) return false;
     return !(item.todo ? DS.todo(o.id) : DS.ev(o.id));
   };
+  /* U151: resolve an id wherever it currently lives — live inventory or a trash
+     root/subtree. A partially removed tag Undo must find the object that exists
+     now, and never recreate a permanently deleted one. */
+  DS.findAnyTodo = (id) => {
+    const live = DS.todo(id);
+    if (live) return live;
+    for (let i = 0; i < D.trash.length; i++) {
+      const x = D.trash[i];
+      if (x.todo && x.todo.id === id) return x.todo;
+      const kid = (x.children || []).find((c) => c.id === id);
+      if (kid) return kid;
+    }
+    return null;
+  };
+  DS.findAnyEvent = (id) => {
+    const live = DS.ev(id);
+    if (live) return live;
+    for (let i = 0; i < D.trash.length; i++) {
+      const x = D.trash[i];
+      if (x.event && x.event.id === id) return x.event;
+    }
+    return null;
+  };
+  /* U142: compare only the fields an Undo claims to restore, so unrelated edits
+     stay legal while a later write to the same fields blocks the old Undo. */
+  DS.fieldsMatch = (obj, snap) => {
+    if (!obj || !snap) return false;
+    return Object.keys(snap).every((k) => {
+      const a = obj[k] === undefined ? null : obj[k];
+      const b = snap[k] === undefined ? null : snap[k];
+      return JSON.stringify(a) === JSON.stringify(b);
+    });
+  };
+  DS.allocById = (t, id) => (t && t.allocs ? t.allocs.find((a) => a.id === id) : null);
 
   /* ---------------- recurrence ----------------
      One occurrence model. A series has a real anchor (occStart) and a rule; the
@@ -803,7 +871,10 @@
        earlier day, and the window is bounded by the instance's real span */
     for (let i = span; i >= 0; i--) {
       const d = addD(date, -i);
-      if (d < base) break;
+      /* R11-F: candidates start from the newest and walk backwards. A candidate
+         before the series anchor is skipped, never used to end the whole loop —
+         otherwise the first day of a multi-day series instance disappears. */
+      if (d < base) continue;
       if (!ruleCovers(e.repeat, base, d)) continue;
       if (!repMatch(e.repeat, base, d)) continue;
       if ((e.exdates || []).includes(d)) continue; /* this occurrence itself is excluded */
@@ -1056,6 +1127,9 @@
   /* rows completed from one surface: keep them in that surface's own place for
      the window, with the group they came from, so Done rows do not vanish (S14) */
   DS.recentIn = (date, group) => DS.recentDone(date).filter((r) => (group ? r.group === group : true));
+  /* U136: is this exact id+occurrence still inside its in-place window? The
+     completed group must not repeat a row another group is already pinning. */
+  DS.recentHas = (id, occ) => DS.recentDone().some((r) => r.id === id && (r.occ || null) === (occ || null));
   /* drop a record (completing then cancelling must never leave a stale pinned row) */
   DS.recentDoneDrop = (id, occ) => {
     S.recentDone = (S.recentDone || []).filter((r) => !(r.id === id && (r.occ || null) === (occ || null)));
@@ -1171,6 +1245,13 @@
   DS.allocRange = (v) => ({ date: v.date, start: v.start || '00:00', end: v.end || '00:00', endDate: v.endDate || v.date });
   DS.allocValid = (v) => {
     if (!v || !v.date || !v.start) return false;
+    /* U167: validate the real date, both clocks and a positive duration. A stored
+       "25:00–26:00" used to pass because only the duration was checked. Cross-midnight
+       stays legal (endDate later, or an earlier end clock on the same start date). */
+    if (!isRealDate(v.date)) return false;
+    if (v.endDate && !isRealDate(v.endDate)) return false;
+    if (!isClock(v.start) || !isClock(v.end || '00:00')) return false;
+    if (v.endDate && v.endDate < v.date) return false;
     const a = stamp(v.date, v.start), b = stamp(v.endDate || v.date, v.end || '00:00');
     return durMin(a, b) > 0;
   };
@@ -1246,24 +1327,25 @@
     const combined = open.concat(donePast, doneAhead);
     return combined.length ? combined : all;
   };
-  /* U130: if a plan's own date is not a real instance, bind it to the nearest
-     real occurrence instead of inventing one at the anchor weekday. Prefer the
-     next instance at/after the date (planning before the work is legitimate),
-     else the last one before it; null only when the rule has no instance at all. */
-  DS.nearestOcc = (t, date) => {
-    if (!t || !t.repeat || !date) return null;
-    if (repMatch(t.repeat, t.occStart, date)) return date;
-    const base = t.occStart || date;
+  /* U146: the next real instance is computed from the rule itself. A fixed
+     400-day forward probe missed legal intervals longer than that (e.g. every
+     two years), so it returned an old instance or nothing. Walk the rule until
+     the first occurrence at/after the date; only when the rule truly has no
+     later instance fall back to the previous one. COUNT/UNTIL still apply. */
+  DS.nearestOccFor = (rep, start, date) => {
+    if (!rep || !start || !date) return null;
+    if (DS.repMatch(rep, start, date)) return date;
     let next = null;
-    walkOcc(t.repeat, base, addD(date, 400), (d) => {
+    walkOcc(rep, start, null, (d) => {
       if (d >= date) { next = d; return false; }
       return true;
     });
     if (next) return next;
     let prev = null;
-    walkOcc(t.repeat, base, date, (d) => { if (d <= date) prev = d; return true; });
+    walkOcc(rep, start, date, (d) => { prev = d; return true; });
     return prev;
   };
+  DS.nearestOcc = (t, date) => (t && t.repeat ? DS.nearestOccFor(t.repeat, t.occStart || date, date) : null);
   /* links a plan to a real occurrence, or reports that the rule has none */
   DS.linkPlanOcc = (t, planDate) => (t && t.repeat ? DS.nearestOcc(t, planDate) : null);
   DS.occValid = (t, d) => !!t && !!d && (t.repeat ? repMatch(t.repeat, t.occStart, d) : (t.due.date === d || (t.allocs || []).some((a) => (a.occDate || a.date) === d)));
@@ -1279,10 +1361,13 @@
   DS.occurrencePicker = function (t, opts, cb) {
     opts = opts || {};
     const from = opts.from || (t.due && t.due.date) || todayISO();
-    let dates = DS.occChoices(t, from, opts.days || 730, opts.mode);
+    const mode = opts.mode;
+    const anchorDate = t.occStart || from;
+    let dates = DS.occChoices(t, from, opts.days || 730, mode);
     const PAGE = 12;
     let page = 0;
     let jump = '';
+    let note = '';
     const paint = () => {
       const total = dates.length;
       const pages = Math.max(1, Math.ceil(total / PAGE));
@@ -1292,18 +1377,21 @@
       const head = total ? '第 ' + (page + 1) + '/' + pages + ' 页 · 共 ' + total + ' 个可操作实例' : '';
       DS.dialog({
         title: opts.title || '选择哪一次？', width: 420,
-        body: '<div class="ok-note">' + (opts.mode === 'complete' || opts.mode === 'open' || opts.mode === 'all'
+        body: '<div class="ok-note">' + (mode === 'complete' || mode === 'open' || mode === 'all'
           ? '完成与取消完成按实例记录；已完成的过去实例也可以在这里取消。'
           : '安排只发生在未完成的实例上；已完成的这一次不可再安排。') + '</div>' +
-          (total ? '<div class="occ-head"><span class="k">' + head + '</span>' +
-            '<label class="occ-jump"><span>跳到</span><input type="date" data-jump value="' + jump + '" aria-label="跳到某个日期"></label></div>' : '') +
+          /* U144: the far-jump entry exists even when the initial list is empty, so a
+             legitimate instance outside the 730-day window is still reachable. */
+          '<div class="occ-head"><span class="k">' + (head || '这个系列还没有已加载的可操作实例') + '</span>' +
+            '<label class="occ-jump"><span>跳到</span><input type="date" data-jump value="' + jump + '" aria-label="跳到某个日期"></label></div>' +
+          (note ? '<div class="ok-note">' + note + '</div>' : '') +
           '<div class="pick-list">' + (slice.length ? slice.map((d) => {
             const done = DS.occDone(t, d);
             const plans = DS.plansFor(t, d).length;
             const state = d < from ? '遗漏' : d === todayISO() ? '今天' : '未来';
             return '<button class="pick-row" type="button" data-occpick="' + d + '"><span class="t">' + U.md(d) + ' · 周' + U.wd(d) + '</span>' +
               '<span class="m">' + state + ' · ' + (done ? '已完成这次' : '未完成') + (plans ? ' · ' + plans + ' 段计划' : '') + '</span></button>';
-          }).join('') : '<div class="ok-note">这个系列在接下来没有可选的实例。</div>') + '</div>' +
+          }).join('') : '<div class="ok-note">这个系列在该窗口内没有可选的实例；可以用上面的「跳到」按真实规则定位某个日期。</div>') + '</div>' +
           (pages > 1 ? '<div class="occ-nav"><button class="btn sm" type="button" data-pg="-1"' + (page === 0 ? ' disabled' : '') + '>← 更早</button>' +
             '<span class="hint">' + U.mdShort(dates[page * PAGE]) + ' – ' + U.mdShort(dates[Math.min(total - 1, page * PAGE + PAGE - 1)]) + '</span>' +
             '<button class="btn sm" type="button" data-pg="1"' + (page >= pages - 1 ? ' disabled' : '') + '>更晚 →</button></div>' : ''),
@@ -1314,21 +1402,29 @@
           const j = root.querySelector('[data-jump]');
           if (j) j.onchange = () => {
             jump = j.value;
-            if (!jump) { paint(); return; }
-            /* U03: a far jump is not capped by the initial window. When the date is
-               past the loaded list, walk the rule forward from the last entry and
-               extend the real instance list to it, then page there. */
-            const lastD = dates[dates.length - 1];
-            if (jump > lastD) {
-              DS.todoOccDates(t, U.addD(lastD, 1), jump).forEach((d) => { if (dates.indexOf(d) < 0) dates.push(d); });
-            }
-            /* U128: completed past instances are grouped after the open ones, so a
-               plain "first date >= jump" search can page away from the exact date the
-               user asked for. An exact instance wins; otherwise fall back to the
-               first date at/after the jump. */
+            if (!jump) { note = ''; paint(); return; }
+            /* U145: the far jump shares the action filter with the initial list, so a
+               completed instance can never be arranged from here either. */
+            const nextOcc = DS.nearestOccFor(t.repeat, anchorDate, jump);
+            let target = U.addD(jump, 370);
+            if (nextOcc && nextOcc > target) target = U.addD(nextOcc, 370);
+            const baseEnd = U.addD(from, 730);
+            const startBase = jump < from ? jump : from;
+            const endD = target > baseEnd ? target : baseEnd;
+            const spanDays = Math.max(0, U.diffD(endD, startBase));
+            dates = DS.occChoices(t, startBase, spanDays, mode);
+            const isInst = DS.repMatch(t.repeat, anchorDate, jump);
+            const actionable = mode !== 'complete' && mode !== 'open' && mode !== 'all';
             let idx = dates.indexOf(jump);
-            if (idx < 0) idx = dates.findIndex((d) => d >= jump);
-            page = idx < 0 ? Math.max(0, Math.ceil(dates.length / PAGE) - 1) : Math.floor(idx / PAGE);
+            if (idx < 0) {
+              idx = dates.findIndex((d) => d >= jump);
+              if (idx < 0) idx = dates.length - 1;
+              const near = idx >= 0 && dates[idx] ? U.md(dates[idx]) : '';
+              if (!isInst) note = '「' + jump + '」不是这个系列的实例。' + (near ? '已定位到最近的可用实例 ' + near + '。' : '这个日期附近没有可用实例。');
+              else if (DS.occDone(t, jump) && actionable) note = '这一天已完成，安排模式下不可选。' + (near ? '已定位到最近的可用实例 ' + near + '。' : '');
+              else note = '这一天当前不可操作。' + (near ? '已定位到最近的可用实例 ' + near + '。' : '附近没有可用实例。');
+            } else note = '';
+            page = idx < 0 ? 0 : Math.floor(idx / PAGE);
             paint();
           };
           root.querySelector('[data-c]').onclick = () => close(true);
@@ -1414,13 +1510,17 @@
         }
         const written = todoSnap(t);
         DS.toast('已取消 ' + U.mdShort(d) + ' 的完成', '撤销', () => {
-          const why = undoStillSafe(t, written);
+          /* U153: resolve the object that exists now — a whole-dataset rollback may
+             have replaced the object graph since this callback was created. */
+          const cur = DS.todo(t.id);
+          if (!cur) { undoRefused('对象已不在当前数据中'); return; }
+          const why = undoStillSafe(cur, written);
           if (why) { undoRefused(why); return; }
-          const before = todoSnap(t);
-          t.occDone[d] = true;
-          const rel = releaseFuturePlans(t, d);
+          const before = todoSnap(cur);
+          cur.occDone[d] = true;
+          const rel = releaseFuturePlans(cur, d);
           /* U105/R8-B: roll back before drawing the refusal toast */
-          if (!DS.persist()) { restoreTodoSnap(t, before); DS.render(); undoRefused('本地存储写入失败'); return; }
+          if (!DS.persist()) { restoreTodoSnap(cur, before); DS.render(); undoRefused('本地存储写入失败'); return; }
           DS.render();
           void rel;
         });
@@ -1441,12 +1541,17 @@
          released — but only while both are still exactly as it left them. */
       const written = todoSnap(t);
       DS.toast('已完成 ' + U.mdShort(d) + ' 这一次' + (released.length ? '，并释放 ' + released.length + ' 段计划' : ''), '撤销', () => {
-        const why = undoStillSafe(t, written);
+        /* U153/U136: resolve the live object and drop the in-place completion row
+           only when the Undo really landed. */
+        const cur = DS.todo(t.id);
+        if (!cur) { undoRefused('对象已不在当前数据中'); return; }
+        const why = undoStillSafe(cur, written);
         if (why) { undoRefused(why); return; }
-        const before = todoSnap(t);
-        delete t.occDone[d];
-        restorePlans(t, released);
-        if (!DS.persist()) { restoreTodoSnap(t, before); DS.render(); undoRefused('本地存储写入失败'); return; }
+        const before = todoSnap(cur);
+        delete cur.occDone[d];
+        restorePlans(cur, released);
+        if (!DS.persist()) { restoreTodoSnap(cur, before); DS.render(); undoRefused('本地存储写入失败'); return; }
+        DS.recentDoneDrop(t.id, d);
         DS.render();
       });
       return true;
@@ -1464,13 +1569,15 @@
       }
       const written = todoSnap(t);
       DS.toast('已取消完成「' + t.title + '」', '撤销', () => {
-        const why = undoStillSafe(t, written);
+        const cur = DS.todo(id);
+        if (!cur) { undoRefused('对象已不在当前数据中'); return; }
+        const why = undoStillSafe(cur, written);
         if (why) { undoRefused(why); return; }
-        const before = todoSnap(t);
-        t.done = true; if (snap.doneAt) t.doneAt = snap.doneAt;
+        const before = todoSnap(cur);
+        cur.done = true; if (snap.doneAt) cur.doneAt = snap.doneAt;
         /* re-completing obeys the same rule as completing: future plans are released */
-        releaseFuturePlans(t, null);
-        if (!DS.persist()) { restoreTodoSnap(t, before); DS.render(); undoRefused('本地存储写入失败'); return; }
+        releaseFuturePlans(cur, null);
+        if (!DS.persist()) { restoreTodoSnap(cur, before); DS.render(); undoRefused('本地存储写入失败'); return; }
         DS.render();
       });
       return true;
@@ -1493,14 +1600,18 @@
     }
     const written = todoSnap(t);
     DS.toast('已完成「' + t.title + '」' + (released.length ? '，并释放 ' + released.length + ' 段未来计划' : ''), '撤销', () => {
-      const why = undoStillSafe(t, written);
+      const cur = DS.todo(id);
+      if (!cur) { undoRefused('对象已不在当前数据中'); return; }
+      const why = undoStillSafe(cur, written);
       if (why) { undoRefused(why); return; }
-      const before = todoSnap(t);
-      t.done = false; delete t.doneAt;
-      restorePlans(t, released);
+      const before = todoSnap(cur);
+      cur.done = false; delete cur.doneAt;
+      restorePlans(cur, released);
       /* U105/R8-B: a refused Undo puts the exact completed state back — the toast
          is drawn after the rollback, so it never claims a state the model lacks */
-      if (!DS.persist()) { restoreTodoSnap(t, before); DS.render(); undoRefused('本地存储写入失败'); return; }
+      if (!DS.persist()) { restoreTodoSnap(cur, before); DS.render(); undoRefused('本地存储写入失败'); return; }
+      /* R11-E/U136: a successful Undo removes the in-place completed row */
+      DS.recentDoneDrop(id, null);
       DS.render();
     });
     return true;
@@ -1546,7 +1657,9 @@
       }
       DS.render();
       DS.toast('已为「' + t.title + '」安排 ' + U.mdShort(a.date) + ' ' + a.start + '–' + (a.endDate && a.endDate !== a.date ? U.mdShort(a.endDate) + ' ' : '') + a.end + '（截止未改）', '撤销', () => {
-        DS.removeAlloc(t, a.id); DS.render();
+        const cur = DS.todo(t.id);
+        if (!cur) { DS.toast('撤销没有执行：对象已不在当前数据中'); return; }
+        DS.removeAlloc(cur, a.id); DS.render();
       });
     };
     if (opts.ask) {
@@ -1760,6 +1873,10 @@
 
   /* ---------------- stats ---------------- */
   DS.snapshot = () => clone(D);
+  /* U156: a signature of the BUSINESS dataset only. Page switching and other UI
+     preferences persist but never change D, so a whole-dataset restore Undo stays
+     valid across navigation and stops only when real objects change. */
+  DS.dataSignature = () => JSON.stringify(D);
   /* U58: after a refused atomic commit, put the exact pre-batch dataset back.
      Nothing that the batch staged may survive in memory. */
   DS.restoreSnapshot = (snap) => {

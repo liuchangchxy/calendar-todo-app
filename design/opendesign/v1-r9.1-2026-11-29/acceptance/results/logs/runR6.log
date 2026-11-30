@@ -26,7 +26,7 @@ PASS U80 desktop→mobile→desktop keeps every detail level {"mobile":{"ds":["u
 PASS U81 every public plan writer refuses a failed write and rolls memory back {"add":true,"upd":true,"del":true,"rest":true,"n":1,"kept":"11:00"}
 PASS U82 each occurrence row shows only its own plan (desktop and mobile) {"r1a":true,"r1b":true,"r2a":true,"r2b":true,"m1a":true,"m1b":true,"m2a":true,"m2b":true}
 PASS U105 a failed cancel-completion keeps both plain and occurrence done states {"r1":false,"plainDone":true,"r2":false,"occDone":true}
-PASS U106 an old completion Undo cannot resurrect plans after a later arrange {"before":1,"after":1,"ids":["a-mx2x2t5o-r"],"msg":"撤销没有执行：完成之后又有新的计划安排；撤销会恢复过期计划，因此不再可用。当前状态保持不变"}
+PASS U106 an old completion Undo cannot resurrect plans after a later arrange {"before":1,"after":1,"ids":["a-mx34pok0-r"],"msg":"撤销没有执行：完成之后又有新的计划安排；撤销会恢复过期计划，因此不再可用。当前状态保持不变"}
 PASS U107 one arrange operation makes exactly one storage commit {"writes":1,"n":1}
 PASS U88 deleting a middle calendar trashes its cross-calendar subtree, and Undo restores the chain {"setup":{"ready":true},"done":{"live":["u88t1"],"bad":0,"clicked":true,"live2":["u88t1","u88t2","u88t3"],"chain":true,"cals":true}}
 PASS U89 calendar-delete Undo does not overwrite a later calendar change {"setup":{"dialog":true},"done":{"moved":"u89b","clicked":true,"now":"u89c","restored":true}}

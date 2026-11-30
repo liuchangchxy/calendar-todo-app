@@ -1,4 +1,4 @@
-B13 {"now":896,"dueTime":"17:00","inDue":true,"inOverdue":false,"inMissed":false,"exclusive":1}
+B13 {"now":1110,"dueTime":"17:00","inDue":false,"inOverdue":true,"inMissed":false,"exclusive":1}
 B13 SAME-DAY PAST {"inDue":false,"inOverdue":true,"total":1}
 R35 DESKTOP {"view":"todo","t4":1,"t16":1,"rows":21,"dupIds":[]}
 R35 TODAY {"t4rows":["t4@2026-11-30","t4@2026-11-29"],"t4dups":0}
@@ -9,17 +9,17 @@ R14 SEARCH {"q":"报告","items":["todo:t2"]}
 R14 OPEN {"stack":["todo-detail"],"searchReturn":true,"q":"报告"}
 R14 BACK {"searchOpen":true,"q":"报告","stack":[]}
 R17 PARENT {"open":"t1","bp":"xwide"}
-R17 SUBBTN t-mx2x0a53-1
-R17 CHILD {"open":"t-mx2x0a53-1"}
+R17 SUBBTN t-mx34n768-1
+R17 CHILD {"open":"t-mx34n768-1"}
 R17 BACK {"backTo":"t1"}
 R18 SCROLLED {"grid":260,"plan":120}
 R18 OPEN {"detail":"e1","hasPane":true,"hasPlan":false,"scrolls":[{"k":"root","g":260,"p":120}]}
 R18/R27 RESTORED {"grid":260,"plan":120,"agenda":null,"pending":null,"gh":1256,"gch":571}
 R27 AGENDA SCROLLED {"scrolled":200,"h":780,"ch":396}
 R27 AGENDA RESTORED {"agenda":200,"pending":null,"h":780,"ch":396}
-R21 SETUP {"fixture":"2026-11-30T14:26–2026-11-30T15:26","next":"2026-11-30T15:26","nowMin":896,"currentCard":"正在进行 · 14:26–15:26R21 当前事项工作 · 现在 14:56"}
-R21 TICK {"beforeBoundary":"正在进行 · 14:26–15:26R21 当前事项工作 · 现在 15:25","movedTo":"2026-11-30 15:26","clock":"15:26","nowCard":"正在进行 · undefined–undefined · 计划写论文第三章学习 · 现在 15:26","nextShown":false}
-R15 TODAY {"origin":"today","start":"2026-11-30T15:00","today":"2026-11-30","browse":"2026-12-04"}
+R21 SETUP {"fixture":"2026-11-30T18:00–2026-11-30T19:00","next":"2026-11-30T19:00","nowMin":1110,"currentCard":"正在进行 · 18:00–19:00R21 当前事项工作 · 现在 18:30"}
+R21 TICK {"beforeBoundary":"正在进行 · 18:00–19:00R21 当前事项工作 · 现在 18:30","movedTo":"2026-11-30 19:00","clock":"19:00","nowCard":"正在进行 · 18:30–19:30和朋友吃饭生活 · 现在 19:00","nextShown":false}
+R15 TODAY {"origin":"today","start":"2026-11-30T18:30","today":"2026-11-30","browse":"2026-12-04"}
 R15 CALENDAR {"origin":"calendar","start":"2026-12-04T09:00","browse":"2026-12-04"}
 VIEW 375 {"bp":"mobile","rows":0,"agenda":0,"overflowX":false}
 VIEW 390 {"bp":"mobile","rows":0,"agenda":0,"overflowX":false}

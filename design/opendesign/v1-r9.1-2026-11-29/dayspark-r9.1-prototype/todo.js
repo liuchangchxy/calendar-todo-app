@@ -46,6 +46,12 @@
     return true;
   }
 
+  const sortDue = (a, b) => {
+    const ad = (a.due && a.due.date) || '9999-99-99', bd = (b.due && b.due.date) || '9999-99-99';
+    return ad === bd ? b.priority - a.priority : ad.localeCompare(bd);
+  };
+  const sortPri = (a, b) => b.priority - a.priority;
+
   /* group header, session-scoped collapse state */
   function group(key, label, list, opts) {
     opts = opts || {};
@@ -54,7 +60,7 @@
     const on = S.exp['todo:' + key] === undefined ? def : S.exp['todo:' + key];
     return '<button class="grp" type="button" data-tg="' + key + '" aria-expanded="' + on + '">' + I('chevR', 11) +
       '<span>' + label + '</span><span class="ct">' + list.length + '</span></button>' +
-      (on ? list.map((t) => DS.todoRowHTML(t, opts.date ? { date: opts.date, group: key } : { group: key })).join('') : '');
+      (on ? list.map((t) => (opts.render ? opts.render(t) : DS.todoRowHTML(t, opts.date ? { date: opts.date, group: key } : { group: key }))).join('') : '');
   }
 
   /* §8.4: just-completed rows stay in place for ~5s, rendered completed */
@@ -72,32 +78,64 @@
       const live = DS.D.todos.filter((t) => !t.parentId);
       const recentAny = DS.recentDone(null);
       const isRecentDone = (t) => recentAny.some((r) => r.id === t.id);
-      const pinnedO = recentFor('overdue'), pinnedT = recentFor('today');
-      const active = live.filter((t) => isActiveGroup(t) || pinnedO.some((r) => r.id === t.id) || pinnedT.some((r) => r.id === t.id) || isRecentDone(t)).filter(pass);
+      const KNOWN = ['overdue', 'today', 'series', 'later', 'none'];
+      const naturalKey = (t) => {
+        if (t.repeat) return 'series';
+        const d = DS.dueDate(t);
+        if (!d) return 'none';
+        if (d === U.TODAY) return 'today';
+        if (d < U.TODAY) return 'overdue';
+        return 'later';
+      };
+      /* U135: keep the record's original group; records made on another surface
+         (Today's missed/done groups) fall back to the item's natural group here.
+         A series always owns 重复系列, so one instance can never duplicate it. */
+      const recKey = (t, r) => t.repeat ? 'series' : (KNOWN.indexOf(r.group) >= 0 ? r.group : naturalKey(t));
+      const pinRecs = recentAny.map((r) => ({ r, t: DS.todo(r.id) }))
+        .filter((x) => x.t && pass(x.t))
+        .map((x) => ({ r: x.r, t: x.t, key: recKey(x.t, x.r) }));
+      const pinFor = (key) => {
+        const seen = {}; const list = [];
+        pinRecs.forEach((x) => { if (x.key === key && !seen[x.t.id]) { seen[x.t.id] = 1; list.push(x.t); } });
+        return list;
+      };
+      const recFor = (t, key) => {
+        const x = pinRecs.find((p) => p.key === key && p.t.id === t.id);
+        return x ? x.r : null;
+      };
       const done = DS.D.todos.filter((t) => !t.parentId && (t.repeat ? false : t.done) && !isRecentDone(t)).filter(pass);
       /* S05: a just-completed plain row is pinned in place, but a SERIES is not
          "done" as an object — completing one instance must never remove the series
          from its group for the 5s window (or after it). */
-      const liveActive = active.filter((t) => !(isRecentDone(t) && !t.repeat));
+      const liveActive = live.filter((t) => !(isRecentDone(t) && !t.repeat)).filter(pass);
       /* every live item is assigned to exactly one group; a recurring series is
          never dropped just because its own due date is in the past (R35).
          S05: completion belongs to an instance, never to the series — a series whose
          today instance is done is still an active series and stays in 重复系列. */
       const isDoneToday = (t) => (t.repeat ? DS.isDone(t, U.TODAY) : !!t.done);
-      const overdue = liveActive.filter((t) => pinnedO.some((r) => r.id === t.id) || (DS.isOverdue(t) && !DS.isDueToday(t) && !isDoneToday(t)));
-      const today = liveActive.filter((t) => !overdue.includes(t) && (pinnedT.some((r) => r.id === t.id) || (DS.isDueToday(t) && !isDoneToday(t))));
+      const overdue = liveActive.filter((t) => DS.isOverdue(t) && !DS.isDueToday(t) && !isDoneToday(t));
+      const today = liveActive.filter((t) => !overdue.includes(t) && DS.isDueToday(t) && !isDoneToday(t));
       const series = liveActive.filter((t) => t.repeat && !overdue.includes(t) && !today.includes(t));
       const later = liveActive.filter((t) => !t.repeat && !overdue.includes(t) && !today.includes(t) && DS.dueDate(t) && DS.dueDate(t) > U.TODAY && !t.done);
       const none = liveActive.filter((t) => !t.repeat && !overdue.includes(t) && !today.includes(t) && !later.includes(t) && !DS.dueDate(t) && !t.done);
-      /* pinned rows keep their original group, not just the two named above */
-      const pinLater = recentFor('later').filter((t) => !overdue.includes(t) && !today.includes(t));
-      const pinNone = recentFor('none').filter((t) => !overdue.includes(t) && !today.includes(t) && !pinLater.includes(t));
+      /* U135: a completed row is merged back into its ORIGINAL group exactly once,
+         drawn with its completion state; the record carries the occurrence it
+         completed, while the surface date stays today. */
+      const mergePins = (key, base) => pinFor(key).filter((t) => !base.includes(t)).concat(base);
+      const renderIn = (key) => (t) => {
+        const rec = recFor(t, key);
+        if (rec) return DS.todoRowHTML(t, { date: rec.occ || rec.date || null, viewDate: U.TODAY, group: key });
+        /* U122: a series row in the all list is a neutral "choose an instance"
+           entry — only a live completion record names a concrete occurrence. */
+        if (t.repeat) return DS.todoRowHTML(t, { viewDate: U.TODAY, group: key });
+        return DS.todoRowHTML(t, { viewDate: U.TODAY, group: key });
+      };
       const showDone = S.showDone !== false;
-      out = group('overdue', '逾期', overdue, { open: true }) +
-        group('today', '今天截止', today, { open: true }) +
-        group('series', '重复系列', series, { open: true }) +
-        group('later', '之后', pinLater.concat(later.sort((a, b) => (a.due.date || '').localeCompare(b.due.date || '') || b.priority - a.priority)), { open: true }) +
-        group('none', '无截止', pinNone.concat(none.sort((a, b) => b.priority - a.priority)), { open: true }) +
+      out = group('overdue', '逾期', mergePins('overdue', overdue).sort(sortDue), { open: true, render: renderIn('overdue') }) +
+        group('today', '今天截止', mergePins('today', today).sort(sortDue), { open: true, render: renderIn('today') }) +
+        group('series', '重复系列', mergePins('series', series), { open: true, render: renderIn('series') }) +
+        group('later', '之后', mergePins('later', later).sort(sortDue), { open: true, render: renderIn('later') }) +
+        group('none', '无截止', mergePins('none', none).sort(sortPri), { open: true, render: renderIn('none') }) +
         (showDone ? group('done', '已完成', done, { open: false, done: true }) : '');
     } else if (S.todoMode === 'unscheduled') {
       const arr = DS.unscheduled().filter(pass);
@@ -120,8 +158,11 @@
         .map((r) => ({ r, t: DS.todo(r.id) })).filter((x) => x.t && onDay(x.t) && pass(x.t));
       const pinIds = pinned.map((x) => x.t.id);
       const done = DS.D.todos.filter((t) => !t.parentId && onDay(t) && DS.isDone(t, date) && (t.repeat || t.done) && !pinIds.includes(t.id)).filter(pass);
-      out = arr.filter((t) => !pinIds.includes(t.id)).map((t) => DS.todoRowHTML(t, t.repeat ? { date, group: 'today' } : { group: 'today' })).join('') +
-        pinned.map((x) => DS.todoRowHTML(x.t, { done: DS.isDone(x.t, x.t.repeat ? date : undefined), date: x.r.occ || x.r.date || null, group: x.r.group })).join('') +
+      /* U137: every due-page row carries the browse date as its surface date; a
+         plain todo completed here stays in this day's list for the window even
+         though its real completion date is today. */
+      out = arr.filter((t) => !pinIds.includes(t.id)).map((t) => DS.todoRowHTML(t, t.repeat ? { date, viewDate: date, group: 'today' } : { date: null, viewDate: date, group: 'today' })).join('') +
+        pinned.map((x) => DS.todoRowHTML(x.t, { done: DS.isDone(x.t, x.t.repeat ? date : undefined), date: x.r.occ || x.r.date || null, viewDate: (x.r.date || null) === date ? date : null, group: x.r.group })).join('') +
         (S.showDone !== false && done.length ? group('done', '已完成', done, { open: false, done: true, date }) : '');
     }
     if (!out) {

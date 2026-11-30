@@ -131,21 +131,22 @@
     const pinDue = pinHTML('today');
     html += '<div class="m-sec"><div class="m-h"><b>今天截止</b><span class="ct">' + (g.dueToday.length + pinRows('today').length) + '</span><div class="sp"></div>' +
       (g.dueToday.length > 3 ? '<button class="more" type="button" data-mexp="due">' + (ex('due') ? '收起' : '还有 ' + (g.dueToday.length - 3) + ' 项') + '</button>' : '') + '</div>' +
-      (duePrev.length || pinDue ? pinDue + duePrev.map((t) => mRow(t, { date: U.TODAY, group: 'today' })).join('') : '<div class="m-hint">今天没有截止的事项。</div>') + '</div>';
+      (duePrev.length || pinDue ? pinDue + duePrev.map((t) => mRow(t, { date: U.TODAY, viewDate: U.TODAY, group: 'today' })).join('') : '<div class="m-hint">今天没有截止的事项。</div>') + '</div>';
 
     const pinMissed = pinHTML('missed');
     if (g.missed.length || pinMissed) {
       const mp = ex('missed') ? g.missed : g.missed.slice(0, 3);
       html += '<div class="m-sec"><div class="m-h"><b>遗漏的重复待办</b><span class="ct">' + (g.missed.length + pinRows('missed').length) + '</span><div class="sp"></div>' +
         (g.missed.length > 3 ? '<button class="more" type="button" data-mexp="missed">' + (ex('missed') ? '收起' : '还有 ' + (g.missed.length - 3) + ' 项') + '</button>' : '') + '</div>' +
-        pinMissed + mp.map((m) => mRow(m.todo, { date: m.date, missed: m.missed, group: 'missed' })).join('') + '</div>';
+        /* U138: a missed occurrence is completed from TODAY'S page, not its own date */
+        pinMissed + mp.map((m) => mRow(m.todo, { date: m.date, viewDate: U.TODAY, missed: m.missed, group: 'missed' })).join('') + '</div>';
     }
     const pinOver = pinHTML('overdue');
     if (g.overdue.length || pinOver) {
       const op = ex('overdue') ? g.overdue : g.overdue.slice(0, 3);
       html += '<div class="m-sec"><div class="m-h"><b>已逾期</b><span class="ct">' + (g.overdue.length + pinRows('overdue').length) + '</span><div class="sp"></div>' +
         (g.overdue.length > 3 ? '<button class="more" type="button" data-mexp="overdue">' + (ex('overdue') ? '收起' : '还有 ' + (g.overdue.length - 3) + ' 项') + '</button>' : '') + '</div>' +
-        pinOver + op.map((t) => mRow(t, { date: U.TODAY, group: 'overdue' })).join('') + '</div>';
+        pinOver + op.map((t) => mRow(t, { date: U.TODAY, viewDate: U.TODAY, group: 'overdue' })).join('') + '</div>';
     }
     /* full timeline entry — never hidden behind a jump */
     const todayAg = DS.agenda(U.TODAY);
@@ -153,11 +154,16 @@
       '<button class="more" type="button" data-mgo-cal>' + '打开日历' + '</button></div>' +
       (todayAg.length ? '<div class="m-timeline-wrap">' + timeline(U.TODAY) + '</div>' : '<div class="m-hint">今天没有行程。</div>') + '</div>';
 
-    if (S.showDone && g.done.length) {
-      const dp = ex('done') ? g.done : g.done.slice(0, 3);
-      html += '<div class="m-sec"><div class="m-h"><b>已完成</b><span class="ct">' + g.done.length + '</span><div class="sp"></div>' +
-        (g.done.length > 3 ? '<button class="more" type="button" data-mexp="done">' + (ex('done') ? '收起' : '全部') + '</button>' : '') + '</div>' +
-        dp.map((t) => mRow(t, { done: true })).join('') + '</div>';
+    /* U136: a row still pinned in its original group must not reappear here;
+       U139: a repeating done row carries today's instance, so un-completing it
+       acts on today instead of asking which occurrence. */
+    const pinnedDone = (t) => DS.recentHas(t.id, t.repeat ? U.TODAY : null);
+    const doneRows = g.done.filter((t) => !pinnedDone(t));
+    if (S.showDone && doneRows.length) {
+      const dp = ex('done') ? doneRows : doneRows.slice(0, 3);
+      html += '<div class="m-sec"><div class="m-h"><b>已完成</b><span class="ct">' + doneRows.length + '</span><div class="sp"></div>' +
+        (doneRows.length > 3 ? '<button class="more" type="button" data-mexp="done">' + (ex('done') ? '收起' : '全部') + '</button>' : '') + '</div>' +
+        dp.map((t) => mRow(t, { date: t.repeat ? U.TODAY : null, viewDate: U.TODAY, done: true, doneOn: t.doneAt || U.TODAY, showAlloc: false })).join('') + '</div>';
     }
     const uns = DS.unscheduled().length;
     html += '<div class="m-sec"><button class="m-weak" type="button" data-mgo-uns>' + I('layers', 13) + '<span>还有 <b>' + uns + '</b> 个未安排待办</span><span class="go">去安排 ' + I('arrowR', 11) + '</span></button></div>';

@@ -35,7 +35,21 @@
     }
     if (!out.date) {
       m = t.match(/(\d{1,2})\s*[日号]/);
-      if (m) { const d = base.slice(0, 8) + U.pad(+m[1]); out.date = d < base ? U.safeMonth(d, 1) : d; }
+      if (m) {
+        /* U165: don't let JS Date carry "2 月 31 日" into March. If this month
+           lacks the day, look for the nearest coming month that really has it. */
+        const day = +m[1];
+        let d = base.slice(0, 8) + U.pad(day);
+        if (!DS.isRealDate(d)) out.dateError = '日期「' + day + ' 日」在 ' + U.md(base) + ' 所在月份不存在';
+        else if (d < base) {
+          let found = null;
+          for (let k = 1; k <= 12; k++) {
+            const cand = U.safeMonth(base.slice(0, 7) + '-01', k).slice(0, 8) + U.pad(day);
+            if (DS.isRealDate(cand)) { found = cand; break; }
+          }
+          if (found) out.date = found; else out.dateError = '日期「' + day + ' 日」不存在';
+        } else out.date = d;
+      }
     }
     if (!out.date) {
       const names = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0 };
@@ -63,6 +77,8 @@
         out.date = U.addD(base, 7 - U.mondayIndex(base));
       }
     }
+    /* U165: the resolved calendar date must really exist (leap years included). */
+    if (out.date && !DS.isRealDate(out.date)) { out.dateError = '日期「' + out.date + '」不存在'; out.date = null; }
     // times
     const clockM = t.match(/(上午|下午|晚上|中午|早上|傍晚|夜里)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})(?:\s*[:：]\s*(\d{1,2})|\s*点(?:\s*(半|[\d一二两三四五六七八九十]{1,2}))?)/);
     const cnNum = (s) => { const m = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 }; if (/^\d+$/.test(s)) return +s; if (s === '十') return 10; if (s.length === 2 && s[0] === '十') return 10 + m[s[1]]; if (s.length === 2 && s[1] === '十') return m[s[0]] * 10; if (s.length === 3 && s[1] === '十') return m[s[0]] * 10 + m[s[2]]; return m[s] || 0; };
@@ -71,10 +87,15 @@
       const min = clockM[3] ? +clockM[3] : clockM[4] === '半' ? 30 : clockM[4] ? cnNum(clockM[4]) : 0;
       const amp = clockM[1];
       if ((amp === '下午' || amp === '晚上' || amp === '傍晚' || amp === '夜里') && h < 12) h += 12;
-      if (h >= 24) h = h % 24;
-      out.start = U.pad(h) + ':' + U.pad(Math.min(59, min));
-      out.dateOnly = false;
-      out.clockText = clockM[0];
+      /* U164: an impossible clock is never wrapped or clamped into a real time.
+         24:00 is a display boundary only, so it is not a persistable start. */
+      if (h < 0 || h > 23 || min < 0 || min > 59) {
+        out.timeError = '时刻「' + clockM[0].trim() + '」无效；需要在 00:00–23:59 之间';
+      } else {
+        out.start = U.pad(h) + ':' + U.pad(min);
+        out.dateOnly = false;
+        out.clockText = clockM[0];
+      }
     }
     /* a bare clock reading is not a title: 「下午三点」 left behind after the
        preposition would otherwise become a one-character task name */
@@ -84,7 +105,13 @@
     m = t.match(/提醒\s*我?\s*(?:提前)?\s*(\d{1,3})\s*(分钟|小时)?/);
     if (m) out.remindMin = (+m[1]) * (m[2] === '小时' ? 60 : 1);
 
-    if (!out.date && !out.start) return null;
+    /* U174: a reminder-only request ("给论文提前提醒 30 分钟") keeps its intent;
+       it must not fall through to a guessed plan or a fabricated date. */
+    if (!out.date && !out.start) {
+      if (out.remindMin != null) return out;
+      if (out.dateError || out.timeError) return out;
+      return null;
+    }
     if (out.date && !out.start && !forType) out.kind = 'due-date';
     if (out.date && out.start) out.kind = forType === 'event' ? 'event-time' : 'due-time';
     out.label = (out.date ? U.rel(out.date) : '') + (out.start ? ' ' + out.start + '（约 1 小时）' : '');
@@ -198,7 +225,8 @@
   /* NLP suggestions for a text */
   function suggestionsFor(c) {
     const nlp = parseNLP(c.title, c.type === 'event' ? 'event' : null);
-    if (!nlp) { c.nlp = null; return; }
+    /* U164/U165: an illegal clock/date never produces an applicable suggestion. */
+    if (!nlp || (!nlp.date && !nlp.start) || nlp.dateError || nlp.timeError) { c.nlp = null; return; }
     nlp.source = c.title; /* S31: chips belong to the text that produced them */
     /* S31: a suggestion must never silently replace a field the user set by hand.
        Every chip that would overwrite a manual field is offered as an explicit
@@ -371,7 +399,24 @@
     DS.render();
     if (!opts.silent && !DS.hasDraft()) { /* nothing typed: let it go quietly */ S.composer = null; DS.render(); }
   };
-  DS.reopenComposer = () => { if (S.composer) { S.composer.open = true; DS.render(); setTimeout(() => { const el = document.querySelector('[data-draft] [data-title]'); if (el) el.focus(); }, 15); } };
+  /* U169: continuing a draft is a real navigation — the same draft object comes
+     back in the workspace it belongs to, on desktop AND mobile, with every field
+     intact. Merely flipping `open` left the composer invisible in another view. */
+  DS.reopenComposer = () => {
+    const c = S.composer;
+    if (!c) return;
+    c.open = true;
+    const ws = ['today', 'todo', 'calendar'].indexOf(c.origin) >= 0 ? c.origin : null;
+    if (DS.isMobile()) {
+      if (S.mobStack.length) S.mobStack = [];
+      if (ws) { S.mobTab = ws; S.view = ws; }
+      DS.openMobileComposer(c);
+    } else {
+      if (ws && S.view !== ws) { DS.captureScroll(); S.view = ws; }
+      DS.render();
+    }
+    setTimeout(() => { const el = document.querySelector('[data-draft] [data-title]'); if (el) el.focus(); }, 15);
+  };
 
   /* ---------- create ---------- */
   function applyCreate(c) {
@@ -683,10 +728,16 @@
     bindDraft(root, c, { focus: false });
     const panel = root.querySelector('.msheet');
     if (panel) panel.style.maxHeight = '92vh';
-        const closeKeep = () => { l.innerHTML = ''; S.composer.open = false; DS.render(); };
+    /* U170: one listener per open sheet — remove the previous one before adding. */
+    if (DS._sheetEsc) { document.removeEventListener('keydown', DS._sheetEsc, true); DS._sheetEsc = null; }
+    const closeKeep = () => {
+      if (DS._sheetEsc) { document.removeEventListener('keydown', DS._sheetEsc, true); DS._sheetEsc = null; }
+      l.innerHTML = ''; S.composer.open = false; DS.render();
+    };
     /* Esc closes the sheet (and keeps the draft), matching scrim tap */
-
     const onEsc = (e) => {
+      /* U170: Esc that commits an IME candidate belongs to the input method */
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key !== 'Escape' || document.querySelector('#layer > .ov, #layer > .mdialog')) return;
       if (!document.querySelector('.msheet-host')) return;
       e.preventDefault(); e.stopPropagation();
@@ -696,8 +747,11 @@
     DS._sheetEsc = onEsc;
     const x = root.querySelector('[data-cancel]'); if (x) x.onclick = closeKeep;
     const min = root.querySelector('[data-min]'); if (min) min.onclick = closeKeep;
+    /* U168: NEVER overwrite the handlers bindDraft just bound. A capture listener
+       only raises the "bring the sheet back after this picker" flag; the field's
+       own click handler still opens the real picker. */
     root.querySelectorAll('[data-f]').forEach((b) => {
-      b.onclick = () => { DS.pendingSheetRestore = true; };
+      b.addEventListener('click', () => { DS.pendingSheetRestore = true; }, true);
     });
     /* any field that opens a deeper surface: the sheet collapses while that surface is open,
        and comes back with its draft intact (never a stale ghost sheet underneath) */
@@ -709,6 +763,7 @@
   };
   DS.clearMobileSheet = () => {
     if (!DS.isMobile()) return;
+    if (DS._sheetEsc) { document.removeEventListener('keydown', DS._sheetEsc, true); DS._sheetEsc = null; }
     const l = document.getElementById('layer');
     if (l && l.querySelector('.msheet-host')) l.innerHTML = '';
   };

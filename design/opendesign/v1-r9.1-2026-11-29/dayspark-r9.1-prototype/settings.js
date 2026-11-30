@@ -321,14 +321,31 @@
       const o = x.todo || x.event;
       const kids = (x.children || []).length;
       DS.confirmAction('永久删除？', '「' + o.title + '」' + (kids ? '及 ' + kids + ' 个子任务' : '') + '将从回收站彻底移除，不能撤销。', '永久删除', () => {
-        DS.D.trash = DS.D.trash.filter((y) => y.id !== x.id); DS.persist(); DS.render();
+        /* U152: permanent deletion is one commit; a refused write keeps every entry
+           and its order, and never reports success. */
+        const prev = DS.D.trash.slice();
+        DS.D.trash = DS.D.trash.filter((y) => y.id !== x.id);
+        if (!DS.persist()) {
+          DS.D.trash = prev; DS.render();
+          DS.toast('本地存储写入失败：没有永久删除，回收站保持原样', null, null, { ttl: 7000 });
+          return;
+        }
+        DS.render();
+        DS.toast('已永久删除「' + o.title + '」');
       });
     });
     const empty = root.querySelector('[data-empty]');
     if (empty) empty.onclick = () => {
       if (!DS.D.trash.length) return;
       DS.confirmAction('清空回收站？', '回收站里的 ' + DS.D.trash.length + ' 项会被永久删除，不能撤销。', '清空', () => {
-        DS.D.trash = []; DS.persist(); DS.render(); DS.toast('回收站已清空');
+        const prev = DS.D.trash.slice();
+        DS.D.trash = [];
+        if (!DS.persist()) {
+          DS.D.trash = prev; DS.render();
+          DS.toast('本地存储写入失败：回收站没有清空', null, null, { ttl: 7000 });
+          return;
+        }
+        DS.render(); DS.toast('回收站已清空');
       });
     };
     const trv = root.querySelectorAll('[data-trv]');
@@ -418,7 +435,7 @@
           });
         };
         root.querySelector('[data-ok]').onclick = ok;
-        inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+        inp.onkeydown = (e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') { e.preventDefault(); ok(); } };
         root.querySelector('[data-c]').onclick = () => close(true);
       },
     });
@@ -446,6 +463,11 @@
       });
     };
     const proceed = (target, newDefault) => {
+      /* R11-A: capture the complete dataset AND the draft state BEFORE the first
+         business mutation. Restoring after a refused write used to rewind to an
+         already-deleted state because the snapshot was taken at the end. */
+      const snap = DS.snapshot();
+      const draftBefore = S.composer ? JSON.parse(JSON.stringify(S.composer)) : null;
       /* R01: only objects that really belong to this calendar are touched */
       const ownTodos = DS.D.todos.filter((t) => t.cal === id);
       const ownEvents = DS.D.events.filter((e) => e.cal === id);
@@ -489,8 +511,6 @@
         }
       }
       DS.D.calendars = DS.D.calendars.filter((x) => x.id !== id);
-      /* S68: any live draft that still names this calendar is repaired now */
-      DS.reconcileDraft && DS.reconcileDraft('cal', id);
       if (isDefault) {
         /* the replacement is the one the user picked (or the move target they just
            chose) — never a silent fallback to an undefined id (G06/D补) */
@@ -498,18 +518,19 @@
         DS.D.defaultCal = nc;
       }
       const chosenDefault = DS.D.defaultCal;
-      /* R8-G: the deletion is one commit; a refused write restores the dataset
-         exactly (objects, trash, default calendar) and claims no success. */
-      const snap = DS.snapshot();
-      const draft = S.composer ? JSON.parse(JSON.stringify(S.composer)) : null;
+      /* R8-G/R11-A: the deletion is ONE commit taken against the pre-change snapshot;
+         a refused write restores the dataset and the draft exactly, and claims no
+         success. Draft repair runs only after the write really landed. */
       const committed = DS.persist();
       if (!committed) {
         DS.restoreSnapshot(snap);
-        if (draft) S.composer = draft;
+        if (draftBefore) S.composer = draftBefore;
         DS.render();
         DS.toast('本地存储写入失败：没有删除日历，内容与默认日历保持原样。请检查浏览器存储权限后重试。', null, null, { ttl: 8000 });
         return;
       }
+      /* S68: any live draft that still names this calendar is repaired now */
+      DS.reconcileDraft && DS.reconcileDraft('cal', id);
       if (S.settings.edit === id) S.settings.edit = null;
       DS.render();
       const first = DS.D.calendars[0];
@@ -618,7 +639,7 @@
           });
         };
         root.querySelector('[data-ok]').onclick = ok;
-        inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+        inp.onkeydown = (e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') { e.preventDefault(); ok(); } };
         root.querySelector('[data-c]').onclick = () => close(true);
       },
     });
@@ -658,20 +679,20 @@
           o.tags = Array.isArray(o.tags) ? o.tags : [];
           if (!o.tags.includes(id)) o.tags.push(id);
         };
-        affectedT.forEach((x) => add(DS.todo(x.id)));
-        affectedE.forEach((x) => add(DS.ev(x.id)));
+        affectedT.forEach((x) => add(DS.findAnyTodo(x.id)));
+        affectedE.forEach((x) => add(DS.findAnyEvent(x.id)));
         trashedTodos.forEach((x) => {
           const cur = DS.D.trash.find((y) => y.id === x.id);
-          if (cur && cur.todo) add(cur.todo); else add(DS.todo(x.todo.id));
+          if (cur && cur.todo) add(cur.todo); else add(DS.findAnyTodo(x.todo.id));
         });
         trashedEvents.forEach((x) => {
           const cur = DS.D.trash.find((y) => y.id === x.id);
-          if (cur && cur.event) add(cur.event); else add(DS.ev(x.event.id));
+          if (cur && cur.event) add(cur.event); else add(DS.findAnyEvent(x.event.id));
         });
         trashedKidHits.forEach(({ item, kid }) => {
           const cur = DS.D.trash.find((y) => y.id === item.id);
           const c2 = cur && (cur.children || []).find((c) => c.id === kid.id);
-          add(c2 || DS.todo(kid.id));
+          add(c2 || DS.findAnyTodo(kid.id));
         });
         DS.persist(); DS.render();
       });
@@ -715,8 +736,21 @@
       }
       DS.render();
       if (opts.quiet) return;
+      /* U149/U150: remember exactly what this restore inserted. A later edit or a
+         later re-delete makes the old "undo restore" unsafe; it must not discard
+         new work or create a second trash entry. */
+      const restoredCopies = x.kind === 'todo'
+        ? inserted.map((oid) => { const cur = DS.todo(oid); return cur ? JSON.parse(JSON.stringify(cur)) : null; }).filter(Boolean)
+        : (DS.ev(obj.id) ? [JSON.parse(JSON.stringify(DS.ev(obj.id)))] : []);
       const n = 1 + (x.children || []).length;
       DS.toast('已恢复「' + obj.title + '」' + (n > 1 ? '及 ' + (x.children || []).length + ' 个子任务' : ''), '撤销', () => {
+        const missing = x.kind === 'todo' ? inserted.some((oid) => !DS.todo(oid)) : !DS.ev(obj.id);
+        if (missing) { DS.toast('恢复之后对象已被再次删除或移走；旧的撤销不再可用'); return; }
+        const changed = restoredCopies.some((copy) => {
+          const cur = x.kind === 'todo' ? DS.todo(copy.id) : DS.ev(copy.id);
+          return !cur || JSON.stringify(cur) !== JSON.stringify(copy);
+        });
+        if (changed) { DS.toast('恢复之后对象已有新的编辑或计划；撤销会丢掉这些内容，因此不再可用', null, null, { ttl: 6500 }); return; }
         /* U92: removing a restored parent must not orphan a child the user created
            AFTER the restore. A child that already existed before the restore is not
            newer work; it is detached below and survives. */
@@ -735,7 +769,7 @@
         const undoSnap = DS.snapshot();
         if (x.kind === 'todo') DS.D.todos = DS.D.todos.filter((y) => !inserted.includes(y.id));
         else DS.D.events = DS.D.events.filter((y) => y.id !== obj.id);
-        DS.D.trash.unshift(x);
+        if (!DS.D.trash.some((y) => y.id === x.id)) DS.D.trash.unshift(x);
         if (!DS.persist()) {
           DS.restoreSnapshot(undoSnap); DS.render();
           DS.toast('本地存储写入失败：撤销没有生效，对象保持恢复状态', null, null, { ttl: 7000 });

@@ -134,7 +134,7 @@
             : ';left:2px;width:calc(100% - 4px)';
           if (b.type === 'event') {
             const drag = !b.ref.repeat;
-            return '<button class="blk ev" type="button"' + (drag ? ' draggable="true"' : ' draggable="false"') + ' style="' + DS.catVars(b.cal) + ';top:' + top + 'px;height:' + h + 'px' + place + '" data-ev="' + b.ref.id + '" data-blk="' + b.ref.id + '" data-evdate="' + (b.occStart || d) + '"' + (drag ? ' data-drag-ev' : '') + '>' +
+            return '<button class="blk ev" type="button"' + (drag ? ' draggable="true"' : ' draggable="false"') + ' style="' + DS.catVars(b.cal) + ';top:' + top + 'px;height:' + h + 'px' + place + '" data-ev="' + b.ref.id + '" data-blk="' + b.ref.id + '" data-evdate="' + (b.occStart || d) + '" data-blkdate="' + d + '"' + (drag ? ' data-drag-ev' : '') + '>' +
               '<span class="bt">' + esc(b.title) + '</span><span class="bm">' + b.start + (h > 30 ? '–' + (e >= 1440 ? '24:00' : U.clock(e)) : '') + '</span>' +
               (drag ? '<span class="rz" data-rz-ev aria-label="调整结束时间"></span>' : '') + '</button>';
           }
@@ -377,12 +377,16 @@
           if (t.repeat) DS.pickOccurrence(t, { title: '安排哪一次？', from: U.TODAY }, write);
           else write(null);
         } else if (raw.indexOf('alloc:') === 0) {
-          const [tid, aid] = raw.slice(6).split(':');
+          /* U140/U141: the payload carries the DISPLAY day the segment came from.
+             That is the only reliable test for "is this the tail of a cross-day
+             plan?" — comparing against the target column let a Mon plan be rejected
+             when dragged to Tue. */
+          const parts = raw.slice(6).split(':');
+          const tid = parts[0], aid = parts[1], fromDay = parts[2] || null;
           const t = DS.todo(tid); const a = (t && t.allocs || []).find((x) => x.id === aid); if (!a) return;
           /* S51: a later segment of a cross-day plan cannot be dragged independently.
              Moving the visible segment must not relocate the whole start, so say so. */
-          const fromDate = col.dataset.gday;
-          if (fromDate && fromDate !== a.date) {
+          if (fromDay && fromDay !== a.date) {
             DS.toast('跨日计划的后半段不能单独拖动；请拖动开始那天的分段，或在详情里改时间');
             return;
           }
@@ -394,8 +398,15 @@
           const r = DS.updateAlloc(t, a.id, { date: d, start: U.clock(minAt), end: endS.slice(11, 16), endDate: endS.slice(0, 10) !== d ? endS.slice(0, 10) : null });
           DS.render();
           if (!r) { DS.toast('这段计划未能移动：时间无效或本地存储写入失败'); return; }
+          /* U142: this Undo only owns the values THIS move wrote. A second move of
+             the same plan is newer work and blocks it. */
+          const written = { date: r.date, start: r.start, end: r.end, endDate: r.endDate || null };
           DS.toast('计划已移动', '撤销', () => {
-            if (!DS.updateAlloc(t, a.id, prev)) DS.toast('撤销未写入：计划保持移动后的时间', null, null, { ttl: 7000 });
+            const curT = DS.todo(tid);
+            const curA = DS.allocById(curT, aid);
+            if (!curA) { DS.toast('撤销没有执行：这段计划已不在当前数据中'); return; }
+            if (!DS.fieldsMatch(curA, written)) { DS.toast('撤销没有执行：这段计划之后又被移动或修改；当前状态保持不变', null, null, { ttl: 6500 }); return; }
+            if (!DS.updateAlloc(curT, aid, { date: prev.date, start: prev.start, end: prev.end, endDate: prev.endDate })) DS.toast('撤销未写入：计划保持移动后的时间', null, null, { ttl: 7000 });
             DS.render();
           });
         }
@@ -407,16 +418,21 @@
       blk.ondragstart = (e) => {
         e.stopPropagation();
         const allocId = blk.dataset.alloc, tid = blk.dataset.td;
-        e.dataTransfer.setData('text/plain', 'alloc:' + tid + ':' + allocId);
+        /* U140: send the DISPLAY day of the segment being dragged, not the plan's
+           start date, so only a cross-day tail is refused. */
+        e.dataTransfer.setData('text/plain', 'alloc:' + tid + ':' + allocId + ':' + (blk.dataset.tddate || ''));
         e.dataTransfer.effectAllowed = 'move';
       };
     });
     root.querySelectorAll('[data-drag-ev]').forEach((blk) => {
       blk.ondragstart = (e) => {
         e.stopPropagation();
-        e.dataTransfer.setData('text/plain', 'event:' + blk.dataset.ev + ':' + blk.dataset.evdate);
+        /* U141: the drag identity is the DISPLAY day (a tail segment differs from
+           the event's start day); opening the detail still uses data-evdate. */
+        const fromDay = blk.dataset.blkdate || blk.dataset.evdate;
+        e.dataTransfer.setData('text/plain', 'event:' + blk.dataset.ev + ':' + fromDay);
         e.dataTransfer.effectAllowed = 'move';
-        S._dragStart = { y: e.clientY, id: blk.dataset.ev, date: blk.dataset.evdate };
+        S._dragStart = { y: e.clientY, id: blk.dataset.ev, date: fromDay };
       };
       blk.onclick = () => DS.openEventDetail(blk.dataset.ev, blk.dataset.evdate);
     });
@@ -449,11 +465,17 @@
             return;
           }
           DS.render();
+          const writtenEv = { start: ev.start, end: ev.end };
           DS.toast('已移动「' + ev.title + '」到 ' + U.mdShort(startD) + ' ' + U.clock(minAt), '撤销', () => {
-            const shifted = { start: ev.start, end: ev.end };
-            ev.start = prev.start; ev.end = prev.end;
+            /* U142: re-resolve the object and only undo the exact interval this move
+               wrote; a later move/resize is newer work and blocks it. */
+            const cur = DS.ev(id);
+            if (!cur) { DS.toast('撤销没有执行：日程已不在当前数据中'); return; }
+            if (!DS.fieldsMatch(cur, writtenEv)) { DS.toast('撤销没有执行：日程之后又被移动或调整；当前状态保持不变', null, null, { ttl: 6500 }); return; }
+            const shifted = { start: cur.start, end: cur.end };
+            cur.start = prev.start; cur.end = prev.end;
             if (!DS.persist()) {
-              ev.start = shifted.start; ev.end = shifted.end; DS.render();
+              cur.start = shifted.start; cur.end = shifted.end; DS.render();
               DS.toast('撤销未写入：日程保持移动后的时间', null, null, { ttl: 7000 });
               return;
             }
@@ -493,10 +515,14 @@
             DS.toast('本地存储写入失败：结束时间没有调整，已恢复原值。请检查浏览器存储权限后重试。', null, null, { ttl: 7000 });
             return;
           }
+          const writtenEnd = { end: ev.end };
           DS.toast('已调整「' + ev.title + '」结束时间', '撤销', () => {
-            const after = ev.end;
-            ev.end = orig;
-            if (!DS.persist()) { ev.end = after; DS.render(); DS.toast('撤销未写入：结束时间保持调整后的值', null, null, { ttl: 7000 }); return; }
+            const cur = DS.ev(ev.id);
+            if (!cur) { DS.toast('撤销没有执行：日程已不在当前数据中'); return; }
+            if (!DS.fieldsMatch(cur, writtenEnd)) { DS.toast('撤销没有执行：结束时间之后又被调整；当前状态保持不变', null, null, { ttl: 6500 }); return; }
+            const after = cur.end;
+            cur.end = orig;
+            if (!DS.persist()) { cur.end = after; DS.render(); DS.toast('撤销未写入：结束时间保持调整后的值', null, null, { ttl: 7000 }); return; }
             DS.render();
           });
         };
@@ -532,8 +558,13 @@
           const r = DS.updateAlloc(t, a.id, { end: next.end, endDate: next.endDate });
           DS.render();
           if (!r) { DS.toast('本地存储写入失败：计划结束时间没有调整，已恢复原值', null, null, { ttl: 7000 }); return; }
+          const writtenEnd = { end: a.end, endDate: a.endDate || null };
           DS.toast('已调整计划结束时间', '撤销', () => {
-            if (!DS.updateAlloc(t, a.id, orig)) { DS.toast('撤销未写入：计划保持调整后的结束时间', null, null, { ttl: 7000 }); DS.render(); return; }
+            const curT = DS.todo(t.id);
+            const curA = DS.allocById(curT, a.id);
+            if (!curA) { DS.toast('撤销没有执行：这段计划已不在当前数据中'); return; }
+            if (!DS.fieldsMatch(curA, writtenEnd)) { DS.toast('撤销没有执行：计划结束时间之后又被调整；当前状态保持不变', null, null, { ttl: 6500 }); return; }
+            if (!DS.updateAlloc(curT, a.id, orig)) { DS.toast('撤销未写入：计划保持调整后的结束时间', null, null, { ttl: 7000 }); DS.render(); return; }
             DS.render();
           });
         };

@@ -16,8 +16,8 @@ if [ $# -gt 0 ]; then
   exit 0
 fi
 # runReg is the smoke floor (ERRORS [] only); runR3 carries this round's real assertions,
-# so it is part of the gate rather than an optional extra.
-for f in runA2b.js runB.js runC.js runD.js runE.js runF.js runG.js runH.js runR3.js runR5.js runR6.js runR7.js runReg.js runStop.js; do
+# runR8 carries R11-A–F / U135–U174 on real entries, so it is part of the gate.
+for f in runA2b.js runB.js runC.js runD.js runE.js runF.js runG.js runH.js runR3.js runR5.js runR6.js runR7.js runR8.js runReg.js runStop.js; do
   echo "=== $f"
   # tee hides node's status; assert each script really exited 0 instead of pretending
   node cdp.js "$f" | tee "results/logs/$(basename "$f" .js).log"
@@ -27,3 +27,14 @@ for f in runA2b.js runB.js runC.js runD.js runE.js runF.js runG.js runH.js runR3
   fi
   grep -q 'ERRORS \[\]' "results/logs/$(basename "$f" .js).log" || { echo "[FAIL] $f reported page errors" >&2; exit 1; }
 done
+# RED driver: runR7-red.js is a diagnostic, not a green gate — it exits non-zero by
+# design when the baseline reproduces a defect. In the fixed tree it must report 0.
+# It prints "RED SUMMARY{...}" instead of the ERRORS marker, so run it explicitly here
+# and check both its exit status and its reproduced count.
+echo "=== runR7-red.js"
+node cdp.js runR7-red.js | tee "results/logs/runR7-red.log"
+if [ "${PIPESTATUS[0]}" != "0" ]; then
+  echo "[FAIL] runR7-red.js exited non-zero" >&2
+  exit 1
+fi
+grep -q '"reproduced":0' "results/logs/runR7-red.log" || { echo "[FAIL] runR7-red.js still reproduces on the fixed tree" >&2; exit 1; }

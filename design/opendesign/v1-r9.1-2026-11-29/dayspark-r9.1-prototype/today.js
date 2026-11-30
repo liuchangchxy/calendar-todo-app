@@ -34,7 +34,11 @@
     if (o.done && o.doneOn) bits.push('完成于 ' + U.mdShort(o.doneOn));
     if (bits.length) meta += (meta ? '<span class="sep">·</span>' : '') + bits.map((b) => '<span class="hiv">' + b + '</span>').join('<span class="sep">·</span>');
     const dueTxt = showDue && due ? '<span class="due' + (due.red ? ' red' : '') + '">' + esc(due.txt) + '</span>' : '';
-    return '<div class="row-wrap' + (done ? ' done-row' : '') + '" data-row="' + t.id + '"' + (occ ? ' data-occ="' + occ + '"' : '') + (o.group ? ' data-group="' + o.group + '"' : '') + '>' +
+    /* U137/U138: the surface date the user acted on is independent of the occurrence
+       date. A missed instance belongs to today's page; a plain item completed while
+       browsing a due date belongs to that date. */
+    const viewDate = o.viewDate || null;
+    return '<div class="row-wrap' + (done ? ' done-row' : '') + '" data-row="' + t.id + '"' + (occ ? ' data-occ="' + occ + '"' : '') + (viewDate ? ' data-view="' + viewDate + '"' : '') + (o.group ? ' data-group="' + o.group + '"' : '') + '>' +
       '<div class="row">' +
       '<button class="ck' + (done ? ' on' : '') + '" type="button" data-ck aria-label="' + (done ? '取消完成 ' : '完成 ') + esc(t.title) + '">' + (done ? I('check', 9) : '') + '</button>' +
       '<button class="row-main" type="button" data-rowopen aria-label="打开 ' + esc(t.title) + '">' +
@@ -47,9 +51,10 @@
   DS.bindRows = function (root) {
     root.querySelectorAll('[data-row]').forEach((w) => {
       const id = w.dataset.row; const occ = w.dataset.occ || null; const grp = w.dataset.group || null;
+      const view = w.dataset.view || null;
       const ck = w.querySelector('[data-ck]');
-      /* U113/U114: the surface and the date the user acted on travel with the click */
-      if (ck) ck.onclick = (e) => { e.stopPropagation(); DS.completeViaUI(id, occ, occ || U.TODAY, grp); };
+      /* U113/U114/U137/U138: the occurrence and the surface date travel separately */
+      if (ck) ck.onclick = (e) => { e.stopPropagation(); DS.completeViaUI(id, occ, view || occ || U.TODAY, grp); };
       const open = w.querySelector('[data-rowopen]');
       if (open) open.onclick = () => DS.openTodoDetail(id, occ);
       const ar = w.querySelector('[data-arrange]');
@@ -120,29 +125,35 @@
 
     /* today / missed / overdue caps keep today's real work on the first screen */
     const pinToday = pinnedRows('today');
-    left += groupHead('due', '今天截止', g.dueToday.length + pinToday.filter((x) => !x.r.occ).length, { open: true });
+    left += groupHead('due', '今天截止', g.dueToday.length + pinToday.length, { open: true });
     left += pinToday.map(recentRow).join('');
     /* S13: a repeating row in 今天截止 is that day's real instance; complete it
        directly instead of asking again. A plain due row stays series-free. */
-    left += capped(g.dueToday, 'due').map((t) => DS.todoRowHTML(t, t.repeat ? { date: U.TODAY, group: 'today' } : { group: 'today' })).join('');
+    left += capped(g.dueToday, 'due').map((t) => DS.todoRowHTML(t, t.repeat ? { date: U.TODAY, viewDate: U.TODAY, group: 'today' } : { viewDate: U.TODAY, group: 'today' })).join('');
     if (!g.dueToday.length && !pinToday.length) left += '<div class="note">今天没有截止的事项。空白是今天的一部分。</div>';
 
     const pinMissed = pinnedRows('missed');
     if (g.missed.length || pinMissed.length) {
       left += groupHead('missed', '遗漏的重复待办', g.missed.length + pinMissed.length);
       left += pinMissed.map(recentRow).join('');
-      left += capped(g.missed, 'missed').map((m) => DS.todoRowHTML(m.todo, { date: m.date, missed: m.missed, group: 'missed' })).join('');
+      /* U138: a missed occurrence is completed from TODAY'S page, not from its own date */
+      left += capped(g.missed, 'missed').map((m) => DS.todoRowHTML(m.todo, { date: m.date, viewDate: U.TODAY, missed: m.missed, group: 'missed' })).join('');
     }
     const pinOver = pinnedRows('overdue');
     if (g.overdue.length || pinOver.length) {
       left += groupHead('overdue', '已逾期', g.overdue.length + pinOver.length);
       left += pinOver.map(recentRow).join('');
-      left += capped(g.overdue, 'overdue').map((t) => DS.todoRowHTML(t, t.repeat ? { date: U.TODAY, missed: 0, group: 'overdue' } : { missed: 0, group: 'overdue' })).join('');
+      left += capped(g.overdue, 'overdue').map((t) => DS.todoRowHTML(t, t.repeat ? { date: U.TODAY, viewDate: U.TODAY, missed: 0, group: 'overdue' } : { viewDate: U.TODAY, missed: 0, group: 'overdue' })).join('');
     }
-    /* U134: this list honours "显示已完成待办" like the mobile list already does */
-    if (S.showDone !== false && g.done.length) {
-      left += groupHead('done', '已完成', g.done.length);
-      if (expanded('done')) left += g.done.map((t) => DS.todoRowHTML(t, { done: true, doneOn: t.doneAt || U.TODAY, showAlloc: false })).join('');
+    /* U134: this list honours "显示已完成待办" like the mobile list already does.
+       U136: the completed group excludes the row still pinned in its original group;
+       U139: a repeating done row carries today's instance, so un-completing it acts
+       on today instead of asking again. */
+    const pinnedDone = (t) => DS.recentHas(t.id, t.repeat ? U.TODAY : null);
+    const doneRows = g.done.filter((t) => !pinnedDone(t));
+    if (S.showDone !== false && doneRows.length) {
+      left += groupHead('done', '已完成', doneRows.length);
+      if (expanded('done')) left += doneRows.map((t) => DS.todoRowHTML(t, { date: t.repeat ? U.TODAY : null, viewDate: U.TODAY, done: true, doneOn: t.doneAt || U.TODAY, showAlloc: false })).join('');
     }
     left += '<button class="weak" type="button" data-uns>' + I('layers', 13) + '<span>还有 <b>' + uns.length + '</b> 个未安排待办</span><span class="go">挑一件安排到今天 ' + I('arrowR', 12) + '</span></button>';
     left += '</div>';

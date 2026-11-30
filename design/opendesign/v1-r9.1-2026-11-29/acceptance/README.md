@@ -33,7 +33,26 @@ node cdp.js runShots.js   # 只重拍视觉回归截图到 results/*.png
 | `runR5.js` | 第五轮：U48 U58 U59–U74（搜索清空/IME、周边界、跨午夜、重复整数、跨断点、浮层优先级、转义） |
 | `runR6.js` | 第六轮集中返修：U43–U47 U49–U57 U75–U109（AI 审核/部分成功/撤销、草稿光标与 IME、列表偏好、账号与 AI 配置持久化、跨夜 Now、午夜延迟重绘、计划写入结果、日历/标签/回收站关系、备份校验、ICS 往返） |
 | `runR7.js` | 第八至十轮：R8-A–H + U110–U134（规则变更的计划归属、完成/撤销写入失败回滚、对象作用域撤销、拖动/缩放结果、回收站与永久删除、AI 历史、手机原位保留、单次/系列字段边界、重叠实例与 EXDATE、标签归一化、逾期与实例选择、定时器打断编辑） |
-| `runR7-red.js` | RED–GREEN 证据脚本：同一操作在基线 `e15488c3` 上 25/25 复现、在修复后 0/25 复现；只用于对比，不在 `run-all.sh` 门禁内 |
+| `runR7-red.js` | RED–GREEN 证据脚本（第八至十轮）：同一操作在基线 `e15488c3` 上 25/25 复现、在修复后 0/25 复现。`run-all.sh` 在全量绿灯之后显式运行它，并检查 `reproduced:0` |
+| `runR8.js` | 第十一至十四轮：R11-A–F + U135–U174（日历删除回滚、规则快照与冲突、单次删除撤销、原位完成反馈、跨日系列首日、全部/截止页与 Today 的完成行、跨日拖动、连动撤销、计划恢复、远跳/长间隔、标签与回收站撤销、备份归一化、ICS 往返、AI 审核严格解析与手机 Composer）。49 个断言（46 条修复项 + U163 两端编辑 / 空白截止 + AI 多日计划三条回归/加固）全部走真实 UI 入口 |
+| `_redR8.js` | 上述 R11/U 用例的 RED 观察驱动（无断言、只打印）：在基线 `9e7ba941` 的副本目录中运行同一脚本得到 49 组 `OBS` 观察值。用法见 `_copyred.sh` |
 | `runShots.js` | 视觉回归截图（Today/Todo/Calendar × 1440 / 1100 / 390） |
 
 `fixtures/` 内是脚本使用的真实文件：`g-r91.ics`（支持/不支持的 ICS 对象）、`u99.ics`/`u101.ics`/`u102.ics`（第六轮 ICS 往返）与八份非法备份（含 `u93-bad-types.json`、`u94-self.json`、`u94-cycle.json`）。
+
+## RED 对照（第十一至十四轮）
+
+`runR8-red.log` 是同一批操作在**基线副本**上的观察值，只打印不断言。复现方法：
+
+```bash
+mkdir -p /tmp/r91-base && cd /path/to/dayspark
+git archive 9e7ba941b47339cb28bc25ee2e81770f3b80cbc3 design/opendesign/v1-r9.1-2026-11-29 \
+  | tar -x -C /tmp/r91-base
+./design/opendesign/v1-r9.1-2026-11-29/acceptance/_copyred.sh \
+  /tmp/r91-base/design/opendesign/v1-r9.1-2026-11-29 \
+  > design/opendesign/v1-r9.1-2026-11-29/acceptance/results/logs/runR8-red.log
+```
+
+- 基线副本没有本轮新增的公共函数（如 `DS.nearestOccFor`/`DS.validateBackup`），对应观察值以 `err` 记录；这不是“测试中止”或人工预置，而是同一入口在基线上的真实结果。
+- 修复树运行 `node cdp.js runR8.js` 得到 49/49 PASS（`results/logs/runR8.log`），与 RED 日志逐条对应。
+- 其中 `U163 审核里把结构化截止改成空白（回归项）` 是回归保护：基线同样拒绝空白值，不是本轮的 RED 缺陷；U163 的真实缺陷由「不改直接确认 / 同时改起止」两条断言覆盖（基线把 2026-12-10 丢回今天）。

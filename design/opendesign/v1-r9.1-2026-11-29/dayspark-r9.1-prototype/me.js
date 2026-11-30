@@ -74,7 +74,7 @@
     root.querySelectorAll('[data-login]').forEach((b) => b.onclick = () => login(false));
     root.querySelectorAll('[data-register]').forEach((b) => b.onclick = () => login(true));
     const inp = root.querySelector('[data-f="pw"]');
-    if (inp) inp.onkeydown = (e) => { if (e.key === 'Enter') login(false); };
+    if (inp) inp.onkeydown = (e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') login(false); };
     const srv = root.querySelector('[data-srv]');
     if (srv) srv.onclick = () => DS.textPrompt('服务器地址', a.server, (v) => { if (v) { a.server = v; DS.persist(); DS.render(); } }, 'https://sync.dayspark.app');
     const now = root.querySelector('[data-now]');
@@ -142,7 +142,15 @@
       .replace(/(上午|下午|晚上|中午|早上|傍晚)?\s*[\d一二两三四五六七八九十]+\s*(?:[:：点时]\s*(?:半|[\d一二两三四五六七八九十]*)?|点)/g, '')
       .replace(/提醒我?.*$/g, '')
       .replace(/[，,。；;]/g, ' ')
-      .replace(/\s+/g, ' ').trim();
+      .trim();
+    const stripped = title;
+    title = title.replace(/\s+/g, ' ')
+      .replace(/^(给|为|帮)\s*/, '')
+      .replace(/(提前|记得|到时)\s*$/, '')
+      .trim();
+    /* U174: the preposition/verb tail is only noise when a real object follows it.
+       A task literally named 「给论文」 must keep its name. */
+    if (!title) title = stripped || '未命名事项';
     const locM = t.match(/(?:在\s*)?((?:会议室|办公室|医院|家)(?:\s?[A-Za-z0-9]+)?)/);
     const loc = locM ? locM[1].trim() : null;
     if (loc) title = title.replace(locM[0], ' ').replace(/\s+/g, ' ').trim();
@@ -170,7 +178,9 @@
     else if (p.remindMin && target) items.push({ kind: 'remind', kindLabel: '提醒', text: '为「' + target.title + '」加提醒：提前 ' + p.remindMin + ' 分钟',
       forId: target.id, remindMin: p.remindMin });
     if (!items.length) {
-      if (target) items.push({ kind: 'alloc', kindLabel: '安排',
+      if (p.remindMin != null) items.push({ kind: 'warn', kindLabel: '提醒',
+        text: '想为哪条待办提醒？没有找到匹配的待办，也没有可用的定时锚点；相对提醒需要一条带时刻截止的目标，也可以改用绝对时间的提醒。' });
+      else if (target) items.push({ kind: 'alloc', kindLabel: '安排',
         text: '为「' + target.title + '」安排到 ' + U.rel(S.browse) + ' 09:00–10:00（不改截止，不动已有计划）',
         cal: target.cal, forId: target.id,
         occDate: target.repeat ? (DS.todoOccDates(target, U.TODAY, U.addD(U.TODAY, 60))[0] || null) : null,
@@ -244,20 +254,25 @@
             (it.kind === 'alloc'
               ? (function () {
                 const t = DS.todo(it.forId);
-                if (!t || !t.repeat) return '<label class="rv-f"><span>时间</span><input data-field="alloc" value="' + esc((it.data.date || '') + ' ' + (it.data.start || '') + '–' + (it.data.end || '')) + '"></label>';
-                /* U45: same occurrence set as the shared picker — missed instances
-                   first, then real instances two years ahead; no 120-day/24-item cap. */
+                /* U166: show the complete interval, including a multi-day endDate */
+                const range = (it.data.date || '') + ' ' + (it.data.start || '') + '–' +
+                  (it.data.endDate && it.data.endDate !== it.data.date ? it.data.endDate + ' ' : '') + (it.data.end || '');
+                const timeField = '<label class="rv-f"><span>时间</span><input data-field="alloc" value="' + esc(range) + '"></label>';
+                if (!t || !t.repeat) return timeField;
+                /* U45/U161: the shared occurrence data source, plus the shared far
+                   jump. Completed instances are never offered for arranging. */
                 const occs = DS.occChoices(t, U.TODAY, 730);
                 return '<label class="rv-f"><span>这一次</span><select data-field="occ">' +
                   (occs.length ? occs.map((d) => '<option value="' + d + '"' + (d === it.occDate ? ' selected' : '') + '>' + U.md(d) + ' · 周' + U.wd(d) + '</option>').join('') : '<option value="">没有可选实例</option>') +
-                  '</select></label><label class="rv-f"><span>时间</span><input data-field="alloc" value="' + esc((it.data.date || '') + ' ' + (it.data.start || '') + '–' + (it.data.end || '')) + '"></label>';
+                  '</select></label>' +
+                  '<div class="rv-f"><span></span><button class="btn sm" type="button" data-farocc="' + i + '">更多日期…</button></div>' + timeField;
               })()
               : it.kind === 'event'
               ? '<label class="rv-f"><span>开始</span><input data-field="start" value="' + esc(it.data.start.replace('T', ' ')) + '"></label>' +
                 '<label class="rv-f"><span>结束</span><input data-field="end" value="' + esc(it.data.end.replace('T', ' ')) + '"></label>' +
                 '<label class="rv-f"><span>地点</span><input data-field="loc" value="' + esc(it.data.loc || '') + '" placeholder="可空"></label>' +
                 '<label class="rv-f"><span>日历</span><select data-field="cal">' + DS.D.calendars.map((c) => '<option value="' + c.id + '"' + (c.id === (it.cal || DS.D.defaultCal) ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></label>'
-              : '<label class="rv-f"><span>截止</span><input data-field="due" value="' + esc(it.data.due.date ? (U.rel(it.data.due.date) === '今天' ? '' : U.rel(it.data.due.date)) + (it.data.due.hasTime ? ' ' + it.data.due.time : '') : '无日期') + '"></label>' +
+              : '<label class="rv-f"><span>截止</span><input data-field="due" value="' + esc(it.data.due.date ? (it.data.due.hasTime ? (U.rel(it.data.due.date) === '今天' ? '' : U.rel(it.data.due.date)) + ' ' + it.data.due.time : U.md(it.data.due.date)) : '无日期') + '"></label>' +
                 '<label class="rv-f"><span>日历</span><select data-field="cal">' + DS.D.calendars.map((c) => '<option value="' + c.id + '"' + (c.id === (it.cal || DS.D.defaultCal) ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></label>') +
             '<label class="rv-f"><span>提醒</span><input data-field="remind" value="' + esc(it.remindMin != null ? '提前 ' + it.remindMin + ' 分钟' : '无') + '"></label>' +
             '<div class="rv-err" data-rv-err role="alert"></div>' +
@@ -278,6 +293,15 @@
             if (out) out.textContent = '';
           });
           root.querySelectorAll('[data-skip]').forEach((b) => b.onclick = () => { items[+b.dataset.skip].skip = !items[+b.dataset.skip].skip; paint(); });
+          root.querySelectorAll('[data-farocc]').forEach((b) => b.onclick = () => {
+            const i = +b.dataset.farocc; const it = items[i]; const t = DS.todo(it.forId);
+            if (!t) return;
+            /* keep every other field this card already holds before leaving it */
+            readCard(it, root.querySelector('[data-rv="' + i + '"]'));
+            DS.occurrencePicker(t, { title: '安排哪一次？', from: U.TODAY }, (d) => {
+              it.occDate = d; it.text = describe(it); paint();
+            });
+          });
           root.querySelector('[data-c]').onclick = () => close(true);
           root.querySelector('[data-ok]').onclick = () => {
             if (!validate(root, items)) return;
@@ -294,6 +318,37 @@
 
   const editable = (it) => it.kind === 'event' || it.kind === 'todo' || it.kind === 'alloc';
 
+  /* U163: the review shows structured values ("YYYY-MM-DD HH:MM"). Those are
+     parsed as real values, never through the natural-language parser (which used
+     to drop the date and fall back to today). Natural language remains the
+     fallback for values the user really types that way. */
+  function parseTimeInput(text) {
+    const s = String(text == null ? '' : text).trim();
+    const st = DS.parseStampInput(s);
+    if (st.structured) return st;
+    if (!s) return { valid: false, reason: '时间不能为空' };
+    const nlp = DS.parseNLP(s, 'event');
+    if (!nlp || nlp.dateError || nlp.timeError || !nlp.start) return { valid: false, reason: '时间需要包含日期和具体时刻，例如「2026-12-10 15:00」或「明天 15:00」。' };
+    return { valid: true, structured: false, date: nlp.date, time: nlp.start, hasTime: true, nlp };
+  }
+  function parseDueInput(text) {
+    const s = String(text == null ? '' : text).trim();
+    if (/无|不/.test(s)) return { valid: true, none: true };
+    const st = DS.parseStampInput(s);
+    if (st.structured) return st;
+    const nlp = DS.parseNLP(s, null);
+    if (!nlp || nlp.dateError || nlp.timeError || !nlp.date) return { valid: false, reason: '截止需要包含真实日期，例如「2026-12-10」或「明天 18:00」；无截止请填「无」。' };
+    return { valid: true, structured: false, date: nlp.date, time: nlp.start || null, hasTime: !!nlp.start };
+  }
+  function parseAllocInput(text) {
+    const raw = String(text == null ? '' : text).trim();
+    if (!raw) return { valid: false, reason: '计划时间不能为空；请填写如「2026-12-01 09:00–10:00」。' };
+    /* the visible form is "date start–end" or "date start–endDate end" */
+    const m = raw.match(/(\d{4}-\d{2}-\d{2})?\s*(\d{1,2}:\d{2})\s*[–-]\s*(?:(\d{4}-\d{2}-\d{2})\s*)?(\d{1,2}:\d{2})/);
+    if (!m) return { valid: false, reason: '计划时间无法解析；请填写如「2026-12-01 09:00–10:00」。' };
+    return { valid: true, date: m[1] || null, start: m[2], endDate: m[3] || null, end: m[4] };
+  }
+
   /* read the whole card back into the proposal item: what the user sees is what gets written */
   function readCard(it, card) {
     if (!card) return;
@@ -309,52 +364,49 @@
       it.remindMin = /无|不/.test(rem) || !m ? null : +m[1];
     }
     if (it.kind === 'event') {
-      const st = v('start');
-      if (st) {
-        const parsed = DS.parseNLP(st, 'event');
-        if (parsed && parsed.start) {
-          const d = parsed.date || it.data.start.slice(0, 10);
-          const start = U.stamp(d, parsed.start);
-          /* duration is measured once at review time, before start moves */
-          if (it.__dur == null) it.__dur = Math.max(15, U.durMin(it.data.start, it.data.end));
-          const dur = it.__dur;
-          it.data.start = start;
-          it.data.end = U.stampAddMin(start, dur);
+      const origStart = it.data.start, origEnd = it.data.end;
+      const stTxt = v('start'), enTxt = v('end');
+      const stR = parseTimeInput(stTxt);
+      const enR = parseTimeInput(enTxt);
+      /* U163: compare the visible field against what it showed before this edit.
+         Structured values round-trip exactly; natural-language values keep the old
+         duration-shift behaviour when only the start moved. */
+      const startChanged = stTxt != null && stTxt !== origStart.replace('T', ' ');
+      const endChanged = enTxt != null && enTxt !== origEnd.replace('T', ' ');
+      if (startChanged && stR.valid) {
+        if (stR.structured) it.data.start = U.stamp(stR.date, stR.time);
+        else {
+          const d = stR.nlp.date || origStart.slice(0, 10);
+          it.data.start = U.stamp(d, stR.nlp.start);
         }
       }
-      const en = v('end');
-      if (en) {
-        const pe = DS.parseNLP(en, 'event');
-        if (pe && pe.start) {
-          const dEnd = pe.date || it.data.end.slice(0, 10);
-          const endStamp = U.stamp(dEnd, pe.start);
-          if (U.durMin(it.data.start, endStamp) > 0) { it.data.end = endStamp; it.__dur = U.durMin(it.data.start, endStamp); }
-        }
+      if (endChanged && enR.valid) {
+        const e0 = enR.structured ? U.stamp(enR.date, enR.time) : U.stamp(enR.nlp.date || origEnd.slice(0, 10), enR.nlp.start);
+        if (U.durMin(it.data.start, e0) > 0) { it.data.end = e0; it.__dur = U.durMin(it.data.start, e0); }
+      } else if (startChanged && it.data.start !== origStart) {
+        const dur = Math.max(15, U.durMin(origStart, origEnd));
+        it.data.end = U.stampAddMin(it.data.start, dur);
+        it.__dur = dur;
       }
       it.data.loc = v('loc') || '';
     } else if (it.kind === 'alloc') {
       const occ = v('occ'); if (occ) it.occDate = occ;
       const txt = v('alloc');
-      if (txt) {
-        /* "YYYY-MM-DD HH:MM–HH:MM" as shown; parse tolerantly */
-        const m = txt.match(/(\d{4}-\d{2}-\d{2})?\s*(\d{1,2}:\d{2})[–-](\d{1,2}:\d{2})/);
-        if (m) {
-          const d = m[1] || it.data.date || S.browse;
-          /* if the start moves onto another date, an end earlier than the start is
-             next-day midnight; an end later than the start stays on that date */
-          const endDate = it.data.endDate && U.mins(m[3]) <= U.mins(m[2]) ? U.addD(d, 1) : U.mins(m[3]) <= U.mins(m[2]) ? U.addD(d, 1) : d;
-          it.data.date = d; it.data.start = m[2]; it.data.end = m[3]; it.data.endDate = endDate;
-        }
+      const p = parseAllocInput(txt);
+      if (p.valid) {
+        const d = p.date || it.data.date || S.browse;
+        /* U166: the end date is explicit when shown; otherwise an end earlier than
+           the start means the next day, and a later end stays on that date. */
+        const endDate = p.endDate || (U.mins(p.end) <= U.mins(p.start) ? U.addD(d, 1) : d);
+        it.data.date = d; it.data.start = p.start; it.data.end = p.end; it.data.endDate = endDate;
       }
     } else {
       const due = v('due');
       if (due != null) {
-        if (/无|不/.test(due)) it.data.due = { hasTime: false, date: null, time: null }; /* R43: clear is real */
-        else {
-          const parsed = DS.parseNLP(due, null);
-          if (parsed && parsed.date) it.data.due = { hasTime: !!parsed.start, date: parsed.date, time: parsed.start || null };
-          /* otherwise validation already refused the value */
-        }
+        const p = parseDueInput(due);
+        if (p.none) it.data.due = { hasTime: false, date: null, time: null }; /* R43: clear is real */
+        else if (p.valid) it.data.due = { hasTime: !!p.hasTime, date: p.date, time: p.hasTime ? p.time : null };
+        /* otherwise validation already refused the value */
       }
     }
   }
@@ -375,42 +427,36 @@
       if (titleEl && !String(titleEl.value || '').trim()) msg = '标题不能为空；请填写标题，或点右侧 × 去掉这一项。';
       if (!msg && it.kind === 'event') {
         const st = card.querySelector('[data-field="start"]').value.trim();
-        const parsed = DS.parseNLP(st, 'event');
-        if (!parsed || !parsed.start) msg = '时间需要包含具体时刻，例如「明天 15:00」。';
+        const stR = parseTimeInput(st);
+        if (!stR.valid) msg = stR.reason;
         if (!msg) {
-          /* U44: judge the NEW start the user typed, not the old proposal value. */
-          const startStamp = U.stamp(parsed.date || it.data.start.slice(0, 10), parsed.start);
+          /* U44/U163: judge the NEW start the user typed, never the old proposal. */
+          const startStamp = U.stamp(stR.date, stR.time);
           const en = card.querySelector('[data-field="end"]').value.trim();
-          const pe = DS.parseNLP(en, 'event');
-          if (!pe || !pe.start) msg = '结束时间需要包含具体时刻，例如「明天 16:00」。';
-          else if (U.durMin(startStamp, U.stamp(pe.date || it.data.end.slice(0, 10), pe.start)) <= 0) msg = '结束需要晚于开始。';
+          const enR = parseTimeInput(en);
+          if (!enR.valid) msg = enR.reason;
+          else if (U.durMin(startStamp, U.stamp(enR.date, enR.time)) <= 0) msg = '结束需要晚于开始。';
         }
       }
       if (!msg && it.kind === 'alloc') {
-        /* U43: validate the value the user actually sees. A blank or unparseable
-           field must block the write — never fall through to the old valid time. */
+        /* U43/U166/U167: validate the value the user actually sees. A blank or
+           unparseable field must block the write — never fall through to the old
+           valid time. Date/time legality is checked by the shared plan validator. */
         const raw = card.querySelector('[data-field="alloc"]').value.trim();
-        const parsed = raw.match(/(\d{4}-\d{2}-\d{2})?\s*(\d{1,2}:\d{2})[–-](\d{1,2}:\d{2})/);
-        if (!raw) msg = '计划时间不能为空；请填写如「2026-12-01 09:00–10:00」。';
-        else if (!parsed) msg = '计划时间无法解析；请填写如「2026-12-01 09:00–10:00」。';
+        const p = parseAllocInput(raw);
+        if (!p.valid) msg = p.reason;
         if (!msg) {
-          const d0 = parsed[1] || it.data.date;
-          const s0 = parsed[2];
-          /* a 00:00 end in an HH:MM–HH:MM range means midnight of the next day */
-          const e0 = parsed[3];
-          const endDate = U.mins(e0) <= U.mins(s0) ? U.addD(d0, 1) : d0;
-          it.data.date = d0; it.data.start = s0; it.data.end = e0; it.data.endDate = endDate;
-          if (!DS.allocValid({ date: it.data.date, start: it.data.start, end: it.data.end, endDate: it.data.endDate })) msg = '计划时间无效：结束需要晚于开始。';
+          const d0 = p.date || it.data.date;
+          const endDate = p.endDate || (U.mins(p.end) <= U.mins(p.start) ? U.addD(d0, 1) : d0);
+          if (!DS.allocValid({ date: d0, start: p.start, end: p.end, endDate })) msg = '计划时间无效：日期或时刻不合法，或结束没有晚于开始。';
         }
         const t0 = DS.todo(it.forId);
         if (!msg && t0 && t0.repeat && !it.occDate) msg = '这是重复待办，请选择这一次的日期。';
       }
       if (!msg && it.kind === 'todo') {
         const due = card.querySelector('[data-field="due"]').value.trim();
-        if (!/无|不/.test(due)) {
-          const parsed = DS.parseNLP(due, null);
-          if (!parsed || !parsed.date) msg = '截止需要包含日期，例如「明天 18:00」；无截止请填「无」。';
-        }
+        const p = parseDueInput(due);
+        if (!p.valid) msg = p.reason;
       }
       if (err) err.textContent = msg;
       if (msg) ok = false;

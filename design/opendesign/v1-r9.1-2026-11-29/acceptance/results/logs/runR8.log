@@ -1,0 +1,51 @@
+PASS R11-A 删除日历写失败：内容/父子/回收站/默认日历/草稿/磁盘都回到操作前，且不提示成功 {"rows":1,"_phase":3,"trashClicked":true,"dialogs":1,"trashConfirmed":true,"btns":["","个人","工作","家事","健康","生活","学习","取消"],"before":{"todos":24,"events":12,"cals":7,"trash":2,"def":"r11a-cal","cal":true,"diskDef":"r11a-cal","diskTodos":24,"calComposer":"r11a-cal"},"after":{"todos":24,"events":12,"cals":7,"trash":2,"def":"r11a-cal","cal":true,"diskDef":"r11a-cal","diskTodos":24,"calComposer":"r11a-cal"},"msgs":["本地存储写入失败：本次修改只保留在当前页面，刷新会丢失。请检查浏览器存储权限或空间。","本地存储写入失败：没有删除日历，内容与默认日历保持原样。请检查浏览器存储权限后重试。"],"ov":false,"msgsAll":["本地存储写入失败：本次修改只保留在当前页面，刷新会丢失。请检查浏览器存储权限或空间。","本地存储写入失败：没有删除日历，内容与默认日历保持原样。请检查浏览器存储权限后重试。",""]}
+PASS R11-B 开启重复后写失败撤销：规则保持开启（完整字段回滚），提示写入失败 {"on":{"rep":"{\"freq\":\"daily\",\"interval\":1,\"byWeekday\":[],\"until\":null,\"count\":null}","occStart":"2026-11-30"},"after":{"rep":"{\"freq\":\"daily\",\"interval\":1,\"byWeekday\":[],\"until\":null,\"count\":null}","occStart":"2026-11-30","done":false,"doneAt":null},"msgs":["本地存储写入失败：撤销没有生效，重复规则保持现状"],"hit":true}
+PASS R11-C 关闭重复后又有完成：旧撤销拒绝覆盖（done 字段参与冲突判断） {"repeat":null,"done":true,"msgs":["重复规则之后又被修改；撤销会覆盖它，因此不再可用"]}
+PASS R11-D 单次日程删除后撤销写失败：EXDATE 保持，提示失败 {"lasted":["2026-12-07"],"now":["2026-12-07"],"msgs":["本地存储写入失败：撤销没有生效，本次仍保持删除状态"],"d":"2026-12-07"}
+PASS R11-E 普通待办撤销完成：清除原位记录，模型回到未完成，不重复行 {"pinned":true,"afterUndo":false,"done":false,"rows":1,"msgs":[]}
+PASS R11-E 重复实例撤销完成：实例回到未完成且原位记录清除 {"occDone":false,"recent":false}
+PASS R11-F 每日重复跨两日：首日一条、次日一条（U123 只测了次日） {"y":["2026-11-29"],"t":["2026-11-29","2026-11-30"],"yN":1,"tN":2,"wdY":7,"wdT":7}
+PASS U135 全部列表完成普通待办：留在原组、完成态、仅一行、5秒窗口内不重复 {"grpBefore":"today","groups":["today"],"count":1,"doneRow":true,"doneGroup":1}
+PASS U135 5秒后：原位记录消失，按 showDone 归入已完成 {"count":1,"groups":["done"]}
+PASS U136 桌面 Today：原位 1 行，已完成组排除同一实例（总计 1 行） {"rows":1,"doneGroupRows":0,"doneCount":["已完成2"]}
+PASS U137 截止页未来日期完成：行携带独立 viewDate=浏览日，原位保留，完成日仍是今天 {"viewBefore":"2026-12-05","viewAfter":"2026-12-05","count":1,"doneAt":"2026-11-30","browse":"2026-12-05"}
+PASS U138 桌面 Today 昨天的遗漏实例：只完成昨天，原位在遗漏组且仅一行 {"occ":"2026-11-29","view":"2026-11-30","yDone":true,"todayDone":false,"groups":["missed"],"count":1}
+PASS U138 手机 Today 昨天的遗漏实例：只完成昨天，原位在遗漏组且仅一行 {"occ":"2026-11-29","view":"2026-11-30","yDone":true,"todayDone":false,"groups":["missed"],"count":1}
+PASS U139 手机已完成重复行：取消完成直接作用当天实例，不弹选择器 {"occ":"2026-11-30","cleared":true,"picker":false}
+PASS U140 普通计划从今天拖到明天：目标日自由变化、时长保持；跨日后半段被明确拒绝 {"payload":"alloc:u140:u140-a:2026-11-30","d1":"2026-12-01","d0":"2026-11-30","moved":{"date":"2026-12-01","start":"09:00","end":"10:00","endDate":null,"occDate":null},"payload2":"alloc:u140x:u140-b:2026-12-01","tail":{"date":"2026-11-30","start":"23:00","end":"01:00","endDate":"2026-12-01"},"msgs":["计划已移动","跨日计划的后半段不能单独拖动；请拖动开始那天的分段，或在详情里改时间"]}
+PASS U141 跨日日程首段可移动、后半段拒绝，显示日与实例身份分离 {"payload":"event:u141:2026-11-30","payload2":"event:u141:2026-12-01","movedStart":"2026-11-30T09:00","after":"2026-11-30T09:00","msgs":["已移动「U141 跨日」到 11/30 09:00","跨日日程的后半段不能单独拖动；请拖动开始那天的分段，或直接改时间"],"blkdate":"2026-11-30","evdate":"2026-11-30","tailDay":"2026-12-01"}
+PASS U142 连续移动两次后撤销第一次：保留第二次的位置并说明冲突 {"second":"2026-12-02","after":"2026-12-02","msgs":["已移动「U142 日程」到 12/2 09:00","撤销没有执行：日程之后又被移动或调整；当前状态保持不变"]}
+PASS U143 取消计划→完成待办→撤销取消：不恢复已完成对象的未来计划 {"removedNow":0,"done":true,"allocs":0,"msgs":["已完成「U143 计划」","这条待办（这次实例）已完成；撤销不会恢复未来的计划"]}
+PASS U144/U145 窗口外的长间隔系列：远跳入口始终存在，非实例日说明并定位最近实例 {"hasJump":true,"headText":"第 1/1 页 · 共 1 个可操作实例跳到","note":"完成哪一次？完成与取消完成按实例记录；已完成的过去实例也可以在这里取消。第 1/1 页 · 共 2 个可操作实例跳到「2030-02-28」不是这个系列的实例。已定位到最近的可用实例 2 月 29 日。2 月 29 日 · 周二未来 · 未完成2 月 29 日 · 周日未来 · 未完成关闭","picks":["2028-02-29","2032-02-29"]}
+PASS U146 三年间隔按规则算出真实下一实例；已结束的系列回落到历史实例 {"next":"2033-01-05","none":"2026-01-02"}
+PASS U147 普通转重复：真实入口下计划仍关联真实实例（无归属计划不复现） {"_phase":1,"confirm":false,"confirmText":null,"rule":"monthly","allocs":1,"occ":"2026-12-30","valid":true,"confirmShown":false}
+PASS U148 撤销删除日程时按当前回收站条目恢复：已删标签不复活，其余关联保留 {"tags":["tg-u148b"],"tagExists":false,"tag2":true,"inTrash":false}
+PASS U149 恢复后编辑标题再撤销恢复：拒绝并保留新编辑 {"title":"U149 恢复后新标题","msgs":["已移到回收站「U149 恢复后编辑」","恢复之后对象已有新的编辑或计划；撤销会丢掉这些内容，因此不再可用"],"trashN":2}
+PASS U150 恢复后再次删除：旧撤销恢复失效，不会生成第二个回收站条目 {"live":false,"trashN":1,"msgs":["已移到回收站「U150 恢复后再删」","恢复之后对象已被再次删除或移走；旧的撤销不再可用"]}
+PASS U151 标签删除撤销按 id 在当前活跃/回收站定位：恢复本次关联 {"tagExists":true,"tags":["tg-u151"],"where":"trash"}
+PASS U152 永久删除写失败：回收站条目与顺序完全保持，提示失败 {"before":["tr-mx34qq5r-8","tr-mx34qq51-6","tr1","tr2"],"after":["tr-mx34qq5r-8","tr-mx34qq51-6","tr1","tr2"],"msgs":["本地存储写入失败：本次修改只保留在当前页面，刷新会丢失。请检查浏览器存储权限或空间。","本地存储写入失败：没有永久删除，回收站保持原样"]}
+PASS U153 整库回滚替换对象图后，旧完成撤销重新解析当前对象并生效 {"done":false,"diskDone":false,"c":false,"msgs":[]}
+PASS U154/U155 畸形备份被拒绝，不抛异常、不改当前数据 {"rejected":true,"kinds":{"nullBad":true,"remBad":false,"legacyBad":true},"text":"备份无法恢复这个文件不是完整的 R9.1 备份。当前数据没有被修改。问题1归一化后出现重复的对象 id：t1（旧子任务迁移冲突）关闭","unchanged":true}
+PASS U156 纯导航不使恢复撤销失效；真实业务编辑则拒绝覆盖 {"back":true,"sigStable":true,"stillNew":true,"msgs":["恢复之后已经有了新的修改；撤销恢复会覆盖这些修改，因此不再可用"]}
+PASS U157/U160 ICS 预览明确指出不支持的规则（MONTHLY;BYDAY、小数 interval） {"p1":[],"p3":[],"u1":["BYDAY 仅支持每周重复"],"u3":["INTERVAL=1.5"],"n1":1,"n3":1}
+PASS U158 UTC 周一 23:30 的周规则转到本地后，BYDAY 跟随本地星期二 {"start":"2026-12-01T07:30","byWeekday":[2],"occStart":"2026-12-01","wdLocal":2}
+PASS U159 ICS COMPLETED 被读取（不再假设完成日=今天） {"status":"COMPLETED","completed":{"date":"2026-11-18","time":"09:00","hasTime":true,"utc":true},"problems":[]}
+PASS U159 实际导入后 doneAt 是文件里的完成日（本地转换），不是今天 {"doneAt":"2026-11-18","done":true,"today":"2026-11-30"}
+PASS U162 AI 纯日期截止：结构 hasTime=false + 真实日期（不因无时刻被拒绝） {"kind":"todo","due":{"hasTime":false,"date":"2026-12-01","time":null},"text":"创建待办「交报告」 截止 明天 · 个人"}
+PASS U163/U164/U165 结构化时间严格往返；非法日期/时刻明确报错、不取模不进位 {"st1":{"valid":true,"structured":true,"date":"2026-12-10","time":"15:00","hasTime":true},"st2":{"valid":false,"structured":true,"reason":"日期「2026-02-30」不存在"},"st3":{"valid":false,"structured":true,"reason":"时刻需要在 00:00–23:59 之间"},"nlpBad":{"timeError":"时刻「25:70」无效；需要在 00:00–23:59 之间","start":null},"nlpBadD":{"dateError":"日期「2027-02-30」不存在","date":null}}
+PASS U166 跨日日程保留完整起止日期（结束在次日，不被静默缩短） {"start":"2026-12-10T23:00","end":"2026-12-11T00:00","text":"创建日程「创建跨日日程 到」 下周四 23:00–00:00 · 个人"}
+PASS U166 AI 计划多日区间：编辑后的结束日期原样写入并持久化（不被缩短为同日） {"shown":"2026-12-10 23:00–2026-12-12 01:00","alloc":{"date":"2026-12-10","start":"23:00","end":"01:00","endDate":"2026-12-12"},"disk":{"date":"2026-12-10","start":"23:00","end":"01:00","endDate":"2026-12-12"}}
+PASS U167 allocValid 拒绝非法日期/时刻/负时长，保留合法跨夜 {"badDate":false,"badClock":false,"noEnd":false,"crossNight":true,"good":true}
+PASS U168 手机 sheet 字段打开真实选择器，取消后返回同一草稿（未覆盖原 handler） {"_phase":1,"field":"due","fields":["due","alloc","priority","repeat","tags","remind","attach"],"opened":true,"sheetBack":true,"title":"U168 手机草稿","draftOpen":true}
+PASS U169 关闭后继续草稿：显式回到所属工作区并重开手机 sheet，字段保持 {"saved":true,"view":"today","mobTab":"today","sheet":true,"title":"U169 跨工作区","open":true}
+PASS U170 组合输入 Esc 不关闭 sheet；真实 Esc 关闭但保留草稿 {"before":true,"afterIme":true,"afterEsc":false,"title":"U169 跨工作区","open":false}
+PASS U171 标签搜索输入保留 DOM/焦点/光标，仅更新结果 {"same":true,"focused":true,"caret":2,"value":"U1","availHasNew":true}
+PASS U172 新建日历 Enter：组合输入不提交，真实 Enter 只创建一次 {"afterIme":6,"calAdded":true,"total":7,"misc":{"aux":"settings","open":true,"sec":"calendar","view":"me","calnew":true,"pager":"pager","first":"page settings-page"}}
+PASS U173 结束日期不得早于真实系列开始（min 绑定开始日，非法值阻止保存并说明） {"_phase":1,"min":"2026-11-30","applied":null,"errText":"结束日期不能早于系列开始 11 月 30 日。","stay":true}
+PASS U174 纯提醒意图：保留提前分钟，不虚构时间/计划 {"p1":[{"kind":"remind","kindLabel":"提醒","text":"为「写论文第三章」加提醒：提前 30 分钟","forId":"t1","remindMin":30}],"p2":[{"kind":"warn","kindLabel":"提醒","text":"想为哪条待办提醒？没有找到匹配的待办，也没有可用的定时锚点；相对提醒需要一条带时刻截止的目标，也可以改用绝对时间的提醒。"}]}
+PASS U163 审核不改直接确认：12/10 15:00 的日程保留完整起止日期并按已保存数据持久化 {"shown":{"start":"2026-12-10 15:00","end":"2026-12-10 16:00"},"made":true,"start":"2026-12-10T15:00","end":"2026-12-10T16:00","title":"开产品评审","diskStart":"2026-12-10T15:00","diskEnd":"2026-12-10T16:00","id":"e-mx34qs2m-d"}
+PASS U163 审核同时改起止：以字段里的结构化值为准（16:00–18:00） {"start":"2026-12-10T16:00","end":"2026-12-10T18:00","title":"产品评审","shown":{"s":"2026-12-10 16:00","e":"2026-12-10 18:00"}}
+PASS U163 审核里把结构化截止改成空白：明确报错、阻止写入、卡片与输入保留（回归项） {"errShown":true,"stillOpen":true,"wrote":false,"title":"明天交报告","itemState":{"hasTime":false,"date":"2026-12-01","time":null}}
+PASS cleanup: dataset usable, no orphan dialog {"todos":24,"cals":6,"defOk":true,"ov":false}
+SUMMARY {"pass":49,"fail":0}
+ERRORS []

@@ -335,7 +335,7 @@
           '<button type="button" data-end="1" class="' + (st.until ? 'on' : '') + '">指定日期</button>' +
           '<button type="button" data-end="2" class="' + (st.count ? 'on' : '') + '">指定次数</button>' +
           (st.until ? '<span class="until">至 ' + esc(U.md(st.until)) + '</span>' : '') + '</div>' +
-          (st.until ? '<div style="margin-top:8px"><input type="date" class="tinput" data-until value="' + st.until + '" min="' + U.TODAY + '"></div>' : '') +
+          (st.until ? '<div style="margin-top:8px"><input type="date" class="tinput" data-until value="' + st.until + '" min="' + baseDate + '"></div>' : '') +
           (st.count ? '<div class="rep-row-lite" style="margin-top:8px"><label>共</label><input class="tinput num" type="number" min="1" max="999" step="1" value="' + st.count + '" data-count><label>次</label></div>' : '') : '') +
         (err ? '<div class="field-err" role="alert">' + esc(err) + '</div>' : '') +
         '<div class="ok-note">重复的标题、日历、优先级、标签属于整个系列；完成某一次只影响那一次。</div>';
@@ -394,8 +394,15 @@
               count = posInt(cnEl ? cnEl.value : st.count, 1, 999);
               if (count == null) { paint('重复次数需要 1–999 的正整数。'); return; }
             }
+            /* U173: the end date is judged against the REAL series start, never
+               against today. An end before the start would produce no instance. */
+            if (st.until && st.until < baseDate) { paint('结束日期不能早于系列开始 ' + U.md(baseDate) + '。'); return; }
+            const nextRep = { freq: st.freq, interval: iv, byWeekday: st.freq === 'weekly' ? st.byWeekday.slice() : [], until: st.until || null, count: count };
+            let hasOcc = false;
+            DS.walkOccurrences(nextRep, baseDate, st.until || null, () => { hasOcc = true; return false; });
+            if (!hasOcc) { paint('按当前规则，从系列开始日之后没有实际实例；请调整重复方式或结束日期。'); return; }
             close();
-            apply({ freq: st.freq, interval: iv, byWeekday: st.freq === 'weekly' ? st.byWeekday.slice() : [], until: st.until || null, count: count });
+            apply(nextRep);
           };
         },
       });
@@ -500,46 +507,50 @@
   /* ---------- Priority ---------- */
   DS.setPriority = function (todo, p) { todo.priority = p; DS.persist(); DS.render(); };
 
-  /* ---------- Tag editor — draft selection, Apply writes ---------- */
+  /* ---------- Tag editor — draft selection, Apply writes ----------
+     U171: the search input is built ONCE. Typing only refreshes the two result
+     rows, so focus, caret and an active IME composition survive; compositionend
+     refreshes the results again for the committed text. */
   DS.tagEditor = function (currentIds, apply) {
     let chosen = (currentIds || []).slice();
     let q = '';
-    const paint = () => {
-      const avail = DS.D.tags.filter((t) => !chosen.includes(t.id) && (!q || t.name.includes(q)));
-      DS.dialog({
-        title: '标签',
-        width: 372,
-        body: '<div class="tagrow" style="padding:0 0 10px">' + (chosen.length ? chosen.map((id) =>
-          '<span class="chip">' + '<span class="sw" style="background:' + DS.tagCol(id) + '"></span>' + esc(DS.tagName(id)) +
-          '<button class="x" type="button" data-rm="' + esc(id) + '" aria-label="移除 ' + esc(DS.tagName(id)) + '">' + I('x', 10) + '</button></span>').join('') +
-          '<span class="hint">取消不会改变对象</span>' : '<span class="hint">还没有标签</span>') + '</div>' +
-          '<label class="srch"><span class="lb">搜索或新建</span><input data-q placeholder="标签名" value="' + esc(q) + '"></label>' +
-          '<div class="tagrow" style="margin-top:10px">' +
-          avail.map((t) => '<button class="chip pick" type="button" data-add="' + esc(t.id) + '"><span class="sw" style="background:' + t.color + '"></span>' + esc(t.name) + '</button>').join('') +
-          (q && !DS.D.tags.some((t) => t.name === q) ? '<button class="chip pick dashed" type="button" data-new>+ 新建「' + esc(q) + '」</button>' : '') + '</div>',
-        foot: '<button class="btn" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>应用</button>',
-        onMount: (root, close) => {
-          const inp = root.querySelector('[data-q]');
-          inp.oninput = () => {
-            q = inp.value.trim();
-            const pos = inp.selectionStart;
-            paint();
-            const el = document.querySelector('[data-q]');
-            if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) { /* ignored */ } }
-          };
-          root.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { chosen = chosen.filter((x) => x !== b.dataset.rm); paint(); });
-          root.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { chosen.push(b.dataset.add); q = ''; paint(); });
-          const nw = root.querySelector('[data-new]');
+    let composing = false;
+    const chipOf = (id) => '<span class="chip"><span class="sw" style="background:' + DS.tagCol(id) + '"></span>' + esc(DS.tagName(id)) +
+      '<button class="x" type="button" data-rm="' + esc(id) + '" aria-label="移除 ' + esc(DS.tagName(id)) + '">' + I('x', 10) + '</button></span>';
+    DS.dialog({
+      title: '标签',
+      width: 372,
+      body: '<div class="tagrow" style="padding:0 0 10px" data-chosen></div>' +
+        '<label class="srch"><span class="lb">搜索或新建</span><input data-q placeholder="标签名" aria-label="搜索标签"></label>' +
+        '<div class="tagrow" style="margin-top:10px" data-avail></div>',
+      foot: '<button class="btn" type="button" data-c>取消</button><div class="sp"></div><button class="btn primary" type="button" data-ok>应用</button>',
+      onMount: (root, close) => {
+        const inp = root.querySelector('[data-q]');
+        const chosenEl = root.querySelector('[data-chosen]');
+        const availEl = root.querySelector('[data-avail]');
+        const renderLists = () => {
+          chosenEl.innerHTML = chosen.length
+            ? chosen.map(chipOf).join('') + '<span class="hint">取消不会改变对象</span>'
+            : '<span class="hint">还没有标签</span>';
+          const avail = DS.D.tags.filter((t) => !chosen.includes(t.id) && (!q || t.name.includes(q)));
+          availEl.innerHTML = avail.map((t) => '<button class="chip pick" type="button" data-add="' + esc(t.id) + '"><span class="sw" style="background:' + t.color + '"></span>' + esc(t.name) + '</button>').join('') +
+            (q && !DS.D.tags.some((t) => t.name === q) ? '<button class="chip pick dashed" type="button" data-new>+ 新建「' + esc(q) + '」</button>' : '');
+          chosenEl.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { chosen = chosen.filter((x) => x !== b.dataset.rm); renderLists(); });
+          availEl.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { chosen.push(b.dataset.add); q = ''; inp.value = ''; renderLists(); });
+          const nw = availEl.querySelector('[data-new]');
           if (nw) nw.onclick = () => {
             const t = { id: DS.uid('tg'), name: q, color: '#5F7183' };
-            DS.D.tags.push(t); DS.persist(); chosen.push(t.id); q = ''; paint();
+            DS.D.tags.push(t); DS.persist(); chosen.push(t.id); q = ''; inp.value = ''; renderLists();
           };
-          root.querySelector('[data-c]').onclick = () => close(true);
-          root.querySelector('[data-ok]').onclick = () => { close(); apply(chosen.slice()); };
-        },
-      });
-    };
-    paint();
+        };
+        inp.oninput = () => { q = inp.value.trim(); if (!composing) renderLists(); };
+        inp.addEventListener('compositionstart', () => { composing = true; });
+        inp.addEventListener('compositionend', () => { composing = false; q = inp.value.trim(); renderLists(); });
+        renderLists();
+        root.querySelector('[data-c]').onclick = () => close(true);
+        root.querySelector('[data-ok]').onclick = () => { close(); apply(chosen.slice()); };
+      },
+    });
   };
 
   /* ---------- Attachment editor (draft / direct) ---------- */

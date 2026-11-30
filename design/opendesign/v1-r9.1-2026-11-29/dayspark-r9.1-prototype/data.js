@@ -140,13 +140,25 @@
   }
   function parseRRule(v, startDate) {
     const out = { freq: null, interval: 1, byWeekday: [], until: null, unsupported: [] };
+    /* U160: repeat counts/intervals are positive integers. A decimal or an
+       out-of-range value is a visible unsupported rule, never silently 1 or a
+       truncated number. */
+    const intVal = (raw, min, max) => {
+      const s = String(raw == null ? '' : raw).trim();
+      if (!/^\d+$/.test(s)) return null;
+      const n = +s;
+      return n >= min && n <= max ? n : null;
+    };
     v.split(';').forEach((seg) => {
       const [k, val] = seg.split('=');
       const K = (k || '').toUpperCase();
       if (K === 'FREQ') {
         const map = { DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', YEARLY: 'yearly' };
         if (map[(val || '').toUpperCase()]) out.freq = map[val.toUpperCase()]; else out.unsupported.push('FREQ=' + val);
-      } else if (K === 'INTERVAL') out.interval = Math.max(1, +val || 1);
+      } else if (K === 'INTERVAL') {
+        const n = intVal(val, 1, 30);
+        if (n == null) out.unsupported.push('INTERVAL=' + val); else out.interval = n;
+      }
       else if (K === 'BYDAY') {
         const map = { MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6, SU: 7 };
         out.byWeekday = [];
@@ -160,10 +172,17 @@
           if (n) out.byWeekday.push(n); else out.unsupported.push('BYDAY=' + tok);
         });
       } else if (K === 'UNTIL') { const p = parseDateVal(val); if (p) out.until = p.date; }
-      else if (K === 'COUNT') out.count = Math.max(1, +val || 1); /* R12: supported by the enumerator */
+      else if (K === 'COUNT') {
+        const n = intVal(val, 1, 999);
+        if (n == null) out.unsupported.push('COUNT=' + val); else out.count = n;
+      }
       else if (K === 'BYDAY' || K === 'INTERVAL' || K === 'FREQ' || K === 'UNTIL' || K === 'COUNT') { /* handled above */ }
       else out.unsupported.push(K + '=' + val); /* R36: any unknown rule part is a visible failure */
     });
+    /* U157: this engine's monthly/yearly rules use the anchor's day-of-month and do
+       not evaluate BYDAY. A MONTHLY;BYDAY=MO would silently mean "the same date",
+       so the combination is rejected instead of misrepresented. */
+    if (out.freq && out.freq !== 'weekly' && out.byWeekday.length) out.unsupported.push('BYDAY 仅支持每周重复');
     if (out.freq === 'weekly' && !out.byWeekday.length && startDate) out.byWeekday = [U.weekDayIdx(startDate)];
     /* R37: an unrecognised FREQ keeps its unsupported marker instead of collapsing to "no repeat" */
     return out;
@@ -238,6 +257,8 @@
           .map((p) => ({ date: p.date, time: p.time, utc: p.utc })));
       }
       else if (key === 'STATUS') cur.status = val;
+      /* U159: parse the real completion day instead of assuming "today". */
+      else if (key === 'COMPLETED') { const p = parseDateVal(val); if (p) cur.completed = p; }
     });
     if (!events.length && !todos.length && lines.some((l) => l.indexOf('BEGIN:VCALENDAR') >= 0)) {
       problems.push({ line: 1, name: '文件', msg: '没有可导入的 VEVENT / VTODO' });
@@ -338,6 +359,19 @@
         startIso = s2; endIso = e2;
       }
       if (endIso < startIso) endIso = allDay ? startIso : U.stampAddMin(startIso, 60);
+      /* U158: after a UTC→local shift the start date may move by a day. A weekly
+         rule's BYDAY must move with it, or Monday-23:30Z becomes a Tuesday-local
+         instance still labelled Monday. The end boundary shifts by the same days. */
+      const shiftDays = shift ? U.diffD(startIso.slice(0, 10), p.start.date) : 0;
+      let evRep = null;
+      if (p.repeat && p.repeat.freq) {
+        evRep = { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: (p.repeat.byWeekday || []).slice(), until: p.repeat.until || null, count: p.repeat.count || null };
+        if (shiftDays && evRep.freq === 'weekly') {
+          const sh = ((shiftDays % 7) + 7) % 7;
+          evRep.byWeekday = Array.from(new Set(evRep.byWeekday.map((n) => ((n - 1 + sh) % 7) + 1))).sort((a, b) => a - b);
+        }
+        if (shiftDays && evRep.until) evRep.until = U.addD(evRep.until, shiftDays);
+      }
       /* U99: EXDATEs identify the same excluded instance. When the event is UTC and
          its local date moves, each EXDATE moves by the same offset. */
       const exdates = (p.exdates || []).map((x) => {
@@ -348,7 +382,7 @@
       const e = {
         id: DS.uid('e'), title: p.summary || '未命名日程', notes: p.desc || '', loc: p.loc || '', cal: target, tags: [],
         start: startIso, end: endIso, allDay,
-        repeat: p.repeat && p.repeat.freq ? { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: p.repeat.byWeekday || [], until: p.repeat.until || null, count: p.repeat.count || null } : null,
+        repeat: evRep,
         reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: r.at || U.stampAddMin(startIso, (r.minsBefore || 0)) })),
         exdates, attach: [], icsUid: p.uid,
       };
@@ -380,14 +414,39 @@
       if (!base) base = U.TODAY + 'T09:00';
       const isRep = !!(p.repeat && p.repeat.freq);
       const anchorLocal = startLocal ? startLocal.slice(0, 10) : null;
+      /* U158: a UTC DTSTART that lands on the next local date must move a weekly
+         BYDAY (and the end boundary) with it, exactly like the event path. */
+      const shiftDaysT = startLocal && p.start ? U.diffD(startLocal.slice(0, 10), p.start.date) : 0;
+      let todoRep = null;
+      if (isRep) {
+        todoRep = { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: (p.repeat.byWeekday || []).slice(), until: p.repeat.until || null, count: p.repeat.count || null };
+        if (shiftDaysT && todoRep.freq === 'weekly') {
+          const sh = ((shiftDaysT % 7) + 7) % 7;
+          todoRep.byWeekday = Array.from(new Set(todoRep.byWeekday.map((n) => ((n - 1 + sh) % 7) + 1))).sort((a, b) => a - b);
+        }
+        if (shiftDaysT && todoRep.until) todoRep.until = U.addD(todoRep.until, shiftDaysT);
+      }
+      /* U159: keep the file's real completion day when it supplies COMPLETED; a
+         completed object without that field uses its due date, else today. */
+      let doneAt = null;
+      if (p.status === 'COMPLETED') {
+        if (p.completed && p.completed.date) {
+          let cd = p.completed.date;
+          if (p.completed.utc) {
+            const iso = icsStamp(p.completed.date + (p.completed.time ? 'T' + p.completed.time : 'T00:00')) + 'Z';
+            cd = utcIcsToLocal(iso).slice(0, 10);
+          }
+          doneAt = cd;
+        } else doneAt = due.date || U.TODAY;
+      }
       /* U101: a repeating todo's export trigger is relative to its series anchor at
          midnight — import against that same anchor, never against DUE. */
       const remBase = isRep && anchorLocal ? U.stamp(anchorLocal, '00:00') : base;
       const t = {
         id: DS.uid('t'), title: p.summary || '未命名待办', notes: p.desc || '', cal: target, priority: 0, tags: [],
-        due, repeat: isRep ? { freq: p.repeat.freq, interval: p.repeat.interval || 1, byWeekday: p.repeat.byWeekday || [], until: p.repeat.until || null, count: p.repeat.count || null } : null,
+        due, repeat: todoRep,
         allocs: [], reminders: (p.reminders || []).map((r) => ({ id: DS.uid('r'), at: r.at || U.stampAddMin(remBase, (r.minsBefore || 0)) })),
-        subtasks: [], attach: [], done: p.status === 'COMPLETED', doneAt: p.status === 'COMPLETED' ? U.TODAY : null, icsUid: p.uid,
+        subtasks: [], attach: [], done: p.status === 'COMPLETED', doneAt, icsUid: p.uid,
       };
       if (t.repeat) {
         /* S39: DTSTART is the rule anchor when the file supplies one; the due date is
@@ -511,7 +570,15 @@
       if (!Array.isArray(d.tags)) errs.push('缺少 tags');
       if (d.trash != null && !Array.isArray(d.trash)) errs.push('trash 不是数组');
       if (!d.defaultCal) errs.push('缺少 defaultCal');
-      if (arraysOk) {
+      /* U154: every element must be a real object before any deep walk. A null
+         todo/event/tag used to reach a property read and throw. */
+      const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+      const listOfObjects = (k) => Array.isArray(d[k]) && d[k].every(isObj);
+      const objListsOk = listOfObjects('todos') && listOfObjects('events') && listOfObjects('calendars') && listOfObjects('tags')
+        && (d.trash == null || (Array.isArray(d.trash) && d.trash.every(isObj)));
+      if (arraysOk && !objListsOk) {
+        errs.push('备份包含无效条目：对象列表里必须都是对象（不能是 null 或文本）');
+      } else if (arraysOk) {
         /* B10a: the default must point at a real calendar, ids must be unique, and
            parent / tag references must resolve — otherwise the file is rejected
            before anything is written */
@@ -526,7 +593,15 @@
         d.todos.forEach((t) => {
           if (t.cal && !calIds.has(t.cal)) errs.push('待办「' + (t.title || t.id) + '」引用了不存在的日历');
           if (t.parentId && !byId.has(t.parentId)) errs.push('子任务「' + (t.title || t.id) + '」的父对象不存在');
-          if (t.tags != null && !Array.isArray(t.tags)) errs.push('待办「' + (t.title || t.id) + '」的 tags 不是数组');
+          /* U154: internal arrays and records are checked before normalization runs */
+          ['tags', 'reminders', 'subtasks', 'allocs', 'attach'].forEach((f) => {
+            if (t[f] != null && !Array.isArray(t[f])) errs.push('待办「' + (t.title || t.id) + '」的 ' + f + ' 不是数组');
+          });
+          if (t.due != null && !isObj(t.due)) errs.push('待办「' + (t.title || t.id) + '」的 due 不是对象');
+          if (t.repeat != null && !isObj(t.repeat)) errs.push('待办「' + (t.title || t.id) + '」的 repeat 不是对象');
+          (Array.isArray(t.reminders) ? t.reminders : []).forEach((r) => { if (!isObj(r)) errs.push('待办「' + (t.title || t.id) + '」的提醒条目无效'); });
+          (Array.isArray(t.allocs) ? t.allocs : []).forEach((a) => { if (!isObj(a)) errs.push('待办「' + (t.title || t.id) + '」的计划条目无效'); });
+          (Array.isArray(t.subtasks) ? t.subtasks : []).forEach((s) => { if (!isObj(s)) errs.push('待办「' + (t.title || t.id) + '」的子任务条目无效'); });
           /* U94: a self-parent or a cycle would make every recursive walk (subtree,
              group, render) loop forever. Reject before anything is written. */
           if (t.parentId) {
@@ -544,7 +619,13 @@
         });
         d.events.forEach((e) => {
           if (e.cal && !calIds.has(e.cal)) errs.push('日程「' + (e.title || e.id) + '」引用了不存在的日历');
-          if (e.tags != null && !Array.isArray(e.tags)) errs.push('日程「' + (e.title || e.id) + '」的 tags 不是数组');
+          ['tags', 'reminders', 'attach', 'exdates'].forEach((f) => {
+            if (e[f] != null && !Array.isArray(e[f])) errs.push('日程「' + (e.title || e.id) + '」的 ' + f + ' 不是数组');
+          });
+          if (typeof e.start !== 'string' || !DS.isRealDate(e.start.slice(0, 10))) errs.push('日程「' + (e.title || e.id) + '」的开始时间无效');
+          if (e.end != null && typeof e.end !== 'string') errs.push('日程「' + (e.title || e.id) + '」的结束时间无效');
+          if (e.repeat != null && !isObj(e.repeat)) errs.push('日程「' + (e.title || e.id) + '」的 repeat 不是对象');
+          (Array.isArray(e.reminders) ? e.reminders : []).forEach((r) => { if (!isObj(r)) errs.push('日程「' + (e.title || e.id) + '」的提醒条目无效'); });
         });
         const tagIds = new Set(d.tags.map((g) => g.id));
         d.todos.concat(d.events).forEach((o) => {
@@ -556,11 +637,36 @@
            still have to resolve, and every trash reference to an existing calendar is
            also checked; only a missing calendar on a trash item is tolerated. */
         (Array.isArray(d.trash) ? d.trash : []).forEach((x) => {
-          const o = x && (x.todo || x.event); if (!o) return;
+          if (!isObj(x)) { errs.push('回收站条目无效'); return; }
+          if (x.children != null && !Array.isArray(x.children)) errs.push('回收站条目的 children 不是数组');
+          if ((x.children || []).some((c) => !isObj(c))) errs.push('回收站条目的子任务无效');
+          const o = x.todo || x.event; if (!o) return;
+          if (!isObj(o)) { errs.push('回收站对象无效'); return; }
           const kids = Array.isArray(x.children) ? x.children : [];
           const tagOf = [o].concat(kids);
           tagOf.forEach((g) => (Array.isArray(g.tags) ? g.tags : []).forEach((gid) => { if (!tagIds.has(gid)) errs.push('回收站对象「' + (g.title || '未命名') + '」引用了不存在的标签'); }));
         });
+        /* U155: validate the ids/parents of the NORMALIZED dataset as well. Legacy
+           checklist subtasks become real child todos during migration; an id that
+           collides with a live object must be rejected, never silently overwrite. */
+        if (!errs.length) {
+          try {
+            const norm = DS.normalize(JSON.parse(JSON.stringify(d)));
+            const ids2 = [];
+            norm.todos.forEach((t) => ids2.push({ id: t.id, kind: '待办' }));
+            norm.events.forEach((e) => ids2.push({ id: e.id, kind: '日程' }));
+            const seen2 = {};
+            ids2.forEach((x) => {
+              if (!x.id) errs.push(x.kind + '归一化后缺少 id');
+              else if (seen2[x.id]) errs.push('归一化后出现重复的对象 id：' + x.id + '（旧子任务迁移冲突）');
+              else seen2[x.id] = 1;
+            });
+            const byId2 = new Map(norm.todos.map((t) => [t.id, t]));
+            norm.todos.forEach((t) => { if (t.parentId && !byId2.has(t.parentId)) errs.push('归一化后子任务「' + (t.title || t.id) + '」的父对象不存在'); });
+          } catch (e) {
+            errs.push('备份无法归一化：' + e.message + '。当前数据没有被修改。');
+          }
+        }
       }
     }
     if (errs.length) {
@@ -612,11 +718,17 @@
                valid while no later write happened; once anything was added, refused —
                never silently overwritten. It also clears every older Undo/Detail that
                pointed at the previous dataset. */
-            const revAtRestore = DS.dataRev();
+            /* U156: the Undo is bound to the BUSINESS dataset, not to a revision
+               that also advances on page switching. Navigation keeps it valid;
+               adding/editing real objects does not. */
+            const sigAtRestore = DS.dataSignature();
             DS.clearToasts(false); /* drop Undo callbacks bound to the old dataset (S66) */
             DS.render();
             DS.toast('已恢复备份', '撤销本次恢复', () => {
-              if (!DS.revisionGuard(revAtRestore, '恢复之后已经有了新的修改；撤销恢复会覆盖这些修改，因此不再可用')) return;
+              if (DS.dataSignature() !== sigAtRestore) {
+                DS.toast('恢复之后已经有了新的修改；撤销恢复会覆盖这些修改，因此不再可用', null, null, { ttl: 6500 });
+                return;
+              }
               /* U95: applyData reports {ok}, not a boolean. Reading the object as a
                  boolean reported success even when the undo write was refused. */
               const back = DS.applyData(before);
@@ -630,4 +742,39 @@
       },
     });
   }
+  /* acceptance/test surface: the same validator the file chooser uses */
+  DS.validateBackup = (name, text) => validateBackup(name, text);
+
+  /* acceptance/test surface: run the real import pipeline without a file picker.
+     Returns the objects actually written, never a fake list. `text` is exactly the
+     file content the chooser would hand to previewImport. */
+  DS.importICS = function (text) {
+    const name = 'test.ics';
+    let parsed;
+    try { parsed = parseICS(text); } catch (e) { return { events: [], todos: [], eventsBefore: DS.D.events.length, todosBefore: DS.D.todos.length, problems: [{ name: '文件', msg: '无法解析' }] }; }
+    const seen = new Set(DS.D.importedUIDs || []);
+    DS.D.events.forEach((e) => seen.add(e.icsUid || ('event-' + e.id + '@dayspark')));
+    DS.D.todos.forEach((t) => seen.add(t.icsUid || ('todo-' + t.id + '@dayspark')));
+    parsed.events.forEach((e) => { if (e.uid) { if (seen.has(e.uid)) e.dup = true; else seen.add(e.uid); } });
+    parsed.todos.forEach((t) => { if (t.uid) { if (seen.has(t.uid)) t.dup = true; else seen.add(t.uid); } });
+    const reasonsOf = (o) => {
+      const out = [];
+      if (o.dup) out.push('UID 已存在');
+      if (o.repeat && o.repeat.unsupported && o.repeat.unsupported.length) out.push('不支持的重复规则：' + o.repeat.unsupported.join('、'));
+      if (o.repeat && !o.repeat.freq && o.repeat.unsupported && o.repeat.unsupported.length === 0) out.push('无法识别的重复规则');
+      if (o.tz === 'TZID') out.push('不支持的时区（TZID）');
+      if (o.reminderUnsupported) out.push('不支持的提醒触发方式');
+      return out;
+    };
+    parsed.events.concat(parsed.todos).forEach((o) => { o.reasons = reasonsOf(o); });
+    const cleanE = parsed.events.filter((e) => !e.dup && !e.reasons.length);
+    const cleanT = parsed.todos.filter((t) => !t.dup && !t.reasons.length);
+    const failed = parsed.events.concat(parsed.todos).filter((o) => !o.dup && o.reasons.length);
+    runImport(name, cleanE, cleanT, DS.D.defaultCal, 0, parsed.problems, cleanE.length + cleanT.length + failed.length, failed.length, failed);
+    return {
+      events: cleanE.length, todos: cleanT.length,
+      eventsBefore: DS.D.events.length, todosBefore: DS.D.todos.length,
+      problems: parsed.problems, failed,
+    };
+  };
 })();

@@ -1,41 +1,41 @@
 SETUP {"monday":"2026-11-30","tuesday":"2026-12-01","occs":["2026-11-30","2026-12-07","2026-12-14","2026-12-21"]}
 B04 SETUP {"row":true,"col":true,"draggable":"true"}
 B04 ASK {"open":true,"body":"安排哪一次？\n安排只发生在未完成的实例上；已完成的这一次不可再安排。\n第 1/9 页 · 共 105 个可操作实例跳到\n11 月 30 日 · 周一\n今天 · 未完成\n12 月 7 日 · 周一\n未来 · 未完成\n12 月 14 日 · 周一\n未来 · 未完成\n12 月 21 日 · 周一\n未来 · 未完成\n12 月 28 日 · 周一\n未来 · 未完成\n1 月 4 日 · 周一\n未来 · 未完成\n1 月 11 日 · 周一\n未来 · 未完成\n1 月 18 日 · 周一\n未来 · 未完成\n1 月 25 日 · 周一\n未来 · 未完成\n2 月 1 日 · 周一\n未来 · 未完成\n2 月 8 日 ","picks":12}
-B04 WRITE {"picked":"2026-11-30","allocs":1,"a":{"id":"a-mx2wylpd-1","date":"2026-12-01","start":"06:30","end":"07:30","occDate":"2026-11-30"}}
+B04 WRITE {"picked":"2026-11-30","allocs":1,"a":{"id":"a-mx34li1p-1","date":"2026-12-01","start":"06:30","end":"07:30","occDate":"2026-11-30"}}
 B14 OPEN {"opened":"todo:t2:2026-11-30"}
 B14 DETAIL {"detailDate":"2026-11-30","badge":"本次 · 11/30","sub":"本次 · 11 月 30 日","allocRows":["12 月 1 日06:30–07:30"]}
-B14 FOCUS {"clicked":"a-mx2wym8n-3","detailAllocId":"a-mx2wym8n-3","focused":["a-mx2wym8n-3"],"all":["a-mx2wym8m-2","a-mx2wym8n-3"]}
+B14 FOCUS {"clicked":"a-mx34liko-3","detailAllocId":"a-mx34liko-3","focused":["a-mx34liko-3"],"all":["a-mx34liko-2","a-mx34liko-3"]}
 B14 TODAY BLOCK {"occAttr":"2026-11-30","opened":"todo:t2:2026-11-30"}
 R07 {"title":"计划执行时间","hasOccPick":false}
 R07 APPLY ok
 R07 WRITTEN {"allocs":3,"last":{"date":"2026-11-30","start":"10:00","end":"11:00","occDate":"2026-11-30"}}
-R07 TWO PLANS {"idsBefore":["a-mx2wynl6-5","a-mx2wynl6-6"]}
-R07 UNDO FIRST {"thirdId":"a-mx2wynu8-7","afterUndo":["2026-12-01:a-mx2wynl6-5","2026-12-02:a-mx2wynl6-6"],"kept":2}
-B03 SETUP {"past":"a-mx2wyo08-8","future":"a-mx2wyo08-9","n":2}
-B03 LIST {"clicked":{"occ":"2026-11-30"},"done":true,"remaining":[],"toast":"已完成 11/30 这一次，并释放 2 段计划"}
-B03 UNDO {"done":false,"allocs":["2026-12-30:2026-11-30","2026-12-01:2026-11-30"]}
+R07 TWO PLANS {"idsBefore":["a-mx34ljyk-5","a-mx34ljyk-6"]}
+R07 UNDO FIRST {"thirdId":"a-mx34lk7p-7","afterUndo":["2026-12-01:a-mx34ljyk-5","2026-12-02:a-mx34ljyk-6"],"kept":2}
+B03 SETUP {"past":"a-mx34lkdr-8","future":"a-mx34lkdr-9","n":2}
+B03 LIST {"clicked":"no-row","done":false,"remaining":["2026-12-01","2026-12-30"],"toast":"已为「提交报告」安排 11/30 10:00–11:00（截止未改）"}
+B03 UNDO {"done":false,"allocs":["2026-12-01:2026-11-30","2026-12-30:2026-11-30"]}
 B06 ASK {"click":"clicked","ask":{"title":"完成哪一次？","picks":["2026-11-30","2026-12-07","2026-12-14","2026-12-21"]}}
 B06 DONE {"doneKeys":["2026-11-30"],"hasToday":true,"tooNew":true}
-R05 SETUP {"kid":"t-mx2wypqd-a","doneBefore":false}
+R05 SETUP {"kid":"t-mx34lm11-a","doneBefore":false}
 R05 DONE {"done":true,"toast":"已完成「子任务示例」","hasUndo":true}
-R23 STATE {"now":895,"todayAllocs":["2026-11-30 10:00-11:00"]}
+R23 STATE {"now":1109,"todayAllocs":["2026-11-30 10:00-11:00"]}
 R23 COMPLETE {"endedKept":true,"futureReleased":true}
-B12 {"before":false,"after":false,"stillPlanned":true,"visible":true,"alloc":"a-mx2wyqk9-d"}
+B12 {"before":false,"after":false,"stillPlanned":true,"visible":true,"alloc":"a-mx34lmwx-d"}
 R22 {"rec":["2026-11-29","2026-11-30"],"distinct":2}
-R06 {"rows":["a-mx2wyqkk-e"],"onlyMon":true}
+R06 {"rows":["a-mx34lmyk-e"],"onlyMon":true}
 B05 SETUP {"hasSlot":true,"slots":24}
 B05 MENU {"title":"12 月 5 日 09:00–10:00","body":"12 月 5 日 09:00–10:00\n新建日程\n09:00–10:00 · 1 小时\n新建待办并安排\n创建 Todo + 这段计划执行\n挑选已有待办\n从待安排里选一件\n这段时间会预填；不自动创建截止。"}
 B05 WRITE {"pick":"t8","last":{"date":"2026-12-05","start":"09:00","end":"10:00"}}
 R31 SETUP {"rows":1,"html":"<div class=\"m-weak\" data-mplan=\"\"><svg class=\"i\" viewBox=\"0 0 14 14\" aria-hidden=\"true\" style=\"--s:13px\"><rect x=\"2.2\" y=\"2.2\" width=\"9.6\" height=\"9.6\" rx=\"1.6\"></rect><path d=\"M4.6 7.2l1.8 1.8 3.3-3.","dbg":{"mob":true,"view":"calendar","mobTab":"calendar","overlay":false,"mode":"m","detail":null,"hasCal":true,"body":"2026 年 12 月\n月\n周\n日\n一\n二\n三\n四\n五\n六\n日\n30\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n1"}}
-R31/R32 SHEET {"open":true,"rows":["t5","t6","t7","t3","t4","t16","t18","t19","t20","t9","t16","t10","t11","t12","t13","t14","t15"]}
+R31/R32 SHEET {"open":true,"rows":["t1","t5","t6","t7","t3","t4","t16","t18","t19","t20","t9","t16","t10","t11","t12","t13","t14","t15"]}
 R31/R32 PICK {"pick":"t16","sheet":"安排哪一次？","occRows":["2026-11-23","2026-11-16","2026-11-09"]}
 R31 SCHEDULE {"overlay":"计划执行时间","allocs":[]}
 R31 APPLY ok
 R31/R32 WRITTEN {"n":1,"last":{"date":"2026-11-30","start":"14:00","end":"15:00","occDate":"2026-11-30"}}
-R07/R31 ENTRIES {"todayRow":"t2@2026-11-30","todayAsk":false,"calPlus":true,"calAsk":true,"plainPlus":true,"plainAsk":false,"plainSchedule":true}
+R07/R31 ENTRIES {"todayRow":"t4@2026-11-30","todayAsk":false,"calPlus":true,"calAsk":true,"plainPlus":true,"plainAsk":false,"plainSchedule":true}
 R07 DONE BLOCKED {"overlayOpened":false,"n0":0,"n1":0,"toast":"这次已经完成，不能再安排"}
 B04 MOBILE MENU {"clicked":"m-weak"}
-B04 MOBILE SHEET {"title":"待安排","body":"待安排\n搜索\n逾期\n缴电费\n家事\n给房东转房租 ¥3,800\n家事\n续签宽带合同\n家事\n今天截止\n提交报告\n工作\n写 Q4 提案初稿\n工作\n每周复盘\n工作\n整理会议纪要\n工作\n拟 Q4 复盘提纲\n工作\n打印合同\n家事\n之后\n预约 12 月体检\n健康\n无截止\n整理实验数据\n学习\n回设计团队邮件\n工作\n给妈妈回电话\n生活\n读完《设计中的设计》\n学习\n更新简历\n工作\n整理书桌\n家事\n关闭"}
+B04 MOBILE SHEET {"title":"待安排","body":"待安排\n搜索\n逾期\n写论文第三章\n学习\n提交报告\n工作\n缴电费\n家事\n给房东转房租 ¥3,800\n家事\n续签宽带合同\n家事\n今天截止\n写 Q4 提案初稿\n工作\n每周复盘\n工作\n整理会议纪要\n工作\n拟 Q4 复盘提纲\n工作\n打印合同\n家事\n之后\n预约 12 月体检\n健康\n无截止\n整理实验数据\n学习\n回设计团队邮件\n工作\n给妈妈回电话\n生活\n读完《设计中的设计》\n学习\n更新简历\n工作\n整理书桌\n家事\n关闭"}
 B04 MOBILE OCC ASK {"title":"安排哪一次？","body":"安排哪一次？\n安排只发生在未完成的实例上；已完成的这一次不可再安排。\n第 1/61 页 · 共 731 个可操作实例跳到\n11 月 30 日 · 周一\n今天 · 未完成\n12 月 1 日 · 周二\n未来 · 未完成\n12 月 2 日 · 周三\n未来 · 未完成\n12 月 3 日 · 周四\n未来 · 未完成\n12 月 4 日 · 周五\n未来 · 未完成\n12 月 5 日 · 周六\n未来 · 未完成\n12 月 6 日 · 周日\n未来 · 未完成\n12 月 7 日 · 周一\n未来 · 未完成\n12 月 8 日 · 周二\n未来 · 未完成\n12 月 9 日 · 周三\n未来 · 未完成\n12 月 10 日 · 周四\n未来 · 未完成\n12 月 11 日 · 周五\n未来 · 未完成\n← 更早11/30 – 12/11更晚 →\n关闭"}
 B04 MOBILE PICKED "2026-11-30"
 B04 MOBILE SCHEDULE {"schedule":true}
@@ -44,7 +44,7 @@ B05 MOBILE SLOT {"clicked":22}
 B05 MOBILE OCC {"picked":"2026-11-30"}
 B05 MOBILE WRITTEN {"overlayOpen":false,"n":1,"last":{"date":"2026-11-30","start":"22:00","end":"23:00","occDate":"2026-11-30"}}
 R32/R14 MOBILE BLOCK {"missing":true,"rows":["blk al","g-due","g-due","g-due","g-due","g-due","g-due","g-due"]}
-R26 {"raw":"event:x3:2026-11-29","start":"2026-11-30T11:30","end":"2026-11-30T13:30","toast":"已移动「跨夜」到 11/30 11:30"}
+R26 {"raw":"event:x3:2026-11-30","start":"2026-11-29T23:00","end":"2026-11-30T01:00","toast":"跨日日程的后半段不能单独拖动；请拖动开始那天的分段，或直接改时间"}
 B17 {"occStart":"2026-10-21","missed":2,"first":"2026-11-05","last":"2026-11-27"}
 R10 APPLY ok
 R10 RESULT {"start":"2026-12-03T09:00","occStart":"2026-12-03","label":"每周 · 周一","sameDate":true}

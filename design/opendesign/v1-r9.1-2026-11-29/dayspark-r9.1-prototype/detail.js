@@ -213,29 +213,32 @@
         if (occDate) { DS.toast('重复规则属于整个系列；请在系列设置里修改'); return; }
         DS.repeatPicker(t.repeat, (rep) => {
           const wasSeries = !!t.repeat;
-          const snap = {
-            repeat: t.repeat ? JSON.parse(JSON.stringify(t.repeat)) : null,
-            occStart: t.occStart === undefined ? null : t.occStart,
-            occDone: t.occDone === undefined ? null : JSON.parse(JSON.stringify(t.occDone)),
-            archived: t.archivedOccDone === undefined ? null : JSON.parse(JSON.stringify(t.archivedOccDone)),
-            done: !!t.done,
-            doneAt: t.doneAt === undefined ? null : t.doneAt,
-            allocs: JSON.parse(JSON.stringify(t.allocs || [])),
-          };
           const setOrDrop = (obj, key, val) => { if (val === null || val === undefined) delete obj[key]; else obj[key] = val; };
-          const restoreSnap = (x) => {
-            setOrDrop(t, 'repeat', x.repeat ? JSON.parse(JSON.stringify(x.repeat)) : null);
-            setOrDrop(t, 'occStart', x.occStart);
-            setOrDrop(t, 'occDone', x.occDone ? JSON.parse(JSON.stringify(x.occDone)) : null);
-            setOrDrop(t, 'archivedOccDone', x.archived ? JSON.parse(JSON.stringify(x.archived)) : null);
-            if (x.done) { t.done = true; setOrDrop(t, 'doneAt', x.doneAt); } else { t.done = false; delete t.doneAt; }
-            t.allocs = JSON.parse(JSON.stringify(x.allocs));
+          /* R11-B/R11-C: ONE complete field set is used for applying, comparing and
+             rolling back. done/doneAt/archivedOccDone are part of the same snapshot,
+             so a later completion is a real conflict and a refused write restores
+             every field the rule change touched. */
+          const stateOf = (x) => ({
+            repeat: x.repeat ? JSON.parse(JSON.stringify(x.repeat)) : null,
+            occStart: x.occStart === undefined ? null : x.occStart,
+            occDone: x.occDone === undefined ? null : JSON.parse(JSON.stringify(x.occDone)),
+            archived: x.archivedOccDone === undefined ? null : JSON.parse(JSON.stringify(x.archivedOccDone)),
+            done: !!x.done,
+            doneAt: x.doneAt === undefined ? null : x.doneAt,
+            allocs: JSON.parse(JSON.stringify(x.allocs || [])),
+          });
+          const restoreState = (x, s) => {
+            setOrDrop(x, 'repeat', s.repeat ? JSON.parse(JSON.stringify(s.repeat)) : null);
+            setOrDrop(x, 'occStart', s.occStart);
+            setOrDrop(x, 'occDone', s.occDone ? JSON.parse(JSON.stringify(s.occDone)) : null);
+            setOrDrop(x, 'archivedOccDone', s.archived ? JSON.parse(JSON.stringify(s.archived)) : null);
+            if (s.done) { x.done = true; setOrDrop(x, 'doneAt', s.doneAt); } else { x.done = false; delete x.doneAt; }
+            x.allocs = JSON.parse(JSON.stringify(s.allocs || []));
             /* a plan of a plain todo carries no occurrence key at all (same shape the
                model uses), so restoring one never leaves a null marker behind */
-            (t.allocs || []).forEach((a) => { if (a.occDate == null) delete a.occDate; });
+            (x.allocs || []).forEach((a) => { if (a.occDate == null) delete a.occDate; });
           };
-          const stateOf = () => JSON.stringify({ repeat: t.repeat || null, occStart: t.occStart || null, occDone: t.occDone || null, allocs: t.allocs || [] });
-          let removedPlans = [];
+          const snap = stateOf(t);
           let written = null;
 
           const apply = (dropIds) => {
@@ -255,10 +258,11 @@
                   if (occ) t.occDone[occ] = true;
                   t.done = false; delete t.doneAt;
                 } else t.occDone = t.occDone || {};
-                /* U130: every existing plan is linked to a REAL instance — never to
-                   an anchor weekday the rule does not include. */
+                /* U130/U147: every existing plan is linked to a REAL instance — never
+                   to an anchor weekday the rule does not include. A rule that truly
+                   has no instance was resolved with the user before this runs. */
                 (t.allocs || []).forEach((a) => {
-                  const occ = DS.nearestOcc(t, a.date);
+                  const occ = DS.nearestOccFor(rep, t.occStart || (t.due && t.due.date) || U.TODAY, a.date);
                   if (occ) a.occDate = occ; else delete a.occDate;
                 });
               } else {
@@ -281,22 +285,21 @@
               delete t.occDone; delete t.occStart;
             }
             /* R8-E: one commit; a refused write restores every field this touched */
-            if (!DS.persist()) { restoreSnap(snap); DS.render(); return false; }
-            written = stateOf();
+            if (!DS.persist()) { restoreState(t, snap); DS.render(); return false; }
+            written = stateOf(t);
             DS.render();
             return true;
           };
           const undo = () => {
             if (!written) return;
-            if (stateOf() !== written) { DS.toast('重复规则之后又被修改；撤销会覆盖它，因此不再可用', null, null, { ttl: 6500 }); return; }
-            const before = stateOf();
-            const beforeAllocs = JSON.parse(JSON.stringify(t.allocs || []));
-            restoreSnap(snap);
+            /* U153: resolve the live object; a dataset rollback may have replaced it */
+            const cur = DS.todo(t.id);
+            if (!cur) { DS.toast('撤销没有执行：对象已不在当前数据中'); return; }
+            if (JSON.stringify(stateOf(cur)) !== JSON.stringify(written)) { DS.toast('重复规则之后又被修改；撤销会覆盖它，因此不再可用', null, null, { ttl: 6500 }); return; }
+            const before = stateOf(cur);
+            restoreState(cur, snap);
             if (!DS.persist()) {
-              t.allocs = beforeAllocs;
-              /* put the written rule state back verbatim */
-              const w = JSON.parse(before);
-              t.repeat = w.repeat; setOrDrop(t, 'occStart', w.occStart); setOrDrop(t, 'occDone', w.occDone);
+              restoreState(cur, before);
               DS.render();
               DS.toast('本地存储写入失败：撤销没有生效，重复规则保持现状', null, null, { ttl: 7000 });
               return;
@@ -314,6 +317,26 @@
             else if (wasSeries && rep) DS.toast('重复规则已更新', '撤销', undo);
           };
 
+          if (!wasSeries && rep) {
+            /* U147: turning a plain todo into a series uses the same association
+               rule. If the new rule has no real instance for an existing plan, the
+               plan is named and resolved — never left as an active plan with no
+               occurrence behind it. */
+            const start = t.occStart || (t.due && t.due.date) || U.TODAY;
+            const affected = (t.allocs || []).filter((a) => !DS.nearestOccFor(rep, start, a.date));
+            if (affected.length) {
+              const names = affected.map((a) => U.mdShort(a.date) + ' ' + a.start).join('、');
+              DS.confirmAction(
+                '开启重复？',
+                '新的规则下，有 ' + affected.length + ' 段计划不属于任何真实实例（' + names + '）。' +
+                  '继续会取消这些计划，其余计划会归到最近的这次；也可以先不开启重复，手动调整它们。',
+                '取消这些计划并开启重复',
+                () => commit(affected.map((a) => a.id)),
+                { danger: true, altLabel: '先不开启', altFn: () => {} },
+              );
+              return;
+            }
+          }
           if (wasSeries && rep) {
             /* R8-A: identify plans that would have no real instance under the new rule */
             const start = t.occStart || (t.due && t.due.date) || U.TODAY;
@@ -394,8 +417,14 @@
         const ok = DS.updateAlloc(t, a.id, { date: v.date, start: v.start, end: v.end, endDate: v.endDate === v.date ? null : v.endDate });
         DS.render();
         if (!ok) { DS.toast('本地存储写入失败：计划没有更新', null, null, { ttl: 7000 }); return; }
+        const written = { date: v.date, start: v.start, end: v.end, endDate: v.endDate === v.date ? null : (v.endDate || null) };
         DS.toast('计划已更新', '撤销', () => {
-          if (!DS.updateAlloc(t, a.id, prev)) DS.toast('撤销未写入：计划保持更新后的时间', null, null, { ttl: 7000 });
+          /* U142: a later move/edit of the same plan makes this Undo unsafe */
+          const curT = DS.todo(t.id);
+          const curA = DS.allocById(curT, a.id);
+          if (!curA) { DS.toast('撤销没有执行：这段计划已不在当前数据中'); return; }
+          if (!DS.fieldsMatch(curA, written)) { DS.toast('撤销没有执行：这段计划之后又被修改；当前状态保持不变', null, null, { ttl: 6500 }); return; }
+          if (!DS.updateAlloc(curT, a.id, prev)) { DS.toast('撤销未写入：计划保持更新后的时间', null, null, { ttl: 7000 }); return; }
           DS.render();
         });
       });
@@ -405,7 +434,17 @@
       const removed = DS.removeAlloc(t, b.dataset.allocrm); DS.render();
       if (!removed) { DS.toast('本地存储写入失败：计划没有取消', null, null, { ttl: 7000 }); return; }
       DS.toast('已取消这段计划，截止未改', '撤销', () => {
-        if (!DS.restoreAlloc(t, removed.alloc, idx)) DS.toast('撤销未写入：这段计划保持取消', null, null, { ttl: 7000 });
+        /* U143: never restore a FUTURE plan onto an object that is already done.
+           Resolve the live object, check the occurrence and the completion rule. */
+        const curT = DS.todo(t.id);
+        if (!curT) { DS.toast('撤销没有执行：待办已不在当前数据中'); return; }
+        const a = removed.alloc;
+        const occ = a.occDate || null;
+        if (curT.repeat && occ && !DS.repMatch(curT.repeat, curT.occStart, occ)) { DS.toast('撤销没有执行：这次实例已不属于当前规则'); return; }
+        const future = U.absMin(DS.allocStartStamp(a)) > U.absMin(DS.nowStamp());
+        const doneNow = curT.repeat ? (occ ? DS.occDone(curT, occ) : false) : !!curT.done;
+        if (doneNow && future) { DS.toast('这条待办（这次实例）已完成；撤销不会恢复未来的计划'); return; }
+        if (!DS.restoreAlloc(curT, a, idx)) DS.toast('撤销未写入：这段计划保持取消', null, null, { ttl: 7000 });
         DS.render();
       });
     });
@@ -718,24 +757,26 @@
     }
     DS.render();
     DS.toast('已移到回收站「' + t.title + '」' + (tree.length > 1 ? '（含 ' + (tree.length - 1) + ' 个子任务）' : ''), '撤销', () => {
-      /* U133: if the trash entry was permanently deleted, the old Undo must not
-         silently recreate the object */
-      if (!DS.D.trash.some((x) => x.id === item.id)) { DS.toast('这个条目已在回收站被永久删除，无法撤销'); return; }
+      /* U133/U148: resolve the CURRENT trash entry — tags or other references may
+         have been changed since it was created; an old closure must not resurrect
+         a removed tag id. */
+      const itemNow = DS.D.trash.find((x) => x.id === item.id);
+      if (!itemNow || !itemNow.todo) { DS.toast('这个条目已在回收站被永久删除，无法撤销'); return; }
       /* U108: if the parent was deleted afterwards, restoring this child alone would
          create an orphan. Refuse and tell the user the safe order. */
-      if (item.todo.parentId && !DS.todo(item.todo.parentId)) {
+      if (itemNow.todo.parentId && !DS.todo(itemNow.todo.parentId)) {
         DS.toast('父任务也已被删除；先恢复父任务，再恢复这个子任务');
         return;
       }
       /* U109: a calendar deleted in the meantime must not be resurrected as a dead
          reference — fall back to a real calendar and say so. */
-      let calId = item.todo.cal;
+      let calId = itemNow.todo.cal;
       if (!DS.cal(calId)) {
         calId = DS.D.defaultCal;
         DS.toast('原日历已删除；已恢复到默认日历「' + DS.calName(calId) + '」');
       }
       const undoSnap = DS.snapshot();
-      const n = DS.restoreTodoTree(item, calId);
+      const n = DS.restoreTodoTree(itemNow, calId);
       DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id);
       if (!DS.persist()) {
         DS.restoreSnapshot(undoSnap); DS.render();
@@ -761,16 +802,21 @@
     }
     DS.render();
     DS.toast('已移到回收站「' + e.title + '」', '撤销', () => {
-      /* U133: a permanently deleted trash entry cannot come back through an old Undo */
-      if (!DS.D.trash.some((x) => x.id === item.id)) { DS.toast('这个条目已在回收站被永久删除，无法撤销'); return; }
+      /* U148: restore the CURRENT trash entry, not the pre-delete closure. A tag
+         deleted after the event was trashed is already stripped from that entry;
+         using the old object would bring a dead tag id back. */
+      const itemNow = DS.D.trash.find((x) => x.id === item.id);
+      if (!itemNow || !itemNow.event) { DS.toast('这个条目已在回收站被永久删除，无法撤销'); return; }
+      if (DS.ev(itemNow.event.id)) { DS.toast('这个日程已经存在，不需要再次恢复'); return; }
+      const ev = JSON.parse(JSON.stringify(itemNow.event));
+      ev.tags = (ev.tags || []).filter((gid) => !!DS.tag(gid));
       const undoSnap = DS.snapshot();
-      DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id);
-      /* U109: never restore into a calendar that was deleted meanwhile */
-      if (!DS.cal(e.cal)) {
-        e.cal = DS.D.defaultCal;
-        DS.toast('原日历已删除；已恢复到默认日历「' + DS.calName(e.cal) + '」');
+      if (!DS.cal(ev.cal)) {
+        ev.cal = DS.D.defaultCal;
+        DS.toast('原日历已删除；已恢复到默认日历「' + DS.calName(ev.cal) + '」');
       }
-      if (!DS.ev(e.id)) DS.D.events.unshift(e);
+      DS.D.trash = DS.D.trash.filter((x) => x.id !== item.id);
+      DS.D.events.unshift(ev);
       if (!DS.persist()) {
         DS.restoreSnapshot(undoSnap); DS.render();
         DS.toast('本地存储写入失败：撤销没有生效，日程保持删除状态', null, null, { ttl: 7000 });
@@ -805,8 +851,19 @@
        simply leaves the set as it is. */
     DS.toast('已删除本次 ' + U.mdShort(d) + '；其他日期保留', '撤销', () => {
       if (!added) return;
-      e.exdates = (e.exdates || []).filter((x) => x !== d);
-      DS.persist(); DS.render();
+      /* R11-D: undo against the CURRENT event identity, and check the write result.
+         A refused write keeps the EXDATE (and both removed segments) as they are. */
+      const cur = DS.ev(e.id);
+      if (!cur) { DS.toast('撤销没有执行：这个日程已不在当前数据中'); return; }
+      if (!(cur.exdates || []).includes(d)) { DS.toast('撤销没有执行：这次排除已经不在当前日程里'); return; }
+      const keep = cur.exdates.slice();
+      cur.exdates = cur.exdates.filter((x) => x !== d);
+      if (!DS.persist()) {
+        cur.exdates = keep; DS.render();
+        DS.toast('本地存储写入失败：撤销没有生效，本次仍保持删除状态', null, null, { ttl: 7000 });
+        return;
+      }
+      DS.render();
     });
   };
 
