@@ -410,7 +410,9 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
       SyncFailure.offline => l.syncOfflinePending,
       SyncFailure.authRequired => l.syncActionRequired,
       _ => switch (status.phase) {
-        SyncPhase.idle => l.synced,
+        // Idle before the first successful round is not "synced" — the
+        // Last Sync row would answer "Never" right beside it.
+        SyncPhase.idle => status.lastSyncAt == null ? l.notSynced : l.synced,
         SyncPhase.pushing => l.syncing,
         SyncPhase.pulling => l.syncPulling,
         SyncPhase.error => l.syncPhaseError,
