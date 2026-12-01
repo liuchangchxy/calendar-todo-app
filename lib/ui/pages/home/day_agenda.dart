@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:dayspark/data/local/database/app_database.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/models/calendar_event_adapter.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/domain/records/todo_occurrence.dart';
@@ -143,7 +144,7 @@ class DayAgenda {
 
     DayItem deadlineRow(Todo todo) {
       final due = todo.dueDate;
-      final hasTime = due != null && (due.hour != 0 || due.minute != 0);
+      final hasTime = dueHasClock(due, explicit: todo.dueHasTime);
       return DayItem(
         kind: DayItemKind.deadline,
         title: todo.summary,

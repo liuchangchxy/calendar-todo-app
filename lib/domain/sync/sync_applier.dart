@@ -170,6 +170,9 @@ class SyncApplier {
       ),
       summary: Value(requireString(payload, 'summary')),
       dueDate: Value(parseIso(payload['dueDate'])),
+      // Absent on payloads written before this column existed: null means
+      // unknown, and the readers fall back to the legacy midnight rule.
+      dueHasTime: Value(payload['dueHasTime'] as bool?),
       startDate: Value(parseIso(payload['startDate'])),
       priority: Value(optionalInt(payload['priority']) ?? 0),
       status: Value(optionalString(payload['status']) ?? 'NEEDS-ACTION'),

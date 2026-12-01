@@ -11,6 +11,7 @@ import '../../data/file_downloader.dart';
 import '../../data/local/database/app_database.dart';
 import '../records/record_scope.dart';
 import '../records/todo_recurrence.dart';
+import '../utils/due_semantics.dart';
 import '../records/writers/event_writer.dart';
 import '../records/writers/todo_writer.dart';
 import 'ical/ical_converter.dart';
@@ -79,12 +80,26 @@ class IcsService {
       final recurrence = TodoRecurrence.fromTodo(todo);
       final spec = recurrence.spec;
       if (todo.dueDate != null) {
-        if (spec != null &&
-            spec.anchor.valueType == RecurrenceValueType.dateTime) {
+        // §23: a date-only deadline must leave the row as a DATE (all-day),
+        // never as a midnight instant every importer reads back as a real
+        // 00:00 clock. A recurring series keeps its anchor's own kind.
+        final deadlineHasClock = dueHasClock(
+          todo.dueDate,
+          explicit: todo.dueHasTime,
+        );
+        final seriesWithClock =
+            spec != null &&
+            spec.anchor.valueType == RecurrenceValueType.dateTime;
+        if (seriesWithClock || deadlineHasClock) {
           final due = todo.dueDate!;
+          // A series states its own zone; a standalone deadline is written in
+          // the device zone, which is the only one the user ever saw.
+          final zone = seriesWithClock
+              ? spec.timeZone
+              : tz.local.name;
           vtodo.setProperty(
             DateTimeProperty(
-              'DUE;TZID=${spec.timeZone}:${_icsDateTime(LocalDateTime(due.year, due.month, due.day, due.hour, due.minute, due.second))}',
+              'DUE;TZID=$zone:${_icsDateTime(LocalDateTime(due.year, due.month, due.day, due.hour, due.minute, due.second))}',
             ),
           );
         } else {

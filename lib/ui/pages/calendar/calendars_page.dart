@@ -76,7 +76,10 @@ class CalendarsPage extends ConsumerWidget {
                 children: [
                   for (final calendar in calendars)
                     DsSettingRow(
-                      label: calendar.name,
+                      key: ValueKey('calendar-row-${calendar.id}'),
+                      label: calendar.isDefault
+                          ? '${calendar.name} · ${l.defaultCalendarBadge}'
+                          : calendar.name,
                       value: l.dayItemCount(
                         todos
                             .where(
@@ -91,16 +94,34 @@ class CalendarsPage extends ConsumerWidget {
                         color: ColorUtils.parseHex(calendar.color),
                         size: 8,
                       ),
-                      trailing: canDelete
-                          ? DsIconButton(
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!calendar.isDefault)
+                            DsIconButton(
+                              key: ValueKey('calendar-default-${calendar.id}'),
+                              icon: CupertinoIcons.star,
+                              size: 16,
+                              compact: true,
+                              tooltip: l.setDefaultCalendar,
+                              onPressed: () => _setDefault(
+                                context,
+                                ref,
+                                l,
+                                calendar,
+                              ),
+                            ),
+                          if (canDelete)
+                            DsIconButton(
                               icon: CupertinoIcons.trash,
                               size: 16,
                               compact: true,
                               tooltip: l.deleteCalendar,
                               onPressed: () =>
                                   _confirmDelete(context, ref, calendar),
-                            )
-                          : null,
+                            ),
+                        ],
+                      ),
                       onTap: () => _editCalendar(context, ref, calendar),
                     ),
                 ],
@@ -252,6 +273,23 @@ class CalendarsPage extends ConsumerWidget {
   /// A calendar holds events and todos. Deleting it must therefore answer the
   /// one question that matters — where do they go — instead of leaving rows
   /// pointing at a calendar that no longer exists.
+  Future<void> _setDefault(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l,
+    Calendar calendar,
+  ) async {
+    try {
+      await ref.read(setDefaultCalendarProvider)(calendar.id);
+    } catch (error) {
+      debugPrint('calendars: set default error: $error');
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l.error)));
+    }
+  }
+
   Future<void> _confirmDelete(
     BuildContext context,
     WidgetRef ref,

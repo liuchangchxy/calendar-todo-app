@@ -5,6 +5,7 @@ import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/core/theme/app_typography.dart';
 import 'package:dayspark/core/utils/date_formatters.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/providers/tags_provider.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
@@ -56,7 +57,7 @@ class TodoListTile extends ConsumerWidget {
     final today = DateTime(now.year, now.month, now.day);
     final due = DateTime(dueDate!.year, dueDate!.month, dueDate!.day);
     final diff = due.difference(today).inDays;
-    final hasTime = dueDate!.hour != 0 || dueDate!.minute != 0;
+    final hasTime = dueHasClock(dueDate, explicit: todo?.dueHasTime);
     final clock = hasTime ? ' ${DateFormatters.formatTime(dueDate!)}' : '';
     if (diff < 0) return '${l.overdue} ${DateFormatters.formatShortDate(dueDate!)}';
     if (diff == 0) return '${l.today}$clock';
@@ -153,7 +154,7 @@ class TodoListTile extends ConsumerWidget {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final day = DateTime(due.year, due.month, due.day);
-    final hasTime = due.hour != 0 || due.minute != 0;
+    final hasTime = dueHasClock(due, explicit: todo?.dueHasTime);
     TextStyle style(double size) => AppTypography.small.copyWith(
       fontSize: size,
       height: 1,

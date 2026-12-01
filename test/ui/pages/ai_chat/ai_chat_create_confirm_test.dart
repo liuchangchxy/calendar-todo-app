@@ -183,6 +183,7 @@ void main() {
                   required priority,
                   required status,
                   dueDate,
+                  dueHasTime,
                   startDate,
                   description,
                   rrule,

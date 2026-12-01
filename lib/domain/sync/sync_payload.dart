@@ -98,6 +98,9 @@ Future<Map<String, Object?>> todoToPayload(AppDatabase db, Todo t) async {
     'calendarSyncId': calSyncId,
     'summary': t.summary,
     'dueDate': isoOf(t.dueDate),
+    // R9.1 §23: the due kind travels with the deadline; without it a peer
+    // device would re-derive date-only from the clock and lose it.
+    'dueHasTime': t.dueHasTime,
     'startDate': isoOf(t.startDate),
     'priority': t.priority,
     'status': t.status,
@@ -225,9 +228,14 @@ Future<int> resolveCalendarId(
     }
   }
 
+  // §23: resolve onto the Default Calendar, not "whichever row is first".
   final first =
       await (db.select(db.calendars)
-            ..orderBy([(t) => OrderingTerm.asc(t.id)])
+            ..where((t) => t.isDefault.equals(true))
+            ..limit(1))
+          .getSingleOrNull() ??
+      await (db.select(db.calendars)
+            ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])
             ..limit(1))
           .getSingleOrNull();
   if (first != null) {
@@ -245,6 +253,7 @@ Future<int> resolveCalendarId(
       .insert(
         CalendarsCompanion.insert(
           name: 'Personal',
+          isDefault: const Value(true),
           syncId: calendarSyncId != null
               ? Value(calendarSyncId)
               : const Value.absent(),

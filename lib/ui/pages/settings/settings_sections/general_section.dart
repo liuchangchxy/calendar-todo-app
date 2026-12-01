@@ -34,7 +34,7 @@ class GeneralSection extends ConsumerWidget {
     };
     final languageLabel = locale == null
         ? l.languageSystem
-        : (locale.languageCode == 'zh' ? '中文' : 'English');
+        : (locale.languageCode == 'zh' ? l.languageChinese : 'English');
     final startupLabel = switch (startup) {
       AppTab.action => l.today,
       AppTab.todos => l.todos,

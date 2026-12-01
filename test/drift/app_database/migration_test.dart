@@ -10,8 +10,8 @@ import 'generated/schema_v8.dart' as v8;
 import 'generated/schema_v9.dart' as v9;
 import 'generated/schema_v10.dart' as v10;
 import 'generated/schema_v11.dart' as v11;
-import 'generated/schema_v16.dart' as v15;
-import 'generated/schema_v16.dart' as v16;
+import 'generated/schema_v17.dart' as v15;
+import 'generated/schema_v17.dart' as v16;
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -72,6 +72,8 @@ void main() {
         lastSyncedAt: null,
         isActive: 1,
         sortOrder: 2,
+        // v17 stamps the single existing calendar as the default.
+        isDefault: 1,
         syncId: null,
       ),
     ];
@@ -156,9 +158,9 @@ void main() {
 
     await verifier.testWithDataIntegrity(
       oldVersion: 8,
-      newVersion: 16,
+      newVersion: 17,
       createOld: v8.DatabaseAtV8.new,
-      createNew: v16.DatabaseAtV16.new,
+      createNew: v16.DatabaseAtV17.new,
       openTestedDatabase: AppDatabase.new,
       createItems: (batch, oldDb) {
         batch.insertAll(oldDb.calendars, oldCalendarsData);
@@ -170,7 +172,7 @@ void main() {
         batch.insertAll(oldDb.attachments, oldAttachmentsData);
         batch.insertAll(oldDb.reminders, oldRemindersData);
       },
-      validateItems: (v16.DatabaseAtV16 newDb) async {
+      validateItems: (v16.DatabaseAtV17 newDb) async {
         expect(
           expectedNewCalendarsData,
           await newDb.select(newDb.calendars).get(),
@@ -207,15 +209,15 @@ void main() {
   });
 
   test(
-    'real v9 to v16 migration preserves records, indexes and FK behavior',
+    'real v9 to v17 migration preserves records, indexes and FK behavior',
     () async {
       final now = DateTime.utc(2026, 10, 4, 12).millisecondsSinceEpoch ~/ 1000;
       final trigger = now + 3600;
       await verifier.testWithDataIntegrity(
         oldVersion: 9,
-        newVersion: 16,
+        newVersion: 17,
         createOld: v9.DatabaseAtV9.new,
-        createNew: v16.DatabaseAtV16.new,
+        createNew: v16.DatabaseAtV17.new,
         openTestedDatabase: AppDatabase.new,
         createItems: (batch, oldDb) {
           batch.insert(
@@ -305,8 +307,8 @@ void main() {
             ),
           );
         },
-        validateItems: (v16.DatabaseAtV16 newDb) async {
-          expect(newDb.schemaVersion, 16);
+        validateItems: (v16.DatabaseAtV17 newDb) async {
+          expect(newDb.schemaVersion, 17);
           final calendars = await newDb.select(newDb.calendars).get();
           final events = await newDb.select(newDb.events).get();
           final todos = await newDb.select(newDb.todos).get();
@@ -320,6 +322,7 @@ void main() {
               timezone: 'Asia/Hong_Kong',
               isActive: 0,
               sortOrder: 7,
+              isDefault: 1,
             ),
           );
           expect(
@@ -453,14 +456,14 @@ void main() {
   );
 
   test(
-    'v10 to v16 preserves allocations and permits unresolved parents',
+    'v10 to v17 preserves allocations and permits unresolved parents',
     () async {
       final now = DateTime.utc(2026, 10, 4, 12).millisecondsSinceEpoch ~/ 1000;
       await verifier.testWithDataIntegrity(
         oldVersion: 10,
-        newVersion: 16,
+        newVersion: 17,
         createOld: v10.DatabaseAtV10.new,
-        createNew: v16.DatabaseAtV16.new,
+        createNew: v16.DatabaseAtV17.new,
         openTestedDatabase: AppDatabase.new,
         createItems: (batch, oldDb) {
           batch.insert(
@@ -483,8 +486,8 @@ void main() {
             ),
           );
         },
-        validateItems: (v16.DatabaseAtV16 newDb) async {
-          expect(newDb.schemaVersion, 16);
+        validateItems: (v16.DatabaseAtV17 newDb) async {
+          expect(newDb.schemaVersion, 17);
           final migrated = await newDb.select(newDb.taskAllocations).get();
           expect(migrated, hasLength(1));
           expect(migrated.single.todoId, 1);

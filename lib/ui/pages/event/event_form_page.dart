@@ -40,6 +40,9 @@ class EventFormPage extends ConsumerStatefulWidget {
     this.event,
     this.initialStart,
     this.initialEnd,
+    this.initialAllDay = false,
+    this.initialSummary,
+    this.initialLocation,
   }) : assert(
          event != null || (initialStart != null && initialEnd != null),
          'either an event to edit or an initial range is required',
@@ -48,6 +51,13 @@ class EventFormPage extends ConsumerStatefulWidget {
   final CalendaEventAdapter? event;
   final DateTime? initialStart;
   final DateTime? initialEnd;
+
+  /// A draft handed over from the composer. Only read when creating: the
+  /// composer already took these from the user, and dropping them here was
+  /// the "Quick→Full loses fields" regression the spec forbids.
+  final bool initialAllDay;
+  final String? initialSummary;
+  final String? initialLocation;
 
   @override
   ConsumerState<EventFormPage> createState() => _EventFormPageState();
@@ -102,7 +112,12 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
     } else {
       _start = widget.initialStart!;
       _end = widget.initialEnd!;
-      _openedAsAllDay = false;
+      _isAllDay = widget.initialAllDay;
+      // A draft that arrives already all-day keeps its midnights; it must not
+      // be re-normalised as if the user had just flipped the switch.
+      _openedAsAllDay = widget.initialAllDay;
+      _titleController.text = widget.initialSummary ?? '';
+      _locationController.text = widget.initialLocation ?? '';
       _initial = _snapshot();
     }
   }

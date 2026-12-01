@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:dayspark/core/theme/app_spacing.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/core/utils/color_utils.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
@@ -20,6 +21,7 @@ import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark/domain/records/todo_recurrence.dart';
 import 'package:dayspark/domain/services/attachment_service.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/shell/workspace_page.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
@@ -188,6 +190,10 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
   int? _calendarId;
   int _priority = 0;
   DateTime? _deadline;
+
+  /// Whether [_deadline] carries a clock — the row's explicit kind, not a
+  /// guess from whether its hour happens to be zero.
+  bool _deadlineHasTime = false;
   DateTime? _startDate;
   String? _rrule;
   bool _completed = false;
@@ -227,6 +233,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
       _descriptionController.text = todo.description ?? '';
       _priority = todo.priority;
       _deadline = todo.dueDate;
+      _deadlineHasTime = dueHasClock(todo.dueDate, explicit: todo.dueHasTime);
       _startDate = todo.startDate;
       _rrule = todo.rrule;
       _completed = todo.status == 'COMPLETED';
@@ -239,6 +246,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
         _executions = [DraftExecution(start: start, end: end)];
       }
       _deadline = widget.initialDueDate;
+      _deadlineHasTime = dueHasClock(widget.initialDueDate);
       final summary = widget.initialSummary;
       if (summary != null && summary.isNotEmpty) {
         _summaryController.text = summary;
@@ -307,7 +315,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
       if (!mounted) return;
       setState(() {
         if (calendars.isNotEmpty && _calendarId == null) {
-          _calendarId = calendars.first.id;
+          _calendarId = defaultCalendarIdOf(calendars);
         }
         _initial = _snapshot();
         _loadingAssociations = false;
@@ -470,7 +478,8 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
         setState(() => _saving = false);
         return;
       }
-      final calendarId = _calendarId ?? calendars.first.id;
+      final calendarId =
+          _calendarId ?? defaultCalendarIdOf(calendars) ?? calendars.first.id;
       final description = _descriptionController.text.trim();
 
       // Bytes first, and outside the transaction: a source file that has gone
@@ -527,6 +536,9 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
               description: Value(description.isEmpty ? null : description),
               priority: Value(_priority),
               dueDate: Value(_deadline),
+              dueHasTime: Value(
+                dueKindFor(_deadline, withTime: _deadlineHasTime),
+              ),
               startDate: Value(_startDate),
               rrule: Value(_rrule),
               updatedAt: Value(DateTime.now()),
@@ -541,6 +553,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
             priority: _priority,
             status: 'NEEDS-ACTION',
             dueDate: _deadline,
+            dueHasTime: dueKindFor(_deadline, withTime: _deadlineHasTime),
             startDate: _startDate,
             description: description.isEmpty ? null : description,
             rrule: _rrule,
@@ -961,7 +974,11 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
             label: l.deadlineRow,
             value: _deadline == null
                 ? l.noDeadline
-                : formatDeadline(context, _deadline!),
+                : formatDeadline(
+                    context,
+                    _deadline!,
+                    hasClock: _deadlineHasTime,
+                  ),
             onTap: () => _pickDeadline(context),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
@@ -972,7 +989,10 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
                     size: 14,
                     compact: true,
                     tooltip: l.clearDeadline,
-                    onPressed: () => setState(() => _deadline = null),
+                    onPressed: () => setState(() {
+                      _deadline = null;
+                      _deadlineHasTime = false;
+                    }),
                   ),
                 if (_deadline != null)
                   PopupMenuButton<bool>(
@@ -1192,6 +1212,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
     if (row == null || !mounted) return;
     setState(() {
       _deadline = row.dueDate;
+      _deadlineHasTime = dueHasClock(row.dueDate, explicit: row.dueHasTime);
       _startDate = row.startDate;
       _rrule = row.rrule;
     });
@@ -1400,16 +1421,21 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
 
   Future<void> _pickDeadline(BuildContext context, {bool? withTime}) async {
     final now = DateTime.now();
+    final wantTime = withTime ?? _deadlineHasTime;
     final picked = await pickDeadline(
       context,
       initial: _deadline ?? DateTime(now.year, now.month, now.day, 9),
-      withTime: withTime ?? (_deadline != null && !_isDateOnly(_deadline!)),
+      withTime: wantTime,
     );
-    if (picked != null && mounted) setState(() => _deadline = picked);
+    if (picked != null && mounted) {
+      setState(() {
+        _deadline = picked;
+        // The picker's answer is the kind; it is never re-derived from the
+        // clock, or "today at 00:00" could turn into a date-only deadline.
+        _deadlineHasTime = wantTime;
+      });
+    }
   }
-
-  static bool _isDateOnly(DateTime value) =>
-      value.hour == 0 && value.minute == 0;
 
   Future<void> _delete() async {
     if (_deleting) return;

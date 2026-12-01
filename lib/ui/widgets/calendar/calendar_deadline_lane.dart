@@ -1,4 +1,5 @@
 import 'package:dayspark/core/theme/app_theme.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -18,7 +19,9 @@ class CalendarDeadline {
 /// A due instant at exactly midnight carries no clock: the form stores a
 /// date-only deadline that way, and printing `00:00` invents a time the user
 /// never set.
-bool calDeadlineHasTime(DateTime due) => due.hour != 0 || due.minute != 0;
+/// Legacy helper for callers that only hold a bare DateTime. Prefer
+/// [dueHasClock] with the row's `dueHasTime`, which does not guess.
+bool calDeadlineHasTime(DateTime due) => dueHasClock(due);
 
 class CalendarDeadlineLane extends StatelessWidget {
   const CalendarDeadlineLane({

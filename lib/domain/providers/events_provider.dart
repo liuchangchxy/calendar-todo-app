@@ -192,6 +192,30 @@ final updateCalendarProvider =
       };
     });
 
+/// R9.1 §15.5 / §23: makes [id] the Default Calendar.
+///
+/// Exactly one row carries the flag. Clearing every other row first (rather
+/// than toggling this one) keeps the invariant even if a device wrote several
+/// — two defaults would make "which calendar does a new object land in?"
+/// depend on row order again.
+final setDefaultCalendarProvider = Provider<Future<void> Function(int)>((ref) {
+  final db = ref.read(databaseProvider);
+  return (int id) async {
+    await RecordScope.run(db, (tx) async {
+      final current = await (db.select(
+        db.calendars,
+      )..where((row) => row.id.equals(id))).getSingleOrNull();
+      if (current == null) throw StateError('Calendar $id does not exist.');
+      await (db.update(db.calendars)
+            ..where((row) => row.isDefault.equals(true)))
+          .write(const CalendarsCompanion(isDefault: Value(false)));
+      await (db.update(db.calendars)..where((row) => row.id.equals(id))).write(
+        const CalendarsCompanion(isDefault: Value(true)),
+      );
+    });
+  };
+});
+
 /// Deletes a calendar and decides what happens to the rows that referenced it.
 ///
 /// The column is a hard reference, so leaving rows behind would either fail the
@@ -258,5 +282,17 @@ final deleteCalendarProvider =
 
           await db.calendarsDao.deleteCalendar(id);
         });
+        // A default calendar that no longer exists leaves every new object
+        // with no answer. Re-mark one of the survivors in the same flow, so
+        // the invariant holds at every point a screen can observe it.
+        final survivors = await (db.select(
+          db.calendars,
+        )..orderBy([(row) => OrderingTerm.asc(row.sortOrder)])).get();
+        if (survivors.isNotEmpty &&
+            !survivors.any((row) => row.isDefault)) {
+          await (db.update(db.calendars)
+                ..where((row) => row.id.equals(survivors.first.id)))
+              .write(const CalendarsCompanion(isDefault: Value(true)));
+        }
       };
     });

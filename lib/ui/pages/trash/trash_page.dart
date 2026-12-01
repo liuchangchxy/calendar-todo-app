@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
+import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/shell/workspace_page.dart';
 import 'package:dayspark/ui/widgets/empty_state.dart';
@@ -371,22 +373,16 @@ Future<void> restoreTodoGuarded(
   WidgetRef ref,
   Todo todo,
 ) async {
-  final calendars = await _readCalendars(ref);
-  if (!context.mounted) return;
-  final exists = calendars.any((calendar) => calendar.id == todo.calendarId);
-  if (calendars.isNotEmpty && !exists) {
-    final picked = await pickCalendar(
-      context,
-      ref,
-      selectedId: calendars.first.id,
-    );
-    if (picked == null) return;
-    await ref.read(updateTodoProvider)(
+  await _restoreOntoLiveCalendar(
+    context,
+    ref,
+    calendarId: todo.calendarId,
+    restore: () => ref.read(restoreTodoProvider)(todo.id),
+    reassign: (calendarId) => ref.read(updateTodoProvider)(
       todo.id,
-      TodosCompanion(calendarId: Value(picked)),
-    );
-  }
-  await ref.read(restoreTodoProvider)(todo.id);
+      TodosCompanion(calendarId: Value(calendarId)),
+    ),
+  );
 }
 
 /// Event counterpart of [restoreTodoGuarded].
@@ -395,36 +391,89 @@ Future<void> restoreEventGuarded(
   WidgetRef ref,
   Event event,
 ) async {
-  final calendars = await _readCalendars(ref);
-  if (!context.mounted) return;
-  final exists = calendars.any((calendar) => calendar.id == event.calendarId);
-  if (calendars.isNotEmpty && !exists) {
-    final picked = await pickCalendar(
-      context,
-      ref,
-      selectedId: calendars.first.id,
-    );
-    if (picked == null) return;
-    await ref.read(updateEventProvider)(
+  await _restoreOntoLiveCalendar(
+    context,
+    ref,
+    calendarId: event.calendarId,
+    restore: () => ref.read(restoreEventProvider)(event.id),
+    reassign: (calendarId) => ref.read(updateEventProvider)(
       event.id,
-      EventsCompanion(calendarId: Value(picked)),
-    );
-  }
-  await ref.read(restoreEventProvider)(event.id);
+      EventsCompanion(calendarId: Value(calendarId)),
+    ),
+  );
 }
 
-/// Reads the calendar list without letting a query failure swallow the restore
-/// the user asked for: an unreadable list is not proof the calendar is gone,
-/// and the restore's own error is what the row must report.
-Future<List<Calendar>> _readCalendars(WidgetRef ref) async {
+/// One guarded restore for both object kinds.
+///
+/// The calendar check reads the database row directly instead of a stream
+/// provider. A provider that is slow or throws used to be read as "the
+/// calendar is gone" (empty list) or as "cannot tell" (timeout), and both
+/// paths restored the object anyway — exactly the bypass this guard exists to
+/// prevent. A failed read now propagates and the row reports the error, which
+/// is the honest outcome: the restore did not happen.
+Future<void> _restoreOntoLiveCalendar(
+  BuildContext context,
+  WidgetRef ref, {
+  required int calendarId,
+  required Future<void> Function() restore,
+  required Future<void> Function(int calendarId) reassign,
+}) async {
+  final db = ref.read(databaseProvider);
+  // The guard exists to protect a restore, not to delay one. A calendar read
+  // that cannot complete is not a licence to skip the check: without knowing
+  // whether the calendar still exists we would be restoring onto an id we
+  // never verified, which is the bypass this guard exists to prevent. It is
+  // also not a reason to spin forever, so the read is bounded and its failure
+  // is the error the row reports.
+  final _CalendarCheck check;
   try {
-    // A list that never resolves must not hold the restore button hostage:
-    // without the list we simply restore directly and let any database error
-    // surface the way it always did.
-    return await ref
-        .read(calendarsProvider.future)
-        .timeout(const Duration(milliseconds: 500));
-  } catch (_) {
-    return const <Calendar>[];
+    check = await _checkCalendar(db, calendarId).timeout(
+      const Duration(seconds: 2),
+    );
+  } catch (error) {
+    debugPrint('restore: calendar check failed: $error');
+    throw StateError('restore: calendar could not be verified');
   }
+  if (check.exists) {
+    await restore();
+    return;
+  }
+  final live = check.others;
+  if (!context.mounted) return;
+  if (live.isEmpty) {
+    // Nothing to move the object onto: restoring it would recreate the same
+    // broken reference, so the caller's error message is the right answer.
+    throw StateError('restore: no calendar exists to receive the object');
+  }
+  final picked = await pickCalendar(
+    context,
+    ref,
+    selectedId: defaultCalendarIdOf(live) ?? live.first.id,
+  );
+  if (picked == null) return;
+  await reassign(picked);
+  await restore();
+}
+
+/// Whether the object's calendar still exists, plus the calendars it could
+/// be moved to when it does not.
+class _CalendarCheck {
+  const _CalendarCheck(this.exists, this.others);
+
+  final bool exists;
+  final List<Calendar> others;
+}
+
+Future<_CalendarCheck> _checkCalendar(
+  AppDatabase db,
+  int calendarId,
+) async {
+  final target = await (db.select(
+    db.calendars,
+  )..where((row) => row.id.equals(calendarId))).getSingleOrNull();
+  if (target != null) return const _CalendarCheck(true, <Calendar>[]);
+  final live = await (db.select(
+    db.calendars,
+  )..where((row) => row.isActive.equals(true))).get();
+  return _CalendarCheck(false, live);
 }

@@ -13,6 +13,7 @@ import 'package:dayspark/core/utils/date_formatters.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/models/calendar_event_adapter.dart';
 import 'package:dayspark/domain/providers/action_projection_provider.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
@@ -1307,7 +1308,19 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
             );
           }
           meta.add(const A2Sep());
-          meta.add(A2MetaText(_dueText(l, due), color: ds.ink3));
+          meta.add(
+            A2MetaText(
+              _dueText(
+                l,
+                due,
+                hasClock: dueHasClock(
+                  due,
+                  explicit: item.todo?.dueHasTime,
+                ),
+              ),
+              color: ds.ink3,
+            ),
+          );
         } else if (done) {
           final completedAt = recent
               ? _recent?.completedAt
@@ -1318,7 +1331,15 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       case DayItemKind.deadline:
         meta.add(
           A2MetaText(
-            _dueText(l, item.todo!.dueDate!.toLocal(), prefixToday: true),
+            _dueText(
+              l,
+              item.todo!.dueDate!.toLocal(),
+              prefixToday: true,
+              hasClock: dueHasClock(
+                item.todo!.dueDate,
+                explicit: item.todo!.dueHasTime,
+              ),
+            ),
             color: isOverdue ? ds.danger : ds.warn,
             weight: FontWeight.w500,
           ),
@@ -1343,7 +1364,10 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
           )
           .inDays;
       final due = item.todo!.dueDate!.toLocal();
-      final hasTime = due.hour != 0 || due.minute != 0;
+      final hasTime = dueHasClock(
+        item.todo!.dueDate,
+        explicit: item.todo!.dueHasTime,
+      );
       // The time column already prints the date of an overdue row, so the meta
       // carries only what the column lacks. Repeating the date there pushed
       // the lateness past the ellipsis ("Due 11/11 10...").
@@ -1418,12 +1442,13 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     AppLocalizations l,
     DateTime due, {
     bool prefixToday = false,
+    required bool hasClock,
   }) {
     final isToday =
         due.year == _today.year &&
         due.month == _today.month &&
         due.day == _today.day;
-    final hasTime = due.hour != 0 || due.minute != 0;
+    final hasTime = hasClock;
     if (isToday && hasTime) {
       return prefixToday
           ? l.dueTodayTimeLabel(DateFormatters.formatTime(due))

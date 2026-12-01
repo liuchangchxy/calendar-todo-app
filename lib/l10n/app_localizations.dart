@@ -3689,6 +3689,24 @@ abstract class AppLocalizations {
   /// **'Capture · Enter files it unplanned'**
   String get capturePlaceholder;
 
+  /// No description provided for @defaultCalendarBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get defaultCalendarBadge;
+
+  /// No description provided for @setDefaultCalendar.
+  ///
+  /// In en, this message translates to:
+  /// **'Set as default calendar'**
+  String get setDefaultCalendar;
+
+  /// No description provided for @languageChinese.
+  ///
+  /// In en, this message translates to:
+  /// **'Chinese'**
+  String get languageChinese;
+
   /// No description provided for @notificationsPlatformDefault.
   ///
   /// In en, this message translates to:

@@ -290,6 +290,9 @@ abstract final class AppRouter {
             pageBuilder: (context, state) {
               final start = state.uri.queryParameters['start'];
               final end = state.uri.queryParameters['end'];
+              final allDay = state.uri.queryParameters['allDay'] == 'true';
+              final summary = state.uri.queryParameters['summary'];
+              final location = state.uri.queryParameters['location'];
               final date = DateTime.tryParse(
                 state.uri.queryParameters['date'] ?? '',
               );
@@ -310,6 +313,9 @@ abstract final class AppRouter {
                     );
               return _pageTransition(
                 EventFormPage(
+                  initialAllDay: allDay,
+                  initialSummary: summary,
+                  initialLocation: location,
                   initialStart: start != null
                       ? DateTime.fromMillisecondsSinceEpoch(
                           int.tryParse(start) ??

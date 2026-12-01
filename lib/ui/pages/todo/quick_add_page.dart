@@ -17,6 +17,7 @@ import 'package:dayspark/domain/providers/reminders_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
@@ -67,7 +68,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
         return calendar;
       }
     }
-    return calendars.first;
+    return defaultCalendarOf(calendars) ?? calendars.first;
   }
 
   void _close() {

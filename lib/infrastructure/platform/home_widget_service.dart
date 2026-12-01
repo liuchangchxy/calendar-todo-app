@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dayspark/core/utils/color_utils.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/core/utils/platform_target.dart';
 import 'package:dayspark/core/theme/app_colors.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
@@ -745,7 +746,7 @@ class HomeWidgetService {
       }
       for (final todo in dayDeadlines) {
         final due = todo.dueDate!.toLocal();
-        final hasTime = due.hour != 0 || due.minute != 0;
+        final hasTime = dueHasClock(todo.dueDate, explicit: todo.dueHasTime);
         items.add((
           rank: hasTime ? 2 : 3,
           sortMs: hasTime

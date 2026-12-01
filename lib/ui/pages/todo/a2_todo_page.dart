@@ -12,6 +12,7 @@ import 'package:dayspark/core/utils/date_formatters.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/models/calendar_event_adapter.dart';
 import 'package:dayspark/domain/providers/action_projection_provider.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/providers/calendar_view_provider.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
@@ -1249,7 +1250,14 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     if (due != null) {
       parts.add(
         A2DueCapsule(
-          label: l.dueValueLabel(_dueValue(l, due, includeToday: true)),
+          label: l.dueValueLabel(
+            _dueValue(
+              l,
+              due,
+              includeToday: true,
+              hasClock: dueHasClock(todo.dueDate, explicit: todo.dueHasTime),
+            ),
+          ),
         ),
       );
     } else {
@@ -1285,12 +1293,32 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
       );
       if (due != null) {
         parts.add(const A2Sep());
-        parts.add(A2DueCapsule(label: l.dueValueLabel(_dueValue(l, due))));
+        parts.add(
+          A2DueCapsule(
+            label: l.dueValueLabel(
+              _dueValue(
+                l,
+                due,
+                hasClock: dueHasClock(todo.dueDate, explicit: todo.dueHasTime),
+              ),
+            ),
+          ),
+        );
       }
       return parts;
     }
     if (due != null) {
-      parts.add(A2DueCapsule(label: l.dueValueLabel(_dueValue(l, due))));
+      parts.add(
+        A2DueCapsule(
+          label: l.dueValueLabel(
+            _dueValue(
+              l,
+              due,
+              hasClock: dueHasClock(todo.dueDate, explicit: todo.dueHasTime),
+            ),
+          ),
+        ),
+      );
       return parts;
     }
     parts.add(A2MetaText(l.inbox));
@@ -1317,7 +1345,20 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     final due = item.todo?.dueDate?.toLocal();
     if (due != null) {
       if (parts.isNotEmpty) parts.add(const A2Sep());
-      parts.add(A2DueCapsule(label: l.dueValueLabel(_dueValue(l, due))));
+      parts.add(
+        A2DueCapsule(
+          label: l.dueValueLabel(
+            _dueValue(
+              l,
+              due,
+              hasClock: dueHasClock(
+                item.todo?.dueDate,
+                explicit: item.todo?.dueHasTime,
+              ),
+            ),
+          ),
+        ),
+      );
     }
     return parts;
   }
@@ -1326,7 +1367,18 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     final due = item.todo?.dueDate?.toLocal();
     if (due == null) return const [];
     return [
-      A2DueCapsule(label: l.dueValueLabel(_dueValue(l, due))),
+      A2DueCapsule(
+        label: l.dueValueLabel(
+          _dueValue(
+            l,
+            due,
+            hasClock: dueHasClock(
+              item.todo?.dueDate,
+              explicit: item.todo?.dueHasTime,
+            ),
+          ),
+        ),
+      ),
       if (item.completed) ...[const A2Sep(), A2MetaText(l.completed)],
     ];
   }
@@ -1363,8 +1415,9 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     AppLocalizations l,
     DateTime due, {
     bool includeToday = false,
+    required bool hasClock,
   }) {
-    final hasTime = due.hour != 0 || due.minute != 0;
+    final hasTime = hasClock;
     final time = hasTime ? DateFormatters.formatTime(due) : null;
     if (_sameDay(_dayOf(due), _dayOf(widget.now))) {
       if (!hasTime) return l.today;

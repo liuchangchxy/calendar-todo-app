@@ -1936,6 +1936,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get capturePlaceholder => '记一笔 · 回车直接进「未安排」';
 
   @override
+  String get defaultCalendarBadge => '默认';
+
+  @override
+  String get setDefaultCalendar => '设为默认日历';
+
+  @override
+  String get languageChinese => '中文';
+
+  @override
   String get notificationsPlatformDefault => '此平台使用系统默认通知设置，没有额外的应用内选项。';
 
   @override

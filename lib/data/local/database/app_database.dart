@@ -46,17 +46,21 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (Migrator m) async {
       await m.createAll();
-      // Seed a default local calendar so the app has one from the start
+      // Seed the default local calendar so the app has one from the start.
+      // It is marked default because a brand-new database has no other
+      // candidate — and every later create must go through the writer that
+      // keeps exactly one row flagged.
       await into(calendars).insert(
         CalendarsCompanion.insert(
           name: 'Personal',
           color: const Value('#5F7183'),
+          isDefault: const Value(true),
         ),
       );
     },
@@ -200,6 +204,15 @@ class AppDatabase extends _$AppDatabase {
         // series intact, and a nullable column costs no rewrite.
         await m.addColumn(events, events.exdates);
       }
+      if (from < 17) {
+        // R9.1 §23 P0: an explicit due-date kind on every todo, and a
+        // persisted Default Calendar. Existing rows keep dueHasTime NULL —
+        // unknown, which the readers treat as the old midnight rule — until a
+        // write stamps the real answer.
+        await m.addColumn(todos, todos.dueHasTime);
+        await m.addColumn(calendars, calendars.isDefault);
+        await _markFirstCalendarDefault();
+      }
       // Ensure default calendar exists for existing installs
       if (from >= 1) {
         final existing = await (select(calendars)).get();
@@ -208,12 +221,34 @@ class AppDatabase extends _$AppDatabase {
             CalendarsCompanion.insert(
               name: 'Personal',
               color: const Value('#5F7183'),
+              isDefault: const Value(true),
             ),
           );
+        } else {
+          await _markFirstCalendarDefault();
         }
       }
     },
   );
+
+  /// Exactly one calendar is the default. Picks the lowest sort order when
+  /// none is marked, and repairs the state when several were.
+  Future<void> _markFirstCalendarDefault() async {
+    final rows =
+        await (select(calendars)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+    if (rows.isEmpty) return;
+    if (rows.where((row) => row.isDefault).length == 1) return;
+    final keep = rows.firstWhere(
+      (row) => row.isDefault,
+      orElse: () => rows.first,
+    );
+    await (update(calendars)..where((t) => t.isDefault.equals(true))).write(
+      const CalendarsCompanion(isDefault: Value(false)),
+    );
+    await (update(calendars)..where((t) => t.id.equals(keep.id))).write(
+      const CalendarsCompanion(isDefault: Value(true)),
+    );
+  }
 
   // DAOs
   @override

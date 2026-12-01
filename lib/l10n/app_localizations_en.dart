@@ -1954,6 +1954,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get capturePlaceholder => 'Capture · Enter files it unplanned';
 
   @override
+  String get defaultCalendarBadge => 'Default';
+
+  @override
+  String get setDefaultCalendar => 'Set as default calendar';
+
+  @override
+  String get languageChinese => 'Chinese';
+
+  @override
   String get notificationsPlatformDefault => 'This platform uses the system notification settings; there are no extra in-app options.';
 
   @override

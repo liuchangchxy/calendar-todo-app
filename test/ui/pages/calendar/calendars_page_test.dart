@@ -50,6 +50,7 @@ void main() {
         timezone: 'UTC',
         isActive: true,
         sortOrder: 0,
+    isDefault: false,
       );
       await tester.pumpWidget(createWidget(calendars: [calendar]));
       await tester.pump();
@@ -66,6 +67,7 @@ void main() {
         timezone: 'UTC',
         isActive: true,
         sortOrder: 0,
+    isDefault: false,
       );
       await tester.pumpWidget(createWidget(calendars: [calendar]));
       await tester.pump();
@@ -104,6 +106,7 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 0,
+    isDefault: false,
             ),
             Calendar(
               id: work,
@@ -112,6 +115,7 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 1,
+    isDefault: false,
             ),
           ],
         ),
@@ -168,6 +172,7 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 0,
+    isDefault: false,
             ),
             Calendar(
               id: work,
@@ -176,6 +181,7 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 1,
+    isDefault: false,
             ),
           ],
         ),
@@ -259,6 +265,7 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 0,
+    isDefault: false,
             ),
             Calendar(
               id: work,
@@ -267,6 +274,7 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 1,
+    isDefault: false,
             ),
           ],
         ),

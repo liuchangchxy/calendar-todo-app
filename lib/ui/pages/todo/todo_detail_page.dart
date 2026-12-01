@@ -14,6 +14,7 @@ import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/tags_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/records/todo_recurrence.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/ds.dart';
@@ -224,12 +225,18 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
       status = l.upcoming;
       statusColor = ds.ink3;
     }
+    // startDate is a legacy projection with no due-kind column of its own;
+    // the midnight rule is the only thing it ever carried.
     final startLabel = live.startDate == null
         ? null
         : formatDeadline(context, live.startDate!);
     final dueLabel = live.dueDate == null
         ? null
-        : formatDeadline(context, live.dueDate!);
+        : formatDeadline(
+            context,
+            live.dueDate!,
+            hasClock: dueHasClock(live.dueDate, explicit: live.dueHasTime),
+          );
     final leftDate = startLabel ?? dueLabel;
     final rightDate = startLabel == null ? null : dueLabel;
 
@@ -527,7 +534,11 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
       height: rowHeight,
       value: live.dueDate == null
           ? l.noDeadline
-          : formatDeadline(context, live.dueDate!),
+          : formatDeadline(
+              context,
+              live.dueDate!,
+              hasClock: dueHasClock(live.dueDate, explicit: live.dueHasTime),
+            ),
       onTap: () => _pickDue(live),
       showChevron: true,
       trailing: live.dueDate == null
@@ -1039,15 +1050,16 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
 
   Future<void> _pickDue(Todo live) async {
     final now = DateTime.now();
+    final withTime = dueHasClock(live.dueDate, explicit: live.dueHasTime);
     final picked = await pickDeadline(
       context,
       initial: live.dueDate ?? DateTime(now.year, now.month, now.day, 9),
-      withTime:
-          live.dueDate != null &&
-          !(live.dueDate!.hour == 0 && live.dueDate!.minute == 0),
+      withTime: withTime,
     );
     if (picked == null || !mounted) return;
-    await _saveSchedule(setDue: true, due: picked);
+    // The picker already answered this: a time-bearing deadline keeps its
+    // clock, a date-only one is stored at midnight and flagged date-only.
+    await _saveSchedule(setDue: true, due: picked, withTime: withTime);
   }
 
   /// Deadline, start and rule are one projection: a recurring todo refuses a
@@ -1055,6 +1067,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
   Future<void> _saveSchedule({
     bool setDue = false,
     DateTime? due,
+    bool withTime = false,
     bool setStart = false,
     DateTime? start,
     bool setRule = false,
@@ -1062,7 +1075,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
   }) async {
     final current = _currentRow ?? widget.todo;
     if (_isUnknownLegacy(current)) return;
-    final nextDue = setDue ? due : current.dueDate;
+    final nextDue = setDue ? dueValueFor(due, withTime: withTime) : current.dueDate;
     final nextStart = setStart ? start : current.startDate;
     final nextRule = setRule ? rule : current.rrule;
     if (nextRule != null && nextStart == null && nextDue == null) {
@@ -1082,6 +1095,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
         current.id,
         TodosCompanion(
           dueDate: Value(nextDue),
+          dueHasTime: Value(dueKindFor(nextDue, withTime: withTime)),
           startDate: Value(nextStart),
           rrule: Value(nextRule),
           updatedAt: Value(DateTime.now()),

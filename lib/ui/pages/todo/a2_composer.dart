@@ -19,6 +19,7 @@ import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
@@ -351,7 +352,10 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       setState(() => _reminderOffset = null);
       return;
     }
-    final anchor = _start ?? _due;
+    // The reminder is stored as an offset, but it can only exist if *this*
+    // kind of draft has something to count from: an event counts from its
+    // start, a todo from its plan or its deadline.
+    final anchor = _creatingEvent ? _eventStart : (_start ?? _due);
     if (anchor == null) {
       _toast(l.reminderNeedsAnchor);
       return;
@@ -413,13 +417,22 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
 
   Future<void> _pickEventEnd() async {
     if (_allDay) {
-      final picked = await pickDeadline(context, initial: _eventEnd);
+      // The picker speaks the same language as the row: an all-day event's
+      // end is shown as its last day, so the sheet must open on that day too.
+      final inclusiveEnd = _eventEnd.subtract(const Duration(days: 1));
+      final picked = await pickDeadline(context, initial: inclusiveEnd);
       if (picked == null || !mounted) return;
       final day = DateTime(picked.year, picked.month, picked.day);
+      final startDay = DateTime(
+        _eventStart.year,
+        _eventStart.month,
+        _eventStart.day,
+      );
+      // Stored as an exclusive boundary, exactly like every other event row.
       setState(() {
-        _eventEnd = day.isAfter(_eventStart)
-            ? day
-            : _eventStart.add(const Duration(days: 1));
+        _eventEnd = (day.isBefore(startDay) ? startDay : day).add(
+          const Duration(days: 1),
+        );
       });
       return;
     }
@@ -436,13 +449,23 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     setState(() {
       _allDay = value;
       if (value) {
+        // Stored exclusive, displayed inclusive: the end moves to the next
+        // midnight so a same-day event keeps covering one whole day (the
+        // same rule EventFormPage applies).
         final start = DateTime(
           _eventStart.year,
           _eventStart.month,
           _eventStart.day,
         );
+        final endDay = DateTime(
+          _eventEnd.year,
+          _eventEnd.month,
+          _eventEnd.day,
+        );
         _eventStart = start;
-        _eventEnd = start.add(const Duration(days: 1));
+        _eventEnd = endDay.isAfter(start)
+            ? endDay
+            : start.add(const Duration(days: 1));
       } else {
         _eventStart = DateTime(
           _eventStart.year,
@@ -470,8 +493,31 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     final navigator = Navigator.of(context, rootNavigator: true);
     final router = GoRouter.maybeOf(context);
     final title = _title.text.trim();
+    final location = _location.text.trim();
     navigator.pop();
     if (router == null) return;
+    // The full form must be the *same kind* of object the sheet is drafting.
+    // Sending an event draft to /todo/new created a todo behind the user's
+    // back; each kind hands off only its own fields.
+    if (_creatingEvent) {
+      final start = _eventStart;
+      final end = _eventEnd.isAfter(_eventStart)
+          ? _eventEnd
+          : _eventStart.add(const Duration(hours: 1));
+      router.push(
+        Uri(
+          path: '/event/new',
+          queryParameters: {
+            'start': '${start.millisecondsSinceEpoch}',
+            'end': '${end.millisecondsSinceEpoch}',
+            'allDay': '$_allDay',
+            if (title.isNotEmpty) 'summary': title,
+            if (location.isNotEmpty) 'location': location,
+          },
+        ).toString(),
+      );
+      return;
+    }
     // Everything the sheet has already taken from the user travels with it:
     // dropping the picked block here made the full form silently forget a
     // slot the user had expressed. Scheduling mode never reaches this: its "…"
@@ -553,7 +599,8 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
         setState(() => _saving = false);
         return;
       }
-      final calendarId = _calendarId ?? calendars.first.id;
+      final calendarId =
+          _calendarId ?? defaultCalendarIdOf(calendars) ?? calendars.first.id;
       final due = _due;
       final start = _start;
       final end = _end;
@@ -618,7 +665,8 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
         if (mounted) setState(() => _saving = false);
         return;
       }
-      final calendarId = _calendarId ?? calendars.first.id;
+      final calendarId =
+          _calendarId ?? defaultCalendarIdOf(calendars) ?? calendars.first.id;
       final start = _eventStart;
       final end = _eventEnd.isAfter(_eventStart)
           ? _eventEnd
@@ -742,7 +790,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     final calendars = ref.watch(calendarsProvider).valueOrNull ?? const [];
     String? calendarName;
     for (final calendar in calendars) {
-      if (calendar.id == (_calendarId ?? calendars.first.id)) {
+      if (calendar.id == (_calendarId ?? defaultCalendarIdOf(calendars))) {
         calendarName = calendar.name;
       }
     }
@@ -788,7 +836,10 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           _subRow(
             ds,
             l.calendarField,
-            calendarName ?? (calendars.isEmpty ? '' : calendars.first.name),
+            calendarName ??
+                (calendars.isEmpty
+                    ? ''
+                    : defaultCalendarOf(calendars)?.name ?? ''),
             key: const ValueKey('a2-composer-calendar'),
             strong: calendarName != null,
             onTap: _pickCalendar,
@@ -987,7 +1038,6 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       ),
     );
   }
-
   /// A failed write leaves the draft intact, so the button has to say that the
   /// next tap is a retry of something that did not land. Kept outside the
   /// button so neither chrome has to give the button unbounded width.
