@@ -16,16 +16,32 @@ import 'sync_payload.dart';
 
 enum SyncPhase { idle, pushing, pulling, error }
 
+/// Why the last round failed, in the terms §17.3 asks the account screen to
+/// speak: a dead network is not an error the user can fix, and a rejected
+/// credential is not "offline".
+enum SyncFailure {
+  /// No usable connection: local work continues and will sync later.
+  offline,
+
+  /// The server refused the credential (401/403) — the user must sign in.
+  authRequired,
+
+  /// Anything else the user cannot act on from this screen.
+  other,
+}
+
 class SyncStatus {
   const SyncStatus({
     this.phase = SyncPhase.idle,
     this.lastError,
+    this.lastFailure,
     this.lastSyncAt,
     this.lastRejected = const [],
   });
 
   final SyncPhase phase;
   final String? lastError;
+  final SyncFailure? lastFailure;
   final DateTime? lastSyncAt;
 
   /// Op verdict codes from the most recent push — `rejected` ops are
@@ -38,12 +54,18 @@ class SyncStatus {
       (other is SyncStatus &&
           other.phase == phase &&
           other.lastError == lastError &&
+          other.lastFailure == lastFailure &&
           other.lastSyncAt == lastSyncAt &&
           _listEq(other.lastRejected, lastRejected));
 
   @override
-  int get hashCode =>
-      Object.hash(phase, lastError, lastSyncAt, Object.hashAll(lastRejected));
+  int get hashCode => Object.hash(
+        phase,
+        lastError,
+        lastFailure,
+        lastSyncAt,
+        Object.hashAll(lastRejected),
+      );
 
   static bool _listEq(List<String> a, List<String> b) {
     if (a.length != b.length) return false;
@@ -390,6 +412,7 @@ class SyncEngine {
         SyncStatus(
           phase: SyncPhase.error,
           lastError: '$e',
+          lastFailure: _classifyFailure(e),
           lastSyncAt: _status.lastSyncAt,
           lastRejected: _status.lastRejected,
         ),
@@ -397,6 +420,23 @@ class SyncEngine {
       _scheduleRetry();
       return false;
     }
+  }
+
+  /// Classifies a round failure for the account screen. Status 0 is a
+  /// connection-level failure (no response at all); 401/403 is the server
+  /// refusing the credential.
+  static SyncFailure _classifyFailure(Object error) {
+    if (error is SyncTransportException) {
+      return error.statusCode == 0
+          ? SyncFailure.offline
+          : SyncFailure.other;
+    }
+    if (error is SyncApiException) {
+      return error.statusCode == 401 || error.statusCode == 403
+          ? SyncFailure.authRequired
+          : SyncFailure.other;
+    }
+    return SyncFailure.other;
   }
 
   Future<(List<PushOp>, List<String>)> _buildOps(

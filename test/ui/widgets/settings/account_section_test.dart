@@ -389,6 +389,72 @@ void main() {
     expect(todo.syncId, 'old-todo-sync-id');
   });
 
+  Future<void> pumpWithStatus(WidgetTester tester, SyncStatus status) async {
+    SharedPreferences.setMockInitialValues({'account_email': 'a@b.co'});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          syncTokenStoreProvider.overrideWithValue(
+            MemoryTokenStore(access: 'a', refresh: 'r'),
+          ),
+          syncEngineProvider.overrideWith((ref) => null),
+          syncStatusProvider.overrideWith(() => _FixedStatusNotifier(status)),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: Scaffold(
+            body: SingleChildScrollView(child: AccountSection(showHeader: true)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('offline reads as local work continuing, not as a failure',
+      (tester) async {
+    await pumpWithStatus(
+      tester,
+      const SyncStatus(
+        phase: SyncPhase.error,
+        lastError: 'SyncTransportException(0)',
+        lastFailure: SyncFailure.offline,
+      ),
+    );
+
+    expect(find.text('Offline — changes saved locally'), findsOneWidget);
+    expect(find.text('Sync status'), findsOneWidget);
+    // Time is its own row — "when" and "can I rely on it" are two questions.
+    expect(find.text('Last Sync'), findsOneWidget);
+    expect(find.text('Never'), findsOneWidget);
+  });
+
+  testWidgets('a refused credential asks the user to sign in again',
+      (tester) async {
+    await pumpWithStatus(
+      tester,
+      const SyncStatus(
+        phase: SyncPhase.error,
+        lastError: 'SyncApiException(401, unauthorized, expired)',
+        lastFailure: SyncFailure.authRequired,
+      ),
+    );
+
+    expect(find.text('Action required — sign in again'), findsOneWidget);
+  });
+
+  testWidgets('an idle engine with a timestamp reads as synced', (tester) async {
+    await pumpWithStatus(
+      tester,
+      SyncStatus(lastSyncAt: DateTime.now().subtract(const Duration(minutes: 5))),
+    );
+
+    expect(find.text('Synced'), findsOneWidget);
+    expect(find.text('Never'), findsNothing);
+  });
+
   testWidgets('status line surfaces lastRejected codes when non-empty',
       (tester) async {
     SharedPreferences.setMockInitialValues({'account_email': 'a@b.co'});

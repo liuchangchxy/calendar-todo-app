@@ -15,6 +15,7 @@ import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark/domain/records/reminder_reconciler.dart';
 import 'package:dayspark/domain/sync/sync_applier.dart';
 import 'package:dayspark/domain/sync/sse_listener.dart';
+import 'package:dayspark/domain/sync/sync_api_client.dart';
 import 'package:dayspark/domain/sync/sync_engine.dart';
 import 'package:dayspark/domain/sync/sync_outbox.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
@@ -664,6 +665,24 @@ void main() {
     expect(cursors.value, isNotNull);
     expect(await (db.select(db.syncOutbox)).get(), isEmpty);
   });
+
+  test(
+    'a dead connection is classified offline, a refused credential is not',
+    () async {
+      cursors.value = 0;
+      api.pushError = const SyncTransportException(0);
+      await buildEngine().start();
+      expect(
+        engine.status.lastFailure,
+        SyncFailure.offline,
+        reason: 'local work continues — not an error the user can fix',
+      );
+
+      api.pushError = SyncApiException(401, 'unauthorized', 'expired');
+      await engine.requestRound();
+      expect(engine.status.lastFailure, SyncFailure.authRequired);
+    },
+  );
 
   test(
     'calendars are pushed once when the server first supports them',

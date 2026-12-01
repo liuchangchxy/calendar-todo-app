@@ -42,6 +42,19 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+/// Pumps until [done] holds (bounded). The shared suite runs many tests in
+/// parallel, so a fixed pump budget can expire before a real database future
+/// lands; waiting on the condition is about the state, not the clock.
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() done, {
+  int maxPumps = 120,
+}) async {
+  for (var i = 0; i < maxPumps && !done(); i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 Future<void> _unmount(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pump(const Duration(milliseconds: 1));
@@ -212,9 +225,13 @@ void main() {
       reason: 'loading the next page must not reset the query',
     );
 
-    final loadMore = find.text('Load More');
     // The first page is complete and the rest of the answer is not there yet.
+    await _pumpUntil(
+      tester,
+      () => find.byType(TodoListTile).evaluate().length == kSearchPageSize,
+    );
     expect(find.byType(TodoListTile), findsNWidgets(kSearchPageSize));
+    final loadMore = find.text('Load More');
     expect(find.text('milk run 0'), findsOneWidget);
     expect(find.text('milk run ${total - 1}'), findsNothing);
 
@@ -224,7 +241,10 @@ void main() {
     // layout produced instead of pinning the surface to one of them.
     if (loadMore.evaluate().isNotEmpty) {
       await tester.tap(loadMore);
-      await _settle(tester);
+      await _pumpUntil(
+        tester,
+        () => find.byType(TodoListTile).evaluate().length == total,
+      );
     }
 
     expect(

@@ -1246,6 +1246,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncPhaseError => 'Sync error';
 
   @override
+  String get synced => 'Synced';
+
+  @override
+  String get accountSignedIn => 'Signed in';
+
+  @override
+  String get syncStatusLabel => 'Sync status';
+
+  @override
+  String get offlineShort => 'Offline';
+
+  @override
+  String get syncOfflinePending => 'Offline — changes saved locally';
+
+  @override
+  String get syncActionRequired => 'Action required — sign in again';
+
+  @override
+  String get lastSyncLabel => 'Last Sync';
+
+  @override
+  String get neverSynced => 'Never';
+
+  @override
   String lastSync(String time) {
     return 'Last sync: $time';
   }

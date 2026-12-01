@@ -218,7 +218,13 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
     final server = ref.watch(syncSettingsProvider).valueOrNull?.baseUrl;
     return SettingsRows(
       children: [
-        SettingsRow(label: state.email!, value: _statusText(l, status)),
+        SettingsRow(label: state.email!, value: l.accountSignedIn),
+        // §17.2/§17.3: status and time are two rows, because they answer two
+        // different questions — "can I rely on sync?" and "when did it last
+        // work?". Folding them into one line made the failure state read as
+        // a timestamp.
+        SettingsRow(label: l.syncStatusLabel, value: _statusText(l, status)),
+        SettingsRow(label: l.lastSyncLabel, value: _lastSyncText(l, status)),
         if (server != null) SettingsRow(label: l.serverUrl, value: server),
         SettingsRow(
           label: l.connectedDevices,
@@ -354,21 +360,30 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
     );
   }
 
+  /// §17.3: four user-facing states. A dead connection is "offline, changes
+  /// saved locally" — local work continues and nothing is lost — while a
+  /// refused credential is the one state the user has to act on.
   String _statusText(AppLocalizations l, SyncStatus status) {
-    final phase = switch (status.phase) {
-      SyncPhase.idle => l.syncPhaseIdle,
-      SyncPhase.pushing => l.syncing,
-      SyncPhase.pulling => l.syncPulling,
-      SyncPhase.error => l.syncPhaseError,
+    final state = switch (status.lastFailure) {
+      SyncFailure.offline => l.syncOfflinePending,
+      SyncFailure.authRequired => l.syncActionRequired,
+      _ => switch (status.phase) {
+        SyncPhase.idle => l.synced,
+        SyncPhase.pushing => l.syncing,
+        SyncPhase.pulling => l.syncPulling,
+        SyncPhase.error => l.syncPhaseError,
+      },
     };
-    final last = status.lastSyncAt;
-    final base = last == null
-        ? phase
-        : '$phase · ${l.lastSync(DateFormatters.formatRelativeTime(last, l))}';
     // Rejected op verdicts would otherwise vanish (ops are dropped, the
-    // round succeeds) — surface the raw codes on the status line.
-    if (status.lastRejected.isEmpty) return base;
-    return '$base · ${l.syncRejected(status.lastRejected.join(', '))}';
+    // round succeeds) — surface the raw codes beside the state.
+    if (status.lastRejected.isEmpty) return state;
+    return '$state · ${l.syncRejected(status.lastRejected.join(', '))}';
+  }
+
+  String _lastSyncText(AppLocalizations l, SyncStatus status) {
+    final last = status.lastSyncAt;
+    if (last == null) return l.neverSynced;
+    return DateFormatters.formatRelativeTime(last, l);
   }
 
   String _errorText(AppLocalizations l, AccountAuthError error) {

@@ -165,6 +165,9 @@ List<OpResult> answerOps(
 
 class FakeSyncApiClient implements SyncApiClient {
   final List<PushRequest> pushCalls = [];
+
+  /// When set, [push] throws it — the seam for failure-classification tests.
+  Object? pushError;
   final List<int> pullCalls = [];
   PushResponse Function(PushRequest request)? onPush;
   PullResponse Function(int cursor)? onPull;
@@ -184,6 +187,8 @@ class FakeSyncApiClient implements SyncApiClient {
   @override
   Future<PushResponse> push(PushRequest request) async {
     pushCalls.add(request);
+    final failure = pushError;
+    if (failure != null) throw failure;
     final handler = onPush;
     if (handler != null) return handler(request);
     return PushResponse(

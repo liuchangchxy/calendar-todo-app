@@ -465,6 +465,14 @@
   "syncPulling": "拉取中…",
   "syncPhaseIdle": "空闲",
   "syncPhaseError": "同步错误",
+  "synced": "已同步",
+  "accountSignedIn": "已登录",
+  "syncStatusLabel": "同步状态",
+  "offlineShort": "离线",
+  "syncOfflinePending": "离线，本地改动待同步",
+  "syncActionRequired": "需要处理：请重新登录",
+  "lastSyncLabel": "上次同步",
+  "neverSynced": "从未",
   "lastSync": "上次同步：{time}",
   "@lastSync": {
     "placeholders": {

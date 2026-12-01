@@ -1234,6 +1234,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get syncPhaseError => '同步错误';
 
   @override
+  String get synced => '已同步';
+
+  @override
+  String get accountSignedIn => '已登录';
+
+  @override
+  String get syncStatusLabel => '同步状态';
+
+  @override
+  String get offlineShort => '离线';
+
+  @override
+  String get syncOfflinePending => '离线，本地改动待同步';
+
+  @override
+  String get syncActionRequired => '需要处理：请重新登录';
+
+  @override
+  String get lastSyncLabel => '上次同步';
+
+  @override
+  String get neverSynced => '从未';
+
+  @override
   String lastSync(String time) {
     return '上次同步：$time';
   }

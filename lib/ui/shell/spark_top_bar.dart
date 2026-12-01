@@ -14,6 +14,7 @@ import 'package:dayspark/domain/providers/action_projection_provider.dart';
 import 'package:dayspark/domain/providers/calendar_view_provider.dart';
 import 'package:dayspark/domain/providers/default_tab_provider.dart';
 import 'package:dayspark/domain/providers/sync_client_provider.dart';
+import 'package:dayspark/domain/sync/sync_engine.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/shell/workspace_navigation.dart';
@@ -612,8 +613,13 @@ class _SyncBadge extends ConsumerWidget {
     final l = AppLocalizations.of(context)!;
     final status = ref.watch(syncStatusProvider);
     final failed = status.lastError != null;
+    // §20.3: no connection is a working state, not an error — say "Offline"
+    // so the app does not look broken while local edits are being kept.
+    final offline = status.lastFailure == SyncFailure.offline;
     final at = status.lastSyncAt;
-    final label = failed
+    final label = offline
+        ? l.offlineShort
+        : failed
         ? l.syncPhaseError
         : at == null
         ? l.notSynced
@@ -625,7 +631,7 @@ class _SyncBadge extends ConsumerWidget {
           width: 5,
           height: 5,
           decoration: BoxDecoration(
-            color: failed ? ds.danger : ds.doneInk,
+            color: failed && !offline ? ds.danger : ds.doneInk,
             shape: BoxShape.circle,
           ),
         ),
@@ -633,7 +639,7 @@ class _SyncBadge extends ConsumerWidget {
         Text(
           label,
           style: AppTypography.small.copyWith(
-            color: failed ? ds.danger : ds.ink3,
+            color: failed && !offline ? ds.danger : ds.ink3,
             fontFeatures: AppTypography.tabular,
             height: 1,
           ),

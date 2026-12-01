@@ -585,6 +585,14 @@
   "syncPulling": "Pulling...",
   "syncPhaseIdle": "Idle",
   "syncPhaseError": "Sync error",
+  "synced": "Synced",
+  "accountSignedIn": "Signed in",
+  "syncStatusLabel": "Sync status",
+  "offlineShort": "Offline",
+  "syncOfflinePending": "Offline — changes saved locally",
+  "syncActionRequired": "Action required — sign in again",
+  "lastSyncLabel": "Last Sync",
+  "neverSynced": "Never",
   "lastSync": "Last sync: {time}",
   "@lastSync": {
     "placeholders": {

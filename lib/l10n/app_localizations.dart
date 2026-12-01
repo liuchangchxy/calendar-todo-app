@@ -2405,6 +2405,54 @@ abstract class AppLocalizations {
   /// **'Sync error'**
   String get syncPhaseError;
 
+  /// No description provided for @synced.
+  ///
+  /// In en, this message translates to:
+  /// **'Synced'**
+  String get synced;
+
+  /// No description provided for @accountSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in'**
+  String get accountSignedIn;
+
+  /// No description provided for @syncStatusLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync status'**
+  String get syncStatusLabel;
+
+  /// No description provided for @offlineShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get offlineShort;
+
+  /// No description provided for @syncOfflinePending.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline — changes saved locally'**
+  String get syncOfflinePending;
+
+  /// No description provided for @syncActionRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Action required — sign in again'**
+  String get syncActionRequired;
+
+  /// No description provided for @lastSyncLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Last Sync'**
+  String get lastSyncLabel;
+
+  /// No description provided for @neverSynced.
+  ///
+  /// In en, this message translates to:
+  /// **'Never'**
+  String get neverSynced;
+
   /// No description provided for @lastSync.
   ///
   /// In en, this message translates to:
