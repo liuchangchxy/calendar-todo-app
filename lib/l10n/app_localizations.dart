@@ -791,6 +791,12 @@ abstract class AppLocalizations {
   /// **'Model'**
   String get model;
 
+  /// No description provided for @manualModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual model'**
+  String get manualModel;
+
   /// No description provided for @aiHint.
   ///
   /// In en, this message translates to:
@@ -1058,8 +1064,50 @@ abstract class AppLocalizations {
   /// No description provided for @meLabel.
   ///
   /// In en, this message translates to:
-  /// **'Me'**
+  /// **'Account'**
   String get meLabel;
+
+  /// No description provided for @aiShort.
+  ///
+  /// In en, this message translates to:
+  /// **'AI'**
+  String get aiShort;
+
+  /// No description provided for @aiSetup.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up AI'**
+  String get aiSetup;
+
+  /// No description provided for @accentLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Accent'**
+  String get accentLabel;
+
+  /// No description provided for @defaultCalendarLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Default Calendar'**
+  String get defaultCalendarLabel;
+
+  /// No description provided for @completedTodosLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed todos'**
+  String get completedTodosLabel;
+
+  /// No description provided for @shown.
+  ///
+  /// In en, this message translates to:
+  /// **'Shown'**
+  String get shown;
+
+  /// No description provided for @hidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden'**
+  String get hidden;
 
   /// No description provided for @todayEventsHeader.
   ///
@@ -1226,7 +1274,7 @@ abstract class AppLocalizations {
   /// No description provided for @fullBackup.
   ///
   /// In en, this message translates to:
-  /// **'DaySpark full backup'**
+  /// **'DaySpark backup'**
   String get fullBackup;
 
   /// No description provided for @fullBackupDesc.
@@ -1322,13 +1370,13 @@ abstract class AppLocalizations {
   /// No description provided for @backupRestored.
   ///
   /// In en, this message translates to:
-  /// **'Backup merged'**
+  /// **'Backup restored'**
   String get backupRestored;
 
   /// No description provided for @restoreFailed.
   ///
   /// In en, this message translates to:
-  /// **'Merge failed'**
+  /// **'Restore failed'**
   String get restoreFailed;
 
   /// No description provided for @import.
@@ -1418,7 +1466,7 @@ abstract class AppLocalizations {
   /// No description provided for @aiNotConfiguredHint.
   ///
   /// In en, this message translates to:
-  /// **'AI not configured. Go to Settings > AI.'**
+  /// **'AI is off. Turn it on and add your own API key.'**
   String get aiNotConfiguredHint;
 
   /// No description provided for @aiError.
@@ -2165,6 +2213,24 @@ abstract class AppLocalizations {
   /// **'Reminders'**
   String get reminders;
 
+  /// No description provided for @reminderBeforeMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} min before'**
+  String reminderBeforeMinutes(int count);
+
+  /// No description provided for @reminderBeforeHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} hr before'**
+  String reminderBeforeHours(int count);
+
+  /// No description provided for @reminderBeforeDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} day before'**
+  String reminderBeforeDays(int count);
+
   /// No description provided for @reminderRemoved.
   ///
   /// In en, this message translates to:
@@ -2465,6 +2531,12 @@ abstract class AppLocalizations {
   /// **'Action required — sign in again'**
   String get syncActionRequired;
 
+  /// No description provided for @syncActionRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Action required'**
+  String get syncActionRejected;
+
   /// No description provided for @lastSyncLabel.
   ///
   /// In en, this message translates to:
@@ -2729,10 +2801,10 @@ abstract class AppLocalizations {
   /// **'Find events and tasks by title, notes, location, tag or calendar.'**
   String get searchEmptyHint;
 
-  /// From your inbox
+  /// From Unplanned
   ///
   /// In en, this message translates to:
-  /// **'From your inbox'**
+  /// **'From Unplanned'**
   String get searchSuggestions;
 
   /// Deleted events and todos wait here until you remove them.
@@ -3142,6 +3214,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Nothing scheduled yet'**
   String get actionEmptyDay;
+
+  /// No description provided for @nowNothingRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing running right now'**
+  String get nowNothingRunning;
 
   /// No description provided for @recurringNeedsRepair.
   ///
@@ -4196,13 +4274,13 @@ abstract class AppLocalizations {
   /// No description provided for @emptyDateTitle.
   ///
   /// In en, this message translates to:
-  /// **'Nothing on this day'**
+  /// **'Nothing is due this day'**
   String get emptyDateTitle;
 
   /// No description provided for @emptyDateHint.
   ///
   /// In en, this message translates to:
-  /// **'Add one with “Plan this day” below'**
+  /// **'Pick another day, or create a todo with a due date below'**
   String get emptyDateHint;
 
   /// No description provided for @allDueTodaySection.

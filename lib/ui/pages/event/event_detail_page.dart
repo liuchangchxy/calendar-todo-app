@@ -228,11 +228,8 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
                         child: RepeatRow(
                           rrule: live.rrule,
                           anchorDate: start,
-                          onChanged: (value) => _saveSchedule(
-                            live,
-                            setRrule: true,
-                            rrule: value,
-                          ),
+                          onChanged: (value) =>
+                              _saveSchedule(live, setRrule: true, rrule: value),
                         ),
                       ),
                     ),
@@ -254,12 +251,18 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
                 parentType: 'event',
                 parentId: live.drifId,
                 anchorTime: live.seriesStart,
+                // §13.3: a single occurrence cannot diverge from the series.
+                enabled: !occurrence,
               ),
               const SizedBox(height: 18),
               _notes(context, l, readOnly: occurrence),
               _tags(context, live),
               const SizedBox(height: 8),
-              AttachmentList(parentType: 'event', parentId: live.drifId),
+              AttachmentList(
+                parentType: 'event',
+                parentId: live.drifId,
+                enabled: !occurrence,
+              ),
               const SizedBox(height: 8),
             ],
           ),
@@ -511,7 +514,10 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
           // The row shows the last day the all-day event covers, not the
           // exclusive midnight it is stored as.
           value: live.isAllDay
-              ? formatDeadline(context, endValue.subtract(const Duration(days: 1)))
+              ? formatDeadline(
+                  context,
+                  endValue.subtract(const Duration(days: 1)),
+                )
               : formatMoment(context, endValue),
           onTap: readOnly ? null : () => _pickBoundary(live, isStart: false),
           showChevron: !readOnly,
@@ -535,7 +541,9 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
             alignment: Alignment.centerLeft,
             child: Switch(
               value: live.isAllDay,
-              onChanged: readOnly ? null : (value) => _toggleAllDay(live, value),
+              onChanged: readOnly
+                  ? null
+                  : (value) => _toggleAllDay(live, value),
             ),
           ),
         ),
@@ -671,7 +679,10 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
         const SizedBox(height: 16),
         Row(
           children: [
-            Text(l.tags, style: AppTypography.overline.copyWith(color: ds.ink3)),
+            Text(
+              l.tags,
+              style: AppTypography.overline.copyWith(color: ds.ink3),
+            ),
             const Spacer(),
             if (!readOnly)
               DsButton(
@@ -685,10 +696,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
         ),
         const SizedBox(height: 7),
         if (assigned.isEmpty)
-          Text(
-            l.noTagsYet,
-            style: AppTypography.small.copyWith(color: ds.ink3),
-          )
+          Text(l.noTagsYet, style: AppTypography.small.copyWith(color: ds.ink3))
         else
           Wrap(
             spacing: AppSpacing.s2,
@@ -745,9 +753,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
                   DsChip(
                     key: ValueKey('event-tag-toggle-${tag.id}'),
                     label: tag.name,
-                    leading: DsDot(
-                      color: ColorUtils.parseHex(tag.color),
-                    ),
+                    leading: DsDot(color: ColorUtils.parseHex(tag.color)),
                     selected: ids.contains(tag.id),
                     onTap: () {
                       if (ids.contains(tag.id)) {
@@ -851,8 +857,10 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
 
   void _openOnCalendar(CalendaEventAdapter live) {
     final date = live.seriesStart;
+    // The calendar lives at the home route with tab=1; /calendar is not a
+    // route, and this used to land on "page not found".
     context.go(
-      '/calendar?date=${date.year}-${date.month.toString().padLeft(2, '0')}-'
+      '/?tab=1&date=${date.year}-${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}',
     );
   }
@@ -866,8 +874,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
     double height,
   ) {
     final ds = context.ds;
-    final occurrence =
-        live.rrule != null && widget.event.isRecurringOccurrence;
+    final occurrence = live.rrule != null && widget.event.isRecurringOccurrence;
     final items = <PopupMenuEntry<void>>[
       PopupMenuItem<void>(
         key: const ValueKey('event-detail-more-see-series'),
@@ -888,8 +895,11 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
           onTap: () => _deleteOccurrence(live),
           child: Row(
             children: [
-              Icon(CupertinoIcons.calendar_badge_minus, size: 15,
-                  color: ds.danger),
+              Icon(
+                CupertinoIcons.calendar_badge_minus,
+                size: 15,
+                color: ds.danger,
+              ),
               const SizedBox(width: AppSpacing.s2),
               Flexible(
                 child: Text(
@@ -1213,8 +1223,11 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
     } else if (live.isAllDay) {
       await _saveSchedule(
         live,
-        end: DateTime(picked.year, picked.month, picked.day)
-            .add(const Duration(days: 1)),
+        end: DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+        ).add(const Duration(days: 1)),
       );
     } else {
       await _saveSchedule(live, end: picked);
@@ -1279,10 +1292,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
               children: [
                 TextButton(onPressed: retry, child: Text(l.retry)),
                 const SizedBox(width: AppSpacing.s2),
-                TextButton(
-                  onPressed: _leaveFromFailure,
-                  child: Text(l.close),
-                ),
+                TextButton(onPressed: _leaveFromFailure, child: Text(l.close)),
               ],
             ),
           ],

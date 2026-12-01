@@ -220,19 +220,26 @@ class _HomePageState extends ConsumerState<HomePage>
       await _localizeDefaultCalendarName();
       final notifService = NotificationService();
       notifService.onNotificationAction =
-          (
-            actionId,
-            parentId,
-            parentType,
-            reminderId, {
-            occurrenceId,
-          }) {
+          (actionId, parentId, parentType, reminderId, {occurrenceId}) {
             unawaited(
               _handleNotificationAction(
                 actionId,
                 parentId,
                 parentType,
                 reminderId,
+                occurrenceId: occurrenceId,
+              ),
+            );
+          };
+      // §20.1: tapping the notification body is the "Open" action. The payload
+      // already names the object (and, for a recurring todo, the occurrence),
+      // so the detail page opens on that instance rather than the series.
+      notifService.onNotificationTapped =
+          (parentId, parentType, {occurrenceId}) {
+            unawaited(
+              _handleNotificationOpen(
+                parentId,
+                parentType,
                 occurrenceId: occurrenceId,
               ),
             );
@@ -405,6 +412,28 @@ class _HomePageState extends ConsumerState<HomePage>
     }
   }
 
+  /// The tap on a notification body, as opposed to one of its action buttons.
+  Future<void> _handleNotificationOpen(
+    int parentId,
+    String parentType, {
+    String? occurrenceId,
+  }) async {
+    if (!mounted) return;
+    if (parentType == 'event') {
+      context.push('/event/detail?id=$parentId');
+      return;
+    }
+    if (parentType != 'todo') return;
+    final todo =
+        await (ref
+                .read(databaseProvider)
+                .select(ref.read(databaseProvider).todos)
+              ..where((row) => row.id.equals(parentId)))
+            .getSingleOrNull();
+    if (!mounted || todo == null) return;
+    context.push('/todo/detail', extra: (todo, occurrenceId));
+  }
+
   Future<void> _handleNotificationAction(
     String actionId,
     int parentId,
@@ -463,6 +492,7 @@ class _HomePageState extends ConsumerState<HomePage>
   void dispose() {
     _dayCheckTimer?.cancel();
     NotificationService().onNotificationAction = null;
+    NotificationService().onNotificationTapped = null;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -540,10 +570,7 @@ class _HomePageState extends ConsumerState<HomePage>
           children: [
             Expanded(child: SafeArea(bottom: false, child: page)),
             if (!keyboardOpen)
-              _MobileDock(
-                current: tab,
-                onSelect: (index) => _setTab(index),
-              ),
+              _MobileDock(current: tab, onSelect: (index) => _setTab(index)),
           ],
         ),
       ),
@@ -612,9 +639,7 @@ class _HomePageState extends ConsumerState<HomePage>
       onOpenUnplanned: () {
         ref.read(todosViewProvider.notifier).state = const TodosInboxView();
       },
-      trailingActions: [
-        _filterButton(context),
-      ],
+      trailingActions: [_filterButton(context)],
     );
   }
 
@@ -622,12 +647,11 @@ class _HomePageState extends ConsumerState<HomePage>
     final range = _calendarRange();
     final key = _rangeKey(range);
     final eventsAsync = ref.watch(eventsInDateRangeProvider(key));
-    final allocationsAsync = ref.watch(
-      taskAllocationsInDateRangeProvider(key),
-    );
+    final allocationsAsync = ref.watch(taskAllocationsInDateRangeProvider(key));
     final browseDate = ref.watch(viewedDateProvider);
     final calendarColors = {
-      for (final calendar in ref.watch(calendarsProvider).valueOrNull ?? const [])
+      for (final calendar
+          in ref.watch(calendarsProvider).valueOrNull ?? const [])
         calendar.id: ColorUtils.parseHex(calendar.color),
     };
     final deadlineTodos = (ref.watch(allTodosProvider).valueOrNull ?? <Todo>[])
@@ -651,8 +675,7 @@ class _HomePageState extends ConsumerState<HomePage>
     return A2CalendarPage(
       events: adapters,
       allocations:
-          allocationsAsync.valueOrNull ??
-          const <TaskAllocationCalendarItem>[],
+          allocationsAsync.valueOrNull ?? const <TaskAllocationCalendarItem>[],
       deadlines: [
         for (final todo in deadlineTodos)
           CalendarDeadline(
@@ -756,9 +779,9 @@ class _HomePageState extends ConsumerState<HomePage>
         } catch (e) {
           debugPrint('calendar: schedule todo failed: $e');
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(l.schedulingFailed)),
-            );
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(l.schedulingFailed)));
           }
         }
       },
@@ -773,7 +796,8 @@ class _HomePageState extends ConsumerState<HomePage>
     final colors = {
       for (final c in calendars) c.id: ColorUtils.parseHex(c.color),
     };
-    final events = ref.watch(eventsInDateRangeProvider(key)).valueOrNull ??
+    final events =
+        ref.watch(eventsInDateRangeProvider(key)).valueOrNull ??
         const <Event>[];
     final allocations =
         ref.watch(taskAllocationsInDateRangeProvider(key)).valueOrNull ??
@@ -808,9 +832,9 @@ class _HomePageState extends ConsumerState<HomePage>
     final calendars = await ref.read(calendarsProvider.future);
     if (calendars.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l.noCalendar)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.noCalendar)));
       }
       return;
     }
@@ -824,9 +848,9 @@ class _HomePageState extends ConsumerState<HomePage>
     } catch (error) {
       debugPrint('todo: capture failed: $error');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l.actionFailedRetry)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.actionFailedRetry)));
       }
     }
   }

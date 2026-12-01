@@ -29,6 +29,7 @@ data class WidgetSnapshot(val json: JSONObject) {
     val todoId: Int? = null,
     val todoSyncId: String? = null,
     val occurrenceId: String? = null,
+    val occurrenceStart: Long? = null,
     val completed: Boolean = false,
   )
 
@@ -104,6 +105,7 @@ data class WidgetSnapshot(val json: JSONObject) {
     val todoSyncId: String?,
     val allocationId: String?,
     val occurrenceId: String?,
+    val occurrenceStart: Long? = null,
   )
 
   data class MonthDayRow(
@@ -156,6 +158,7 @@ data class WidgetSnapshot(val json: JSONObject) {
           todoId = row.optionalInt("todoId"),
           todoSyncId = row.optionalString("todoSyncId"),
           occurrenceId = row.optionalString("occurrenceId"),
+          occurrenceStart = row.optionalLong("occurrenceStart"),
           completed = row.optBoolean("completed", false),
         )
       },
@@ -217,6 +220,7 @@ data class WidgetSnapshot(val json: JSONObject) {
               todoSyncId = item.optionalString("todoSyncId"),
               allocationId = item.optionalString("allocationId"),
               occurrenceId = item.optionalString("occurrenceId"),
+              occurrenceStart = item.optionalLong("occurrenceStart"),
             )
           },
         ),

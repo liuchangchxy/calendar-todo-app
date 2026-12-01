@@ -353,6 +353,9 @@ abstract final class AppRouter {
                   initialAllDay: allDay,
                   initialSummary: summary,
                   initialLocation: location,
+                  initialCalendarId: int.tryParse(
+                    state.uri.queryParameters['calendarId'] ?? '',
+                  ),
                   initialStart: start != null
                       ? DateTime.fromMillisecondsSinceEpoch(
                           int.tryParse(start) ??
@@ -391,9 +394,7 @@ abstract final class AppRouter {
                     id: id,
                     occurrenceStart: occurrenceMs == null || occurrenceMs <= 0
                         ? null
-                        : DateTime.fromMillisecondsSinceEpoch(
-                            occurrenceMs,
-                          ),
+                        : DateTime.fromMillisecondsSinceEpoch(occurrenceMs),
                   ),
                 );
               }
@@ -447,10 +448,14 @@ abstract final class AppRouter {
                     ? null
                     : DateTime.fromMillisecondsSinceEpoch(millis);
               }
+
               return _pageTransition(
                 TodoFormPage(
                   parentId: parentId,
                   source: state.uri.queryParameters['source'],
+                  initialCalendarId: int.tryParse(
+                    state.uri.queryParameters['calendarId'] ?? '',
+                  ),
                   initialDueDate: parse(due),
                   initialDueHasTime: due == null ? null : dueWithTime,
                   initialExecutionStart: parse(start),
@@ -467,10 +472,7 @@ abstract final class AppRouter {
               final extra = state.extra;
               if (extra is (Todo, String?)) {
                 return _pageTransition(
-                  TodoDetailPage(
-                    todo: extra.$1,
-                    occurrenceId: extra.$2,
-                  ),
+                  TodoDetailPage(todo: extra.$1, occurrenceId: extra.$2),
                 );
               }
               if (extra is Todo) {

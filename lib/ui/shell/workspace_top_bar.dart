@@ -66,7 +66,9 @@ class WorkspaceTopBar extends ConsumerWidget {
         final showSyncLabel = constraints.maxWidth >= 1300;
         // Today answers to the clock: its date is a read-out, not a browsable
         // day, so the arrows never appear there (§7.1).
-        final shownDate = today ? DateTime(now.year, now.month, now.day) : browse;
+        final shownDate = today
+            ? DateTime(now.year, now.month, now.day)
+            : browse;
         return Container(
           height: 56,
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s5),
@@ -150,7 +152,7 @@ class WorkspaceTopBar extends ConsumerWidget {
               _BarAction(
                 key: const ValueKey('nav-ai-desktop'),
                 icon: CupertinoIcons.sparkles,
-                label: l.aiAssistant,
+                label: l.aiShort,
                 labelled: labelled,
                 onTap: () => _open(context, '/ai-chat'),
               ),

@@ -89,7 +89,7 @@ class AppearanceSection extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  l.themeColor,
+                  l.accentLabel,
                   style: AppTypography.body.copyWith(
                     fontSize: 14,
                     color: ds.ink,
@@ -101,7 +101,7 @@ class AppearanceSection extends ConsumerWidget {
             ),
           )
         else
-          SettingsRow(label: l.themeColor, trailing: swatches),
+          SettingsRow(label: l.accentLabel, trailing: swatches),
       ],
     );
   }
@@ -171,8 +171,10 @@ class _Swatch extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: SizedBox(
-            width: 44,
-            height: 44,
+            // §3.4/§22.3: the phone hit target is 48dp even though the swatch
+            // itself stays 22px.
+            width: 48,
+            height: 48,
             child: Center(
               child: Container(
                 width: 22,

@@ -97,10 +97,30 @@ class NotificationService {
     const androidSettings = AndroidInitializationSettings(
       '@mipmap/ic_launcher',
     );
-    const iosSettings = DarwinInitializationSettings(
+    final iosSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestBadgePermission: true,
       requestSoundPermission: true,
+      // §20.1: Open / Mark Complete / Snooze on iOS and macOS too, not only
+      // Android. The identifiers match the action handler below.
+      notificationCategories: <DarwinNotificationCategory>[
+        DarwinNotificationCategory(
+          'calendar_todo_reminders',
+          actions: <DarwinNotificationAction>[
+            DarwinNotificationAction.plain(
+              NotificationActions.markComplete,
+              'Mark Complete',
+              options: <DarwinNotificationActionOption>{
+                DarwinNotificationActionOption.foreground,
+              },
+            ),
+            DarwinNotificationAction.plain(
+              NotificationActions.snooze,
+              'Snooze 1h',
+            ),
+          ],
+        ),
+      ],
     );
 
     const linuxSettings = LinuxInitializationSettings(
@@ -146,11 +166,7 @@ class NotificationService {
     _initialized = true;
   }
 
-  void Function(
-    int parentId,
-    String parentType, {
-    String? occurrenceId,
-  })?
+  void Function(int parentId, String parentType, {String? occurrenceId})?
   onNotificationTapped;
   void Function(
     String actionId,
@@ -295,6 +311,7 @@ class NotificationService {
     );
     const iosDetails = DarwinNotificationDetails(
       interruptionLevel: InterruptionLevel.timeSensitive,
+      categoryIdentifier: 'calendar_todo_reminders',
     );
     const windowsDetails = WindowsNotificationDetails(
       actions: [
@@ -360,6 +377,7 @@ class NotificationService {
     );
     const iosDetails = DarwinNotificationDetails(
       interruptionLevel: InterruptionLevel.timeSensitive,
+      categoryIdentifier: 'calendar_todo_reminders',
     );
     const windowsDetails = WindowsNotificationDetails(
       actions: [

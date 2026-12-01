@@ -163,6 +163,7 @@ class TodoFormPage extends ConsumerStatefulWidget {
     this.initialExecutionStart,
     this.initialExecutionEnd,
     this.initialSummary,
+    this.initialCalendarId,
   });
 
   final Todo? todo;
@@ -181,6 +182,9 @@ class TodoFormPage extends ConsumerStatefulWidget {
   /// already scheduled there, in one save instead of create-then-schedule.
   final DateTime? initialExecutionStart;
   final DateTime? initialExecutionEnd;
+
+  /// The calendar a review surface showed before handing over to Modify.
+  final int? initialCalendarId;
 
   /// Text the user had already typed in the quick composer.
   final String? initialSummary;
@@ -245,6 +249,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
       _loadingAssociations = true;
       _seedAssociations();
     } else {
+      _calendarId = widget.initialCalendarId;
       final start = widget.initialExecutionStart;
       final end = widget.initialExecutionEnd;
       if (start != null && end != null) {
@@ -486,8 +491,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
         setState(() => _saving = false);
         return;
       }
-      final calendarId =
-          _calendarId ?? defaultCalendarIdOf(calendars)!;
+      final calendarId = _calendarId ?? defaultCalendarIdOf(calendars)!;
       final description = _descriptionController.text.trim();
 
       // Bytes first, and outside the transaction: a source file that has gone
@@ -798,11 +802,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
         ],
         child: Text(
           l.discardChangesBody,
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.55,
-            color: context.ds.ink2,
-          ),
+          style: TextStyle(fontSize: 14, height: 1.55, color: context.ds.ink2),
         ),
       ),
     );
@@ -878,10 +878,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
   Widget _form(BuildContext context, AppLocalizations l, bool desktop) {
     final ds = context.ds;
     return ListView(
-      padding: EdgeInsets.only(
-        top: desktop ? AppSpacing.s2 : 0,
-        bottom: 96,
-      ),
+      padding: EdgeInsets.only(top: desktop ? AppSpacing.s2 : 0, bottom: 96),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -1006,11 +1003,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
                   PopupMenuButton<bool>(
                     popUpAnimationStyle: AnimationStyle.noAnimation,
                     tooltip: l.deadlineTime,
-                    icon: Icon(
-                      CupertinoIcons.clock,
-                      size: 16,
-                      color: ds.ink3,
-                    ),
+                    icon: Icon(CupertinoIcons.clock, size: 16, color: ds.ink3),
                     padding: EdgeInsets.zero,
                     onSelected: (addTime) =>
                         _pickDeadline(context, withTime: addTime),
@@ -1130,10 +1123,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
   /// occurrence it belongs to, and the occurrence does not exist until the
   /// todo is saved. Keep any slot the user already picked removable, and say
   /// what to do instead of dropping it on Save.
-  Widget _recurringCreateSchedule(
-    BuildContext context,
-    AppLocalizations l,
-  ) {
+  Widget _recurringCreateSchedule(BuildContext context, AppLocalizations l) {
     final ds = context.ds;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
@@ -1469,11 +1459,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
         ],
         child: Text(
           l.confirmDelete,
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.55,
-            color: context.ds.ink2,
-          ),
+          style: TextStyle(fontSize: 14, height: 1.55, color: context.ds.ink2),
         ),
       ),
     );

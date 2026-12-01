@@ -146,6 +146,7 @@
   "apiKey": "API Key",
   "baseUrl": "Base URL",
   "model": "Model",
+  "manualModel": "Manual model",
   "aiHint": "Ask me to create events or tasks",
   "aiExample": "e.g. \"Meeting with John tomorrow 3pm\"",
   "aiNotConfigured": "AI is not configured",
@@ -198,7 +199,14 @@
   "@eventsAndFree": {"placeholders": {"count": {"type": "int"}}},
   "nextUp": "Next",
   "syncedAt": "Synced {time}",
-  "meLabel": "Me",
+  "meLabel": "Account",
+  "aiShort": "AI",
+  "aiSetup": "Set up AI",
+  "accentLabel": "Accent",
+  "defaultCalendarLabel": "Default Calendar",
+  "completedTodosLabel": "Completed todos",
+  "shown": "Shown",
+  "hidden": "Hidden",
   "@syncedAt": {
     "placeholders": {
       "time": {
@@ -254,7 +262,7 @@
   "todoCreated": "Task created",
   "importExport": "Import / Export",
   "export": "Export",
-  "fullBackup": "DaySpark full backup",
+  "fullBackup": "DaySpark backup",
   "fullBackupDesc": "Includes all data and attachment files",
   "restore": "Restore",
   "dataTaskImportDesc": "Bring events and tasks in from another calendar app.",
@@ -275,8 +283,8 @@
       "date": { "type": "String" }
     }
   },
-  "backupRestored": "Backup merged",
-  "restoreFailed": "Merge failed",
+  "backupRestored": "Backup restored",
+  "restoreFailed": "Restore failed",
   "import": "Import",
   "advancedFeatures": "Advanced Features",
   "attachments": "Attachments",
@@ -321,7 +329,7 @@
   "importExportDesc": "Export calendar events and tasks to .ics, or import from a .ics file.",
   "error": "Something went wrong. Please try again.",
   "endBeforeStart": "End time must be after start time",
-  "aiNotConfiguredHint": "AI not configured. Go to Settings > AI.",
+  "aiNotConfiguredHint": "AI is off. Turn it on and add your own API key.",
   "aiError": "The assistant couldn't finish that",
   "aiFilled": "Filled in: {fields}",
   "@aiFilled": {
@@ -517,6 +525,12 @@
   "languageZh": "Chinese",
   "languageEn": "English",
   "reminders": "Reminders",
+  "reminderBeforeMinutes": "{count} min before",
+  "@reminderBeforeMinutes": {"placeholders": {"count": {"type": "int"}}},
+  "reminderBeforeHours": "{count} hr before",
+  "@reminderBeforeHours": {"placeholders": {"count": {"type": "int"}}},
+  "reminderBeforeDays": "{count} day before",
+  "@reminderBeforeDays": {"placeholders": {"count": {"type": "int"}}},
   "reminderRemoved": "Reminder removed",
   "addReminder": "Add Reminder",
   "noReminders": "No reminders set",
@@ -595,6 +609,7 @@
   "offlineShort": "Offline",
   "syncOfflinePending": "Offline — changes saved locally",
   "syncActionRequired": "Action required — sign in again",
+  "syncActionRejected": "Action required",
   "lastSyncLabel": "Last Sync",
   "neverSynced": "Never",
   "lastSync": "Last sync: {time}",
@@ -680,9 +695,9 @@
   "@searchEmptyHint": {
     "description": "Find events and todos by title or notes."
   },
-  "searchSuggestions": "From your inbox",
+  "searchSuggestions": "From Unplanned",
   "@searchSuggestions": {
-    "description": "From your inbox"
+    "description": "From Unplanned"
   },
   "trashEmptyHint": "Deleted events and tasks wait here until you remove them.",
   "@trashEmptyHint": {
@@ -809,6 +824,7 @@
   "actionNothingNow": "Nothing needs you right now",
   "actionNothingNowHint": "Upcoming events and deadlines will show up here on the day.",
   "actionEmptyDay": "Nothing scheduled yet",
+  "nowNothingRunning": "Nothing running right now",
   "recurringNeedsRepair": "Some repeating tasks need a one-time fix",
   "recurringNeedsRepairHint": "These were imported without a time zone. Open one to confirm when it repeats.",
   "recurringBroken": "A repeating task cannot be calculated",
@@ -1087,8 +1103,8 @@
   "emptyTodayHint": "Write it down anytime — Enter files it under Unplanned",
   "emptyUnplannedTitle": "Unplanned is empty",
   "emptyUnplannedHint": "Capture one — Enter puts it here",
-  "emptyDateTitle": "Nothing on this day",
-  "emptyDateHint": "Add one with “Plan this day” below",
+  "emptyDateTitle": "Nothing is due this day",
+  "emptyDateHint": "Pick another day, or create a todo with a due date below",
   "allDueTodaySection": "Due today",
   "allPastDueSection": "Past due",
   "allLaterSection": "Later",

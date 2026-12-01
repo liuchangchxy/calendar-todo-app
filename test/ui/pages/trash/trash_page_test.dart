@@ -253,6 +253,7 @@ void main() {
           ),
           deletedTodosProvider.overrideWith((ref) => Stream.value([testTodo])),
           deletedEventsProvider.overrideWith((ref) => Stream.value([])),
+          calendarsProvider.overrideWith((ref) => Stream.value(const [])),
           // The calendar read hangs forever. The guard must not treat that as
           // "the calendar is fine"; it must not restore behind the user's
           // back, and the row must report that it could not verify.
@@ -314,6 +315,7 @@ void main() {
           ),
           deletedTodosProvider.overrideWith((ref) => Stream.value([testTodo])),
           deletedEventsProvider.overrideWith((ref) => Stream.value([])),
+          calendarsProvider.overrideWith((ref) => Stream.value(const [])),
           trashCalendarCheckProvider.overrideWithValue(
             (db, calendarId) async => throw StateError('read failed'),
           ),

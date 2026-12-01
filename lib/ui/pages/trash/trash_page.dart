@@ -30,6 +30,10 @@ class TrashPage extends ConsumerWidget {
     final deletedEventsAsync = ref.watch(deletedEventsProvider);
     final todos = deletedAsync.valueOrNull ?? [];
     final events = deletedEventsAsync.valueOrNull ?? [];
+    final calendars = ref.watch(calendarsProvider).valueOrNull ?? const [];
+    final names = <int, String>{
+      for (final calendar in calendars) calendar.id: calendar.name,
+    };
     final hasAny = todos.isNotEmpty || events.isNotEmpty;
 
     return WorkspacePage(
@@ -41,8 +45,12 @@ class TrashPage extends ConsumerWidget {
             label: l.emptyTrash,
             tone: DsButtonTone.danger,
             small: true,
-            onPressed: () =>
-                _confirmEmptyTrash(context, ref, l, todos.length + events.length),
+            onPressed: () => _confirmEmptyTrash(
+              context,
+              ref,
+              l,
+              todos.length + events.length,
+            ),
           ),
       ],
       child: deletedAsync.when(
@@ -78,8 +86,13 @@ class TrashPage extends ConsumerWidget {
                   ),
                   SliverList(
                     delegate: SliverChildBuilderDelegate(
-                      (context, index) =>
-                          _buildTodoTile(context, ref, l, todoRows[index]),
+                      (context, index) => _buildTodoTile(
+                        context,
+                        ref,
+                        l,
+                        todoRows[index],
+                        names,
+                      ),
                       childCount: todoRows.length,
                     ),
                   ),
@@ -90,8 +103,13 @@ class TrashPage extends ConsumerWidget {
                   ),
                   SliverList(
                     delegate: SliverChildBuilderDelegate(
-                      (context, index) =>
-                          _buildEventTile(context, ref, l, eventRows[index]),
+                      (context, index) => _buildEventTile(
+                        context,
+                        ref,
+                        l,
+                        eventRows[index],
+                        names,
+                      ),
                       childCount: eventRows.length,
                     ),
                   ),
@@ -109,6 +127,7 @@ class TrashPage extends ConsumerWidget {
     WidgetRef ref,
     AppLocalizations l,
     Todo todo,
+    Map<int, String> names,
   ) {
     // No swipe-to-delete: on a desktop pointer a swipe is a mistimed drag, and
     // the row already carries two explicit buttons.
@@ -117,6 +136,8 @@ class TrashPage extends ConsumerWidget {
       title: todo.summary,
       meta: DsMeta(
         parts: [
+          if (names[todo.calendarId] != null)
+            DsMetaPart(names[todo.calendarId]!),
           if (todo.deletedAt != null)
             DsMetaPart(l.deletedOn(DateFormatters.formatDate(todo.deletedAt!))),
         ],
@@ -135,15 +156,20 @@ class TrashPage extends ConsumerWidget {
     WidgetRef ref,
     AppLocalizations l,
     Event event,
+    Map<int, String> names,
   ) {
     return DsRow(
       key: ValueKey('trash-event-${event.id}'),
       title: event.summary,
       meta: DsMeta(
         parts: [
+          if (names[event.calendarId] != null)
+            DsMetaPart(names[event.calendarId]!),
           DsMetaPart(DateFormatters.formatDateTime(event.startDt)),
           if (event.deletedAt != null)
-            DsMetaPart(l.deletedOn(DateFormatters.formatDate(event.deletedAt!))),
+            DsMetaPart(
+              l.deletedOn(DateFormatters.formatDate(event.deletedAt!)),
+            ),
         ],
       ),
       trailing: _restoreDeleteActions(
@@ -412,10 +438,8 @@ final trashCalendarCheckProvider = Provider<TrashCalendarCheck>((ref) {
   };
 });
 
-typedef TrashCalendarCheck = Future<bool> Function(
-  AppDatabase db,
-  int calendarId,
-);
+typedef TrashCalendarCheck =
+    Future<bool> Function(AppDatabase db, int calendarId);
 
 /// One guarded restore for both object kinds.
 ///
@@ -489,10 +513,7 @@ class _CalendarCheck {
   final List<Calendar> others;
 }
 
-Future<_CalendarCheck> _checkCalendar(
-  AppDatabase db,
-  int calendarId,
-) async {
+Future<_CalendarCheck> _checkCalendar(AppDatabase db, int calendarId) async {
   final target = await (db.select(
     db.calendars,
   )..where((row) => row.id.equals(calendarId))).getSingleOrNull();
@@ -501,6 +522,5 @@ Future<_CalendarCheck> _checkCalendar(
 }
 
 /// The calendars still open to receive a restored object.
-Future<List<Calendar>> _liveCalendars(AppDatabase db) => (db.select(
-  db.calendars,
-)..where((row) => row.isActive.equals(true))).get();
+Future<List<Calendar>> _liveCalendars(AppDatabase db) =>
+    (db.select(db.calendars)..where((row) => row.isActive.equals(true))).get();

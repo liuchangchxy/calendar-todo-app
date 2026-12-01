@@ -21,11 +21,13 @@ import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/pages/calendar/a2_calendar_views.dart';
 import 'package:dayspark/ui/pages/calendar/calendar_agenda.dart';
 import 'package:dayspark/ui/pages/calendar/planning_panel.dart';
+import 'package:dayspark/ui/pages/todo/month_year_picker.dart';
 import 'package:dayspark/ui/pages/todo/a2_composer.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_deadline_lane.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_shared.dart';
 import 'package:dayspark/ui/widgets/calendar/view_switcher.dart';
+import 'package:dayspark/ui/widgets/todo/todo_occurrence_picker_sheet.dart';
 
 class A2CalendarPage extends ConsumerStatefulWidget {
   const A2CalendarPage({
@@ -70,11 +72,12 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
   /// §9.5: the filter narrows what the browse draws and nothing else. It is
   /// applied at the point the page hands data to the views, so every mode
   /// (month / week / day / agenda) sees the same set.
-  ({List<CalendaEventAdapter> events,
-   List<TaskAllocationCalendarItem> allocations,
-   List<CalendarDeadline> deadlines}) _visible(
-    Set<int> hidden,
-  ) {
+  ({
+    List<CalendaEventAdapter> events,
+    List<TaskAllocationCalendarItem> allocations,
+    List<CalendarDeadline> deadlines,
+  })
+  _visible(Set<int> hidden) {
     if (hidden.isEmpty) {
       return (
         events: widget.events,
@@ -214,10 +217,25 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
   Future<void> _dropTodoAt(Todo todo, DateTimeRange range) async {
     final l = AppLocalizations.of(context)!;
     try {
+      // §13.1: an allocation on a recurring series belongs to one occurrence.
+      // The writer refuses a bare series id, so ask which instance this slot
+      // is for instead of failing the drop with a generic error.
+      String? occurrenceId;
+      if (todo.rrule != null) {
+        final picked = await TodoOccurrencePickerSheet.show(
+          context,
+          ref: ref,
+          todo: todo,
+          anchorDate: range.start,
+        );
+        if (picked == null || !mounted) return;
+        occurrenceId = picked.occurrenceId;
+      }
       await ref.read(createTaskAllocationProvider)(
         todoId: todo.id,
         startAt: range.start,
         endAt: range.end,
+        occurrenceId: occurrenceId,
       );
     } on Object catch (error) {
       debugPrint('calendar: drop scheduling failed: $error');
@@ -401,7 +419,9 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
             in ref.watch(calendarsProvider).valueOrNull ?? const <Calendar>[])
           calendar.id: calendar.name,
       },
-      onDayView: showDayView ? () => _openDay(ref.read(viewedDateProvider)) : null,
+      onDayView: showDayView
+          ? () => _openDay(ref.read(viewedDateProvider))
+          : null,
       onEvent: widget.onEventTapped,
       onAllocation: widget.onAllocationTapped,
       onDeadline: widget.onDeadlineTapped,
@@ -526,11 +546,25 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
     ];
     final page = isWorkspaceLayout(context)
         ? _desktop(
-            l, locale, mode, browse, now, names, weekStart, days,
+            l,
+            locale,
+            mode,
+            browse,
+            now,
+            names,
+            weekStart,
+            days,
             hidden: hidden,
           )
         : _phone(
-            l, locale, mode, browse, now, names, weekStart, days,
+            l,
+            locale,
+            mode,
+            browse,
+            now,
+            names,
+            weekStart,
+            days,
             hidden: hidden,
           );
     final compose = widget.onCompose;
@@ -646,7 +680,10 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
     // trio also had to be re-learned per view. One view menu names all three
     // modes in words, and create stays as its own button.
     final actions = <Widget>[
-      _filterAction(l, hiddenCount: ref.watch(hiddenCalendarIdsProvider).length),
+      _filterAction(
+        l,
+        hiddenCount: ref.watch(hiddenCalendarIdsProvider).length,
+      ),
       A2IconAction(
         key: const ValueKey('calendar-view-menu'),
         icon: switch (mode) {
@@ -674,6 +711,7 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
             label: _yearMonth(l, browse),
             onPrevious: () => _shift(-1),
             onNext: () => _shift(1),
+            onTap: () => showMonthYearPicker(context, initial: browse),
           ),
           Expanded(
             flex: 3,
@@ -705,6 +743,7 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
             label: l.weekNumberLabel(_isoWeek(weekStart)),
             onPrevious: () => _shift(-1),
             onNext: () => _shift(1),
+            onTap: () => showMonthYearPicker(context, initial: browse),
           ),
           _weekContextRow(l, weekStart, browse, now),
           Expanded(
@@ -726,6 +765,7 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
             label: calSameDay(browse, now) ? l.today : _yearMonth(l, browse),
             onPrevious: () => _shift(-1),
             onNext: () => _shift(1),
+            onTap: () => showMonthYearPicker(context, initial: browse),
           ),
           Expanded(
             child: _timeGrid(
@@ -833,7 +873,14 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _desktopHead(l, locale, mode, browse, weekStart, planningButton: rail == 0),
+              _desktopHead(
+                l,
+                locale,
+                mode,
+                browse,
+                weekStart,
+                planningButton: rail == 0,
+              ),
               Expanded(child: body),
             ],
           ),

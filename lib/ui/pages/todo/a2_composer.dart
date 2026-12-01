@@ -323,7 +323,9 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
   String _mdhm(DateTime d) =>
       '${d.month}/${d.day} ${DateFormatters.formatTime(d)}';
 
-  bool _hasClock(DateTime d) => d.hour != 0 || d.minute != 0;
+  // §5.5: midnight can be an explicit date+time. The stored kind decides,
+  // never the clock reading.
+  bool _hasClock(DateTime d) => _dueHasTime ?? (d.hour != 0 || d.minute != 0);
 
   String _dueText(DateTime d) => _hasClock(d) ? _mdhm(d) : _md(d);
 

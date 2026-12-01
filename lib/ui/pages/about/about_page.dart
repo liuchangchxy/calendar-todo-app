@@ -11,14 +11,33 @@ import 'package:dayspark/core/theme/app_spacing.dart';
 import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/core/utils/version_compare.dart';
 
-class AboutPage extends StatefulWidget {
+class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
   @override
-  State<AboutPage> createState() => _AboutPageState();
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    return WorkspacePage(
+      title: l.about,
+      maxContentWidth: 640,
+      child: const AboutBody(),
+    );
+  }
 }
 
-class _AboutPageState extends State<AboutPage> {
+/// The About content itself. Settings · 关于 embeds this rather than opening a
+/// second route, so the nine-item column keeps "关于" selected while the user
+/// reads the version, links and licences (§15.9).
+class AboutBody extends StatefulWidget {
+  const AboutBody({super.key, this.shrinkWrap = false});
+
+  final bool shrinkWrap;
+
+  @override
+  State<AboutBody> createState() => _AboutBodyState();
+}
+
+class _AboutBodyState extends State<AboutBody> {
   static const _repo = 'liuchangchxy/dayspark';
 
   String _currentVersion = '';
@@ -140,202 +159,197 @@ class _AboutPageState extends State<AboutPage> {
     final canExpand = bodyLines.length > 8 || releaseBody.length > 600;
     final hiddenLines = bodyLines.length > 8 ? bodyLines.length - 8 : 1;
 
-    return WorkspacePage(
-      title: l.about,
-      maxContentWidth: 640,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.s4,
-          AppSpacing.s6,
-          AppSpacing.s4,
-          AppSpacing.s8,
-        ),
-        children: [
-          Center(
-            child: Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: ds.primary,
-                borderRadius: BorderRadius.circular(AppRadii.lg),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                'D',
-                style: TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w600,
-                  color: ds.onPrimary,
-                ),
+    return ListView(
+      shrinkWrap: widget.shrinkWrap,
+      physics: widget.shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s4,
+        AppSpacing.s6,
+        AppSpacing.s4,
+        AppSpacing.s8,
+      ),
+      children: [
+        Center(
+          child: Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: ds.primary,
+              borderRadius: BorderRadius.circular(AppRadii.lg),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              'D',
+              style: TextStyle(
+                fontSize: 30,
+                fontWeight: FontWeight.w600,
+                color: ds.onPrimary,
               ),
             ),
           ),
+        ),
+        const SizedBox(height: AppSpacing.s3),
+        Text(
+          'DaySpark',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w600,
+            color: ds.ink,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s1),
+        Text(
+          _versionFailed
+              ? '${l.currentVersion}: ${l.error}'
+              : '${l.currentVersion}: v$_currentVersion'
+                    '${_currentBuild.isEmpty ? '' : ' ($_currentBuild)'}',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12,
+            color: _versionFailed ? ds.danger : ds.ink3,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s5),
+        DsButton(
+          label: l.checkUpdate,
+          icon: CupertinoIcons.arrow_down_circle,
+          expand: true,
+          loading: _checking,
+          onPressed: _checking ? null : _checkUpdate,
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: AppSpacing.s3),
+          Text(_error!, style: TextStyle(fontSize: 12, color: ds.danger)),
+        ],
+        if (_noReleases) ...[
           const SizedBox(height: AppSpacing.s3),
           Text(
-            'DaySpark',
+            l.noResults,
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w600,
-              color: ds.ink,
-            ),
+            style: TextStyle(fontSize: 12, color: ds.ink3),
           ),
-          const SizedBox(height: AppSpacing.s1),
-          Text(
-            _versionFailed
-                ? '${l.currentVersion}: ${l.error}'
-                : '${l.currentVersion}: v$_currentVersion'
-                      '${_currentBuild.isEmpty ? '' : ' ($_currentBuild)'}',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              color: _versionFailed ? ds.danger : ds.ink3,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.s5),
-          DsButton(
-            label: l.checkUpdate,
-            icon: CupertinoIcons.arrow_down_circle,
-            expand: true,
-            loading: _checking,
-            onPressed: _checking ? null : _checkUpdate,
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: AppSpacing.s3),
-            Text(
-              _error!,
-              style: TextStyle(fontSize: 12, color: ds.danger),
-            ),
-          ],
-          if (_noReleases) ...[
-            const SizedBox(height: AppSpacing.s3),
-            Text(
-              l.noResults,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: ds.ink3),
-            ),
-          ],
-          if (_latestRelease != null) ...[
-            const SizedBox(height: AppSpacing.s3),
-            if (_hasUpdate) ...[
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.s4),
-                decoration: BoxDecoration(
-                  color: ds.tint(ds.primary),
-                  borderRadius: BorderRadius.circular(AppRadii.md),
-                  border: Border.all(color: ds.line),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          CupertinoIcons.arrow_down_circle_fill,
-                          color: ds.primary,
-                          size: 18,
-                        ),
-                        const SizedBox(width: AppSpacing.s2),
-                        Flexible(
-                          child: Text(
-                            l.newVersionAvailable(
-                              _latestRelease!['tag_name'] as String? ?? '',
-                            ),
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: ds.primary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.s3),
-                    if (releaseBody.isNotEmpty) ...[
-                      Text(
-                        releaseBody,
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.55,
-                          color: ds.ink2,
-                        ),
-                        maxLines: _bodyExpanded ? null : 8,
-                        overflow: _bodyExpanded
-                            ? TextOverflow.visible
-                            : TextOverflow.ellipsis,
-                      ),
-                      if (canExpand)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: DsButton(
-                            label: _bodyExpanded
-                                ? l.collapseLabel
-                                : l.expandRemaining(hiddenLines),
-                            tone: DsButtonTone.ghost,
-                            small: true,
-                            onPressed: () =>
-                                setState(() => _bodyExpanded = !_bodyExpanded),
-                          ),
-                        ),
-                    ],
-                    const SizedBox(height: AppSpacing.s3),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: DsButton(
-                        label: l.openUpdatePage,
-                        small: true,
-                        onPressed: () {
-                          final htmlUrl =
-                              _latestRelease!['html_url'] as String? ?? '';
-                          if (htmlUrl.isNotEmpty) _openUrl(htmlUrl);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
+        ],
+        if (_latestRelease != null) ...[
+          const SizedBox(height: AppSpacing.s3),
+          if (_hasUpdate) ...[
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.s4),
+              decoration: BoxDecoration(
+                color: ds.tint(ds.primary),
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                border: Border.all(color: ds.line),
               ),
-            ] else
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    CupertinoIcons.checkmark_circle_fill,
-                    color: ds.success,
-                    size: 18,
+                  Row(
+                    children: [
+                      Icon(
+                        CupertinoIcons.arrow_down_circle_fill,
+                        color: ds.primary,
+                        size: 18,
+                      ),
+                      const SizedBox(width: AppSpacing.s2),
+                      Flexible(
+                        child: Text(
+                          l.newVersionAvailable(
+                            _latestRelease!['tag_name'] as String? ?? '',
+                          ),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: ds.primary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: AppSpacing.s2),
-                  Text(
-                    l.upToDate,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: ds.success,
-                      fontWeight: FontWeight.w600,
+                  const SizedBox(height: AppSpacing.s3),
+                  if (releaseBody.isNotEmpty) ...[
+                    Text(
+                      releaseBody,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.55,
+                        color: ds.ink2,
+                      ),
+                      maxLines: _bodyExpanded ? null : 8,
+                      overflow: _bodyExpanded
+                          ? TextOverflow.visible
+                          : TextOverflow.ellipsis,
+                    ),
+                    if (canExpand)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: DsButton(
+                          label: _bodyExpanded
+                              ? l.collapseLabel
+                              : l.expandRemaining(hiddenLines),
+                          tone: DsButtonTone.ghost,
+                          small: true,
+                          onPressed: () =>
+                              setState(() => _bodyExpanded = !_bodyExpanded),
+                        ),
+                      ),
+                  ],
+                  const SizedBox(height: AppSpacing.s3),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: DsButton(
+                      label: l.openUpdatePage,
+                      small: true,
+                      onPressed: () {
+                        final htmlUrl =
+                            _latestRelease!['html_url'] as String? ?? '';
+                        if (htmlUrl.isNotEmpty) _openUrl(htmlUrl);
+                      },
                     ),
                   ),
                 ],
               ),
-          ],
-          const SizedBox(height: AppSpacing.s6),
-          const DsHairline(),
-          const SizedBox(height: AppSpacing.s2),
-          DsSettingRow(
-            label: l.starOnGithub,
-            onTap: () => _openUrl('https://github.com/$_repo'),
-          ),
-          DsSettingRow(
-            label: l.reportIssue,
-            onTap: () => context.push('/feedback'),
-          ),
-          DsSettingRow(
-            label: l.thirdPartyLicenses,
-            onTap: () => showLicensePage(
-              context: context,
-              applicationName: 'DaySpark',
-              applicationVersion: _currentVersion,
             ),
-          ),
+          ] else
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  CupertinoIcons.checkmark_circle_fill,
+                  color: ds.success,
+                  size: 18,
+                ),
+                const SizedBox(width: AppSpacing.s2),
+                Text(
+                  l.upToDate,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: ds.success,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
         ],
-      ),
+        const SizedBox(height: AppSpacing.s6),
+        const DsHairline(),
+        const SizedBox(height: AppSpacing.s2),
+        DsSettingRow(
+          label: l.starOnGithub,
+          onTap: () => _openUrl('https://github.com/$_repo'),
+        ),
+        DsSettingRow(
+          label: l.reportIssue,
+          onTap: () => context.push('/feedback'),
+        ),
+        DsSettingRow(
+          label: l.thirdPartyLicenses,
+          onTap: () => showLicensePage(
+            context: context,
+            applicationName: 'DaySpark',
+            applicationVersion: _currentVersion,
+          ),
+        ),
+      ],
     );
   }
 }

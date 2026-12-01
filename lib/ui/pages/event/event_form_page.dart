@@ -44,6 +44,7 @@ class EventFormPage extends ConsumerStatefulWidget {
     this.initialAllDay = false,
     this.initialSummary,
     this.initialLocation,
+    this.initialCalendarId,
   }) : assert(
          event != null || (initialStart != null && initialEnd != null),
          'either an event to edit or an initial range is required',
@@ -59,6 +60,10 @@ class EventFormPage extends ConsumerStatefulWidget {
   final bool initialAllDay;
   final String? initialSummary;
   final String? initialLocation;
+
+  /// A review surface can hand over the calendar it showed the user; dropping
+  /// it made "Modify" silently fall back to the Default Calendar.
+  final int? initialCalendarId;
 
   @override
   ConsumerState<EventFormPage> createState() => _EventFormPageState();
@@ -119,6 +124,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
       _openedAsAllDay = widget.initialAllDay;
       _titleController.text = widget.initialSummary ?? '';
       _locationController.text = widget.initialLocation ?? '';
+      _calendarId = widget.initialCalendarId;
       _initial = _snapshot();
     }
   }
@@ -335,7 +341,14 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
         }
 
         try {
-          await _commitDrafts(tx, eventId, staged, uploaded, residue, stagedFiles);
+          await _commitDrafts(
+            tx,
+            eventId,
+            staged,
+            uploaded,
+            residue,
+            stagedFiles,
+          );
         } catch (error) {
           // The row is gone with the rollback, but the file this transaction
           // already wrote is not — and SQLite may hand the same id to a later
@@ -384,7 +397,10 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
       await ref.read(addTagToEventProvider)(eventId: eventId, tagId: tagId);
     }
     for (final tagId in initialTags.difference(_tagIds)) {
-      await ref.read(removeTagFromEventProvider)(eventId: eventId, tagId: tagId);
+      await ref.read(removeTagFromEventProvider)(
+        eventId: eventId,
+        tagId: tagId,
+      );
     }
 
     final initialReminders = initial?.reminders ?? const <DraftReminder>[];
@@ -442,11 +458,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
         ],
         child: Text(
           l.discardChangesBody,
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.55,
-            color: context.ds.ink2,
-          ),
+          style: TextStyle(fontSize: 14, height: 1.55, color: context.ds.ink2),
         ),
       ),
     );
@@ -479,11 +491,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
           _isRecurring
               ? l.deleteRecurringEventConfirm(widget.event!.title)
               : l.deleteEventConfirm(widget.event!.title),
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.55,
-            color: context.ds.ink2,
-          ),
+          style: TextStyle(fontSize: 14, height: 1.55, color: context.ds.ink2),
         ),
       ),
     );
@@ -522,8 +530,9 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
     // midnight. Asking for the exclusive boundary (00:00 of the day after)
     // and then storing it back verbatim would show a different last day than
     // the one the user tapped.
-    final pickerInitial =
-        _isAllDay && !isStart ? current.subtract(const Duration(days: 1)) : current;
+    final pickerInitial = _isAllDay && !isStart
+        ? current.subtract(const Duration(days: 1))
+        : current;
     final picked = _isAllDay
         ? await pickDeadline(context, initial: pickerInitial)
         : await pickDateTime(context, initial: current);
@@ -540,8 +549,11 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
               : length,
         );
       } else if (_isAllDay) {
-        _end = DateTime(picked.year, picked.month, picked.day)
-            .add(const Duration(days: 1));
+        _end = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+        ).add(const Duration(days: 1));
       } else {
         _end = picked;
       }
@@ -636,10 +648,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
           label: l.calendarField,
           leading: current == null
               ? null
-              : DsDot(
-                  color: ColorUtils.parseHex(current.color),
-                  size: 8,
-                ),
+              : DsDot(color: ColorUtils.parseHex(current.color), size: 8),
           value: current?.name ?? l.calendarUnavailable,
           onTap: () async {
             final picked = await pickCalendar(
@@ -762,9 +771,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
                   maxLines: null,
                   textCapitalization: TextCapitalization.sentences,
                   onChanged: (_) => setState(() {}),
-                  style: AppTypography.headline.copyWith(
-                    color: context.ds.ink,
-                  ),
+                  style: AppTypography.headline.copyWith(color: context.ds.ink),
                   decoration: InputDecoration(
                     hintText: l.title,
                     filled: false,
@@ -812,10 +819,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
                 label: l.allDay,
                 // The switch already says which state it is in; the value it
                 // used to print ("日程") contradicted its own label.
-                trailing: Switch(
-                  value: _isAllDay,
-                  onChanged: _setAllDay,
-                ),
+                trailing: Switch(value: _isAllDay, onChanged: _setAllDay),
               ),
               DsSettingRow(
                 label: l.startTime,
@@ -853,9 +857,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
               // every other row in this form is a DsSettingRow that does, so
               // without this the label sat flush against the window edge.
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.s4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
                 child: RepeatRow(
                   rrule: _rrule,
                   anchorDate: _start,
@@ -911,23 +913,18 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
               // RemindersSection draws its own heading and add action; a
               // second label above it printed "提醒" twice, six pixels apart.
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.s4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
                 child: RemindersSection(
                   parentType: 'event',
                   parentId: widget.event?.drifId,
                   anchorTime: _start,
                   draft: _reminders,
-                  onDraftChanged: (value) =>
-                      setState(() => _reminders = value),
+                  onDraftChanged: (value) => setState(() => _reminders = value),
                 ),
               ),
               const SizedBox(height: AppSpacing.s3),
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.s4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
                 child: AttachmentList(
                   parentType: 'event',
                   parentId: widget.event?.drifId,

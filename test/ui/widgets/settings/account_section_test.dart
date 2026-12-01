@@ -548,7 +548,7 @@ void main() {
     expect(find.text('Synced'), findsNothing);
   });
 
-  testWidgets('status line surfaces lastRejected codes when non-empty', (
+  testWidgets('rejected operations read as Action required, not raw codes', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({'account_email': 'a@b.co'});
@@ -579,10 +579,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.textContaining('Rejected: validation, conflict'),
-      findsOneWidget,
-      reason: 'raw op verdict codes must appear on the status line',
-    );
+    // §17.3: four user states, never transport codes.
+    expect(find.text('Action required'), findsOneWidget);
+    expect(find.textContaining('Rejected:'), findsNothing);
+    expect(find.textContaining('validation'), findsNothing);
   });
 }

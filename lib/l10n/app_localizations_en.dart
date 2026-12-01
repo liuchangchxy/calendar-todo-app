@@ -381,6 +381,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get model => 'Model';
 
   @override
+  String get manualModel => 'Manual model';
+
+  @override
   String get aiHint => 'Ask me to create events or tasks';
 
   @override
@@ -529,7 +532,28 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get meLabel => 'Me';
+  String get meLabel => 'Account';
+
+  @override
+  String get aiShort => 'AI';
+
+  @override
+  String get aiSetup => 'Set up AI';
+
+  @override
+  String get accentLabel => 'Accent';
+
+  @override
+  String get defaultCalendarLabel => 'Default Calendar';
+
+  @override
+  String get completedTodosLabel => 'Completed todos';
+
+  @override
+  String get shown => 'Shown';
+
+  @override
+  String get hidden => 'Hidden';
 
   @override
   String get todayEventsHeader => 'Today\'s Events';
@@ -619,7 +643,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get export => 'Export';
 
   @override
-  String get fullBackup => 'DaySpark full backup';
+  String get fullBackup => 'DaySpark backup';
 
   @override
   String get fullBackupDesc => 'Includes all data and attachment files';
@@ -669,10 +693,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get recurringInstances => 'Recurring instances';
 
   @override
-  String get backupRestored => 'Backup merged';
+  String get backupRestored => 'Backup restored';
 
   @override
-  String get restoreFailed => 'Merge failed';
+  String get restoreFailed => 'Restore failed';
 
   @override
   String get import => 'Import';
@@ -723,7 +747,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get endBeforeStart => 'End time must be after start time';
 
   @override
-  String get aiNotConfiguredHint => 'AI not configured. Go to Settings > AI.';
+  String get aiNotConfiguredHint => 'AI is off. Turn it on and add your own API key.';
 
   @override
   String get aiError => 'The assistant couldn\'t finish that';
@@ -1118,6 +1142,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reminders => 'Reminders';
 
   @override
+  String reminderBeforeMinutes(int count) {
+    return '$count min before';
+  }
+
+  @override
+  String reminderBeforeHours(int count) {
+    return '$count hr before';
+  }
+
+  @override
+  String reminderBeforeDays(int count) {
+    return '$count day before';
+  }
+
+  @override
   String get reminderRemoved => 'Reminder removed';
 
   @override
@@ -1276,6 +1315,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncActionRequired => 'Action required — sign in again';
 
   @override
+  String get syncActionRejected => 'Action required';
+
+  @override
   String get lastSyncLabel => 'Last Sync';
 
   @override
@@ -1418,7 +1460,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchEmptyHint => 'Find events and tasks by title, notes, location, tag or calendar.';
 
   @override
-  String get searchSuggestions => 'From your inbox';
+  String get searchSuggestions => 'From Unplanned';
 
   @override
   String get trashEmptyHint => 'Deleted events and tasks wait here until you remove them.';
@@ -1639,6 +1681,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get actionEmptyDay => 'Nothing scheduled yet';
+
+  @override
+  String get nowNothingRunning => 'Nothing running right now';
 
   @override
   String get recurringNeedsRepair => 'Some repeating tasks need a one-time fix';
@@ -2222,10 +2267,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get emptyUnplannedHint => 'Capture one — Enter puts it here';
 
   @override
-  String get emptyDateTitle => 'Nothing on this day';
+  String get emptyDateTitle => 'Nothing is due this day';
 
   @override
-  String get emptyDateHint => 'Add one with “Plan this day” below';
+  String get emptyDateHint => 'Pick another day, or create a todo with a due date below';
 
   @override
   String get allDueTodaySection => 'Due today';

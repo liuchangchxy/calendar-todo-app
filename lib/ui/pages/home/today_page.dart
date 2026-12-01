@@ -43,6 +43,7 @@ class A2TodayPage extends ConsumerStatefulWidget {
   final DateTime now;
   final void Function(Todo todo, String? occurrenceId) onOpenTodo;
   final ValueChanged<CalendaEventAdapter> onOpenEvent;
+
   /// Returns whether the write actually happened: dismissing the occurrence
   /// picker is not a completion, and the row must not claim one.
   final Future<bool> Function(Todo todo, String? occurrenceId, bool completed)
@@ -86,7 +87,6 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     _scroll.dispose();
     super.dispose();
   }
-
 
   String _keyOf(int todoId, String? occurrenceId) =>
       '$todoId:${occurrenceId ?? ''}';
@@ -457,17 +457,9 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     final children = <Widget>[
       _nowCard(l, agenda),
       const SizedBox(height: 8),
-      // The schedule sits directly under the Now card: an upcoming 16:00
-      // event must not be pushed below capped attention groups on a phone.
-      if ((_recent?.item?.isTimed == true &&
-              _recent?.section == _RecentSection.upcoming) ||
-          agenda.timed.isNotEmpty ||
-          agenda.instances.isNotEmpty ||
-          agenda.dueTodos.any((item) => item.start != null)) ...[
-        A2GroupHead(label: l.todaySchedule, topBorder: false),
-        ..._timelineRows(l, agenda, withNow: false),
-      ],
-      const SizedBox(height: 8),
+      // §7.5: after Now, the phone answers "today's due / missed / overdue"
+      // before the full day. A long timeline must not push a deadline below
+      // the fold — the same reason the desktop keeps two scroll regions.
       ..._sections(
         l,
         agenda,
@@ -475,6 +467,15 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         projection: projection,
         attentionOnly: true,
       ),
+      if ((_recent?.item?.isTimed == true &&
+              _recent?.section == _RecentSection.upcoming) ||
+          agenda.timed.isNotEmpty ||
+          agenda.instances.isNotEmpty ||
+          agenda.dueTodos.any((item) => item.start != null)) ...[
+        const SizedBox(height: 8),
+        A2GroupHead(label: l.todaySchedule, topBorder: false),
+        ..._timelineRows(l, agenda, withNow: false),
+      ],
       if (unplannedCount > 0) _unplannedWeakEntry(l, unplannedCount),
       const SizedBox(height: 12),
     ];
@@ -579,9 +580,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
           ),
         ),
         Container(width: 1, color: ds.line),
-        Expanded(
-          child: _timelineColumn(l, agenda, projection),
-        ),
+        Expanded(child: _timelineColumn(l, agenda, projection)),
       ],
     );
     return _listSlot(l, data, content);
@@ -631,39 +630,39 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-          Text(
-            '${l.sectionNow} ${DateFormatters.formatTime(now)}',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: ds.primary,
-              fontFeatures: AppTypography.tabular,
-              fontFamilyFallback: AppTypography.fallback,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            running?.title ?? l.actionEmptyDay,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: ds.ink,
-              fontFamilyFallback: AppTypography.fallback,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            range,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              color: ds.ink3,
-              fontFamilyFallback: AppTypography.fallback,
-            ),
-          ),
+                  Text(
+                    '${l.sectionNow} ${DateFormatters.formatTime(now)}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: ds.primary,
+                      fontFeatures: AppTypography.tabular,
+                      fontFamilyFallback: AppTypography.fallback,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    running?.title ?? l.nowNothingRunning,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: ds.ink,
+                      fontFamilyFallback: AppTypography.fallback,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    range,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: ds.ink3,
+                      fontFamilyFallback: AppTypography.fallback,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -800,8 +799,8 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     // While the attention column holds a just-completed row, the schedule
     // must not print the same object again with the same label: two identical
     // semantic nodes and two undo keys are not a richer screen.
-    final heldTodoId = recent != null &&
-            recent.section != _RecentSection.upcoming
+    final heldTodoId =
+        recent != null && recent.section != _RecentSection.upcoming
         ? recent.todo.id
         : null;
     var nowShown = false;
@@ -844,9 +843,8 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
   /// A stable identity for a timeline row, so the five-second undo copy
   /// replaces the row it stood in rather than inserting a second element in
   /// the same frame (which also keeps keyed semantics consistent).
-  Key _timelineKey(DayItem item) => ValueKey(
-    'today-timeline-${item.kind.name}-${item.title}-${item.start}',
-  );
+  Key _timelineKey(DayItem item) =>
+      ValueKey('today-timeline-${item.kind.name}-${item.title}-${item.start}');
 
   Widget _nowLine(AppLocalizations l, DateTime now) {
     final ds = context.ds;
@@ -1055,9 +1053,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       // forty overdue rows must not push today's real work out of view.
       final expanded = _dueExpanded;
       final collapsible = dueItems.length > _sectionLimit;
-      final shown = expanded
-          ? dueItems
-          : dueItems.take(_sectionLimit).toList();
+      final shown = expanded ? dueItems : dueItems.take(_sectionLimit).toList();
       final hidden = dueItems.length - shown.length;
       void toggle() => setState(() => _dueExpanded = !_dueExpanded);
       widgets.add(
@@ -1082,59 +1078,6 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
             timeColumn,
             section: _RecentSection.dueToday,
             index: i,
-          ),
-        );
-      }
-    }
-
-    // Overdue is capped exactly like Upcoming (T2); it is the other section
-    // that can grow without bound.
-    final overdueItems = _injectRecentDayItems(
-      agenda.overdueTodos,
-      _RecentSection.overdue,
-    );
-    if (overdueItems.isNotEmpty) {
-      final expanded = _overdueExpanded;
-      final collapsible = overdueItems.length > _sectionLimit;
-      final shown = expanded
-          ? overdueItems
-          : overdueItems.take(_sectionLimit).toList();
-      final hidden = overdueItems.length - shown.length;
-      void toggle() => setState(() => _overdueExpanded = !_overdueExpanded);
-      widgets.add(
-        A2GroupHead(
-          label: l.sectionOverdueLabel,
-          count: overdueItems.length,
-          danger: true,
-          tone: ds.danger,
-          topBorder: false,
-          trailing: collapsible
-              ? Icon(
-                  expanded
-                      ? CupertinoIcons.chevron_up
-                      : CupertinoIcons.chevron_down,
-                  size: 14,
-                  color: ds.ink3,
-                )
-              : null,
-          onTap: collapsible ? toggle : null,
-        ),
-      );
-      for (var i = 0; i < shown.length; i++) {
-        widgets.add(
-          _timelineItem(
-            shown[i],
-            timeColumn,
-            section: _RecentSection.overdue,
-            index: i,
-          ),
-        );
-      }
-      if (collapsible) {
-        widgets.add(
-          _entryRow(
-            expanded ? l.collapseLabel : l.expandRemaining(hidden),
-            onTap: toggle,
           ),
         );
       }
@@ -1189,6 +1132,59 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
             widgets.add(_seriesRow(todo));
           }
         }
+      }
+    }
+
+    // Overdue is capped exactly like Upcoming (T2); it is the other section
+    // that can grow without bound.
+    final overdueItems = _injectRecentDayItems(
+      agenda.overdueTodos,
+      _RecentSection.overdue,
+    );
+    if (overdueItems.isNotEmpty) {
+      final expanded = _overdueExpanded;
+      final collapsible = overdueItems.length > _sectionLimit;
+      final shown = expanded
+          ? overdueItems
+          : overdueItems.take(_sectionLimit).toList();
+      final hidden = overdueItems.length - shown.length;
+      void toggle() => setState(() => _overdueExpanded = !_overdueExpanded);
+      widgets.add(
+        A2GroupHead(
+          label: l.sectionOverdueLabel,
+          count: overdueItems.length,
+          danger: true,
+          tone: ds.danger,
+          topBorder: false,
+          trailing: collapsible
+              ? Icon(
+                  expanded
+                      ? CupertinoIcons.chevron_up
+                      : CupertinoIcons.chevron_down,
+                  size: 14,
+                  color: ds.ink3,
+                )
+              : null,
+          onTap: collapsible ? toggle : null,
+        ),
+      );
+      for (var i = 0; i < shown.length; i++) {
+        widgets.add(
+          _timelineItem(
+            shown[i],
+            timeColumn,
+            section: _RecentSection.overdue,
+            index: i,
+          ),
+        );
+      }
+      if (collapsible) {
+        widgets.add(
+          _entryRow(
+            expanded ? l.collapseLabel : l.expandRemaining(hidden),
+            onTap: toggle,
+          ),
+        );
       }
     }
 
@@ -1341,6 +1337,29 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     return !end.isAfter(widget.now);
   }
 
+  /// §5.7: an all-day event has a date range, never a 00:00–00:00 clock. The
+  /// stored end is exclusive, so a one-day event reads "All day" and a
+  /// multi-day one names the last day it actually covers.
+  String? _eventTimeMeta(AppLocalizations l, DayItem item) {
+    final start = item.start;
+    final end = item.end;
+    if (start == null) return null;
+    if (!item.allDay) {
+      if (end == null) return null;
+      return '${DateFormatters.formatTime(start)}–'
+          '${DateFormatters.formatTime(end)}';
+    }
+    if (end == null) return l.allDayLabel;
+    final last = end.subtract(const Duration(days: 1));
+    final sameDay =
+        last.year == start.year &&
+        last.month == start.month &&
+        last.day == start.day;
+    if (sameDay) return l.allDayLabel;
+    return '${DateFormat.MMMd(_locale).format(start)}–'
+        '${DateFormat.MMMd(_locale).format(last)}';
+  }
+
   Widget _timelineItem(
     DayItem item,
     double timeColumn, {
@@ -1448,14 +1467,8 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
           meta.add(A2MetaText(item.calendarName!));
           meta.add(const A2Sep());
         }
-        if (item.start != null && item.end != null) {
-          meta.add(
-            A2MetaText(
-              '${DateFormatters.formatTime(item.start!)}–'
-              '${DateFormatters.formatTime(item.end!)}',
-            ),
-          );
-        }
+        final eventTime = _eventTimeMeta(l, item);
+        if (eventTime != null) meta.add(A2MetaText(eventTime));
       case DayItemKind.allocation:
         if (item.start != null && item.end != null) {
           meta.add(
@@ -1488,10 +1501,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
               _dueText(
                 l,
                 due,
-                hasClock: dueHasClock(
-                  due,
-                  explicit: item.todo?.dueHasTime,
-                ),
+                hasClock: dueHasClock(due, explicit: item.todo?.dueHasTime),
               ),
               color: ds.ink3,
             ),
@@ -1780,7 +1790,6 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       builder: (hovered) => builder(hovered ? context.ds.surface2 : null),
     );
   }
-
 }
 
 /// Which section a just-completed row belongs to, so it can be re-inserted
@@ -1838,4 +1847,3 @@ class _HoverWrapState extends State<_HoverWrap> {
     );
   }
 }
-

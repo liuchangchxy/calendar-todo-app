@@ -133,7 +133,7 @@ void main() {
 
     // §7.3: even a deadline-bearing unplanned item keeps the weak entry and
     // its count; it never grows a shelf row on Today.
-    expect(find.text('Nothing scheduled yet'), findsOneWidget);
+    expect(find.text('Nothing running right now'), findsOneWidget);
     expect(find.textContaining('1 unplanned'), findsOneWidget);
     expect(find.text('File taxes'), findsNothing);
 
@@ -260,7 +260,7 @@ void main() {
 
     expect(attempts, 2);
     expect(find.text('Retry'), findsNothing);
-    expect(find.text('Nothing scheduled yet'), findsOneWidget);
+    expect(find.text('Nothing running right now'), findsOneWidget);
 
     await _unmount(tester);
   });

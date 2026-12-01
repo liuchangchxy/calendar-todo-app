@@ -166,17 +166,21 @@ class _AttachmentListState extends ConsumerState<AttachmentList> {
                   ),
                 ),
                 if (widget.enabled)
-                  IconButton(
-                    icon: const Icon(CupertinoIcons.xmark, size: 16),
-                    tooltip: l.removeAttachment,
-                    onPressed: () => widget.onDraftChanged!(
+                  // §11.6: × belongs to "close"; removal is a low-frequency
+                  // action and lives behind ⋯, exactly like a stored row.
+                  PopupMenuButton<String>(
+                    tooltip: l.moreActions,
+                    icon: const Icon(CupertinoIcons.ellipsis, size: 16),
+                    padding: EdgeInsets.zero,
+                    onSelected: (_) => widget.onDraftChanged!(
                       [...items]..removeWhere((other) => other == item),
                     ),
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: 'remove',
+                        child: Text(l.removeAttachment),
+                      ),
+                    ],
                   ),
               ],
             ),

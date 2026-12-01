@@ -112,11 +112,7 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
         ],
         child: Text(
           l.clearChatConfirm,
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.55,
-            color: context.ds.ink2,
-          ),
+          style: TextStyle(fontSize: 14, height: 1.55, color: context.ds.ink2),
         ),
       ),
     );
@@ -186,6 +182,12 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
               icon: CupertinoIcons.chat_bubble_2,
               title: l.aiNotConfigured,
               message: l.aiNotConfiguredHint,
+              action: DsButton(
+                label: l.aiSetup,
+                icon: CupertinoIcons.settings,
+                small: true,
+                onPressed: () => showAiConfigDialog(context, ref),
+              ),
             )
           : configured.valueOrNull != true
           ? DsEmpty(
@@ -385,9 +387,7 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
                 Container(
                   decoration: BoxDecoration(
                     color: context.ds.bg,
-                    border: Border(
-                      top: BorderSide(color: context.ds.line),
-                    ),
+                    border: Border(top: BorderSide(color: context.ds.line)),
                   ),
                   child: SafeArea(
                     top: false,
@@ -747,43 +747,52 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
                     ),
                     onTap: () async {
                       Navigator.of(sheetContext).pop();
-                      // Create the todo directly
+                      // §18.2: a suggestion is a proposal, not a write.
+                      // Tapping it opens the same review every other AI
+                      // create uses; nothing lands until Apply.
                       try {
                         final calendars = await ref.read(
                           calendarsProvider.future,
                         );
-                        if (calendars.isEmpty) return;
-                        // A breakdown row lands in the Default Calendar, the
-                        // same rule as a proposed task (§6.2 / §18.2).
+                        if (!mounted || calendars.isEmpty) return;
                         final calId = defaultCalendarIdOf(calendars);
                         if (calId == null) return;
-                        final todoId = await ref
+                        final review = await _reviewProposal(
+                          l,
+                          title: l.newTodo,
+                          summary: s,
+                          calendars: calendars,
+                          initialCalendarId: calId,
+                          calendarInherited: true,
+                          rows: const [],
+                        );
+                        if (review == null || !mounted) return;
+                        if (review.modify) {
+                          _openFullForm(
+                            Uri(
+                              path: '/todo/new',
+                              queryParameters: {
+                                'summary': s,
+                                'calendarId': '${review.calendarId}',
+                              },
+                            ).toString(),
+                          );
+                          return;
+                        }
+                        await ref
                             .read(createTodoProvider)
                             .call(
-                              calendarId: calId,
+                              calendarId: review.calendarId,
                               summary: s,
                               // A suggested subtask carries no priority signal;
                               // 5 would claim the assistant judged it medium.
                               priority: 0,
                               status: 'NEEDS-ACTION',
                             );
-                        String? reminderError;
-                        try {
-                          await ref.read(addDefaultTodoRemindersProvider)(
-                            todoId: todoId,
-                            dueDate: null,
-                          );
-                        } catch (e) {
-                          debugPrint('ai_chat: addReminders error: $e');
-                          reminderError = '$e';
-                        }
                         if (context.mounted) {
-                          final msg = reminderError != null
-                              ? '${l.todoCreatedShort} (${l.failedAction})'
-                              : l.todoCreatedShort;
-                          ScaffoldMessenger.of(
-                            context,
-                          ).showSnackBar(SnackBar(content: Text(msg)));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(l.todoCreatedShort)),
+                          );
                         }
                       } catch (e) {
                         debugPrint('ai_chat: createTodoFromAction error: $e');
@@ -895,6 +904,8 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
           rows: [
             (l.startTime, formatMoment(context, start)),
             (l.endTime, formatMoment(context, end)),
+            if (_defaultReminderText(l, start, event: true).isNotEmpty)
+              (l.reminders, _defaultReminderText(l, start, event: true)),
           ],
         );
         if (review == null || !mounted) return;
@@ -910,6 +921,7 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
                 if (result['location'] is String &&
                     (result['location'] as String).isNotEmpty)
                   'location': result['location'] as String,
+                'calendarId': '${review.calendarId}',
               },
             ).toString(),
           );
@@ -958,10 +970,11 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
           rows: [
             (
               l.deadlineRow,
-              dueDate == null
-                  ? l.noDueDate
-                  : formatDeadline(context, dueDate),
+              dueDate == null ? l.noDueDate : formatDeadline(context, dueDate),
             ),
+            if (dueDate != null)
+              if (_defaultReminderText(l, dueDate, event: false).isNotEmpty)
+                (l.reminders, _defaultReminderText(l, dueDate, event: false)),
           ],
         );
         if (review == null || !mounted) return;
@@ -972,6 +985,7 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
               queryParameters: {
                 if (dueDate != null) 'due': '${dueDate.millisecondsSinceEpoch}',
                 'summary': summary,
+                'calendarId': '${review.calendarId}',
               },
             ).toString(),
           );
@@ -991,8 +1005,7 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
                 dueDate: dueDate,
                 // §23: a proposal that names a day, not a moment, must not be
                 // stored with a clock the user never chose.
-                dueHasTime:
-                    dueDate != null && result['due_has_time'] == true,
+                dueHasTime: dueDate != null && result['due_has_time'] == true,
                 description: result['description'] as String?,
               );
           await ref.read(addDefaultTodoRemindersProvider)(
@@ -1011,6 +1024,29 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
     } finally {
       if (mounted) setState(() => _writing = false);
     }
+  }
+
+  /// The reminders Apply will create, so the review does not hide a write.
+  /// Only future triggers are named, because the create path skips past ones.
+  String _defaultReminderText(
+    AppLocalizations l,
+    DateTime anchor, {
+    required bool event,
+  }) {
+    final offsets = event
+        ? const [Duration(minutes: 5), Duration(minutes: 15)]
+        : const [Duration(hours: 1), Duration(days: 1)];
+    final now = DateTime.now();
+    final parts = <String>[
+      for (final offset in offsets)
+        if (anchor.subtract(offset).isAfter(now))
+          offset.inDays >= 1
+              ? l.reminderBeforeDays(offset.inDays)
+              : offset.inHours >= 1
+              ? l.reminderBeforeHours(offset.inHours)
+              : l.reminderBeforeMinutes(offset.inMinutes),
+    ];
+    return parts.join(' · ');
   }
 
   /// §18.2 Proposal → Review/Modify → Apply.
@@ -1057,19 +1093,17 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
                   label: l.modify,
                   tone: DsButtonTone.secondary,
                   key: const ValueKey('ai-proposal-modify'),
-                  onPressed: () => Navigator.of(ctx).pop((
-                    calendarId: calendarId,
-                    modify: true,
-                  )),
+                  onPressed: () => Navigator.of(
+                    ctx,
+                  ).pop((calendarId: calendarId, modify: true)),
                 ),
                 const SizedBox(width: AppSpacing.s2),
                 DsButton(
                   label: l.apply,
                   key: const ValueKey('ai-proposal-apply'),
-                  onPressed: () => Navigator.of(ctx).pop((
-                    calendarId: calendarId,
-                    modify: false,
-                  )),
+                  onPressed: () => Navigator.of(
+                    ctx,
+                  ).pop((calendarId: calendarId, modify: false)),
                 ),
               ],
               child: Column(

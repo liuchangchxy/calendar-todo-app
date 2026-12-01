@@ -413,15 +413,17 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
         // Idle before the first successful round is not "synced" — the
         // Last Sync row would answer "Never" right beside it.
         SyncPhase.idle => status.lastSyncAt == null ? l.notSynced : l.synced,
-        SyncPhase.pushing => l.syncing,
-        SyncPhase.pulling => l.syncPulling,
+        SyncPhase.pushing || SyncPhase.pulling => l.syncing,
         SyncPhase.error => l.syncPhaseError,
       },
     };
-    // Rejected op verdicts would otherwise vanish (ops are dropped, the
-    // round succeeds) — surface the raw codes beside the state.
-    if (status.lastRejected.isEmpty) return state;
-    return '$state · ${l.syncRejected(status.lastRejected.join(', '))}';
+    // §17.3: the user sees one of four states, never transport codes. A round
+    // whose operations were rejected still succeeded at the connection level,
+    // but the user has to act, so it reads as "Action required".
+    if (status.lastRejected.isNotEmpty && status.lastFailure == null) {
+      return l.syncActionRejected;
+    }
+    return state;
   }
 
   String _lastSyncText(AppLocalizations l, SyncStatus status) {

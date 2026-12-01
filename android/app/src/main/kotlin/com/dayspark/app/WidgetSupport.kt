@@ -233,7 +233,16 @@ internal object WidgetSupport {
 
   fun todoUri(todoId: Int): Uri = Uri.parse("dayspark://open/todo?id=$todoId")
 
-  fun eventUri(eventId: Int): Uri = Uri.parse("dayspark://open/event?id=$eventId")
+  fun eventUri(eventId: Int, occurrenceStart: Long? = null): Uri {
+    val base = "dayspark://open/event?id=$eventId"
+    return Uri.parse(
+      if (occurrenceStart != null && occurrenceStart > 0) {
+        "$base&occurrenceStart=$occurrenceStart"
+      } else {
+        base
+      },
+    )
+  }
 
   fun actionUri(): Uri = Uri.parse("dayspark://open/action")
 

@@ -191,11 +191,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
         );
       }
       if (all.hasError) {
-        return _loadFailure(
-          context,
-          l,
-          () => ref.invalidate(allTodosProvider),
-        );
+        return _loadFailure(context, l, () => ref.invalidate(allTodosProvider));
       }
       return const Center(child: CircularProgressIndicator());
     }
@@ -220,11 +216,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
     final today = DateTime(now.year, now.month, now.day);
     final dueDay = live.dueDate == null
         ? null
-        : DateTime(
-            live.dueDate!.year,
-            live.dueDate!.month,
-            live.dueDate!.day,
-          );
+        : DateTime(live.dueDate!.year, live.dueDate!.month, live.dueDate!.day);
     final days = dueDay?.difference(today).inDays;
     final String status;
     final Color statusColor;
@@ -505,9 +497,8 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
                       ),
                       readOnly: occurrence,
                       onTap: occurrence
-                          ? () => _showMessage(
-                              l.recurringOccurrenceSeriesNotice,
-                            )
+                          ? () =>
+                                _showMessage(l.recurringOccurrenceSeriesNotice)
                           : null,
                       maxLines: null,
                       textCapitalization: TextCapitalization.sentences,
@@ -689,11 +680,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
     );
   }
 
-  Widget _priorityChips(
-    BuildContext context,
-    AppLocalizations l,
-    Todo live,
-  ) {
+  Widget _priorityChips(BuildContext context, AppLocalizations l, Todo live) {
     final labels = <int, String>{
       0: l.priorityNone,
       9: l.priorityLow,
@@ -904,9 +891,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
               Flexible(
                 child: Text(
                   l.moveToTrash,
-                  style: AppTypography.body.copyWith(
-                    color: context.ds.danger,
-                  ),
+                  style: AppTypography.body.copyWith(color: context.ds.danger),
                 ),
               ),
             ],
@@ -952,8 +937,10 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
       SnackBar(
         content: Text(AppLocalizations.of(context)!.deleted),
         duration: const Duration(seconds: 5),
-        action: SnackBarAction(label: AppLocalizations.of(context)!.undo,
-            onPressed: () => restore(id)),
+        action: SnackBarAction(
+          label: AppLocalizations.of(context)!.undo,
+          onPressed: () => restore(id),
+        ),
       ),
     );
   }
@@ -1027,7 +1014,8 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
   }
 
   Widget _subtasks(BuildContext context, AppLocalizations l, Todo live) {
-    final subtasks = ref.watch(subtasksProvider(live.id)).valueOrNull ?? const [];
+    final subtasks =
+        ref.watch(subtasksProvider(live.id)).valueOrNull ?? const [];
     final ds = context.ds;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1080,16 +1068,23 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
                   ),
                   const SizedBox(width: AppSpacing.s2),
                   Expanded(
-                    child: Text(
-                      sub.summary,
-                      style: AppTypography.body.copyWith(
-                        fontSize: 14,
-                        decoration: sub.status == 'COMPLETED'
-                            ? TextDecoration.lineThrough
-                            : null,
-                        color: sub.status == 'COMPLETED'
-                            ? ds.ink3
-                            : ds.ink,
+                    // §11.5: a subtask is a real Todo, so its title opens
+                    // that child's own detail.
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => context.push('/todo/detail', extra: sub),
+                        child: Text(
+                          sub.summary,
+                          style: AppTypography.body.copyWith(
+                            fontSize: 14,
+                            decoration: sub.status == 'COMPLETED'
+                                ? TextDecoration.lineThrough
+                                : null,
+                            color: sub.status == 'COMPLETED' ? ds.ink3 : ds.ink,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1276,7 +1271,9 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
   }) async {
     final current = _currentRow ?? widget.todo;
     if (_isUnknownLegacy(current)) return;
-    final nextDue = setDue ? dueValueFor(due, withTime: withTime) : current.dueDate;
+    final nextDue = setDue
+        ? dueValueFor(due, withTime: withTime)
+        : current.dueDate;
     final nextStart = setStart ? start : current.startDate;
     final nextRule = setRule ? rule : current.rrule;
     if (nextRule != null && nextStart == null && nextDue == null) {
@@ -1382,10 +1379,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
               children: [
                 TextButton(onPressed: retry, child: Text(l.retry)),
                 const SizedBox(width: AppSpacing.s2),
-                TextButton(
-                  onPressed: _leaveFromFailure,
-                  child: Text(l.close),
-                ),
+                TextButton(onPressed: _leaveFromFailure, child: Text(l.close)),
               ],
             ),
           ],
@@ -1556,11 +1550,7 @@ class _PaneFieldRow extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                height: 16 / 11,
-                color: ds.ink3,
-              ),
+              style: TextStyle(fontSize: 11, height: 16 / 11, color: ds.ink3),
             ),
           ),
           Expanded(

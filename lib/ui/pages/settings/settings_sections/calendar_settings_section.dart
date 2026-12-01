@@ -1,28 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import 'package:dayspark/domain/providers/events_provider.dart';
-import 'package:dayspark/l10n/app_localizations.dart';
-import '../settings_ui.dart';
+import 'package:dayspark/ui/pages/calendar/calendars_page.dart';
 
-class CalendarSettingsSection extends ConsumerWidget {
+/// Settings · 日历 (R9.1 §15.5).
+///
+/// The section is the calendar list: create, rename, colour, set default and
+/// delete all happen here. A "Manage calendars ›" row that opened another page
+/// was the fake entry the spec forbids.
+class CalendarSettingsSection extends StatelessWidget {
   const CalendarSettingsSection({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l = AppLocalizations.of(context)!;
-    final calendars = ref.watch(calendarsProvider).valueOrNull ?? const [];
-
-    return SettingsRows(
-      children: [
-        SettingsRow(
-          label: l.manageCalendars,
-          value: l.categoryCount(calendars.length),
-          chevron: SettingsChevron.right,
-          onTap: () => context.push('/calendars'),
-        ),
-      ],
-    );
+  Widget build(BuildContext context) {
+    return const CalendarsManager(shrinkWrap: true);
   }
 }

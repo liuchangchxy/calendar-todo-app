@@ -158,11 +158,7 @@ class ImportExportSection extends ConsumerWidget {
     }
     if (!context.mounted) return;
 
-    final confirmed = await _confirmRestore(
-      context,
-      l,
-      inspected.summary,
-    );
+    final confirmed = await _confirmRestore(context, l, inspected.summary);
     if (confirmed != true || !context.mounted) return;
 
     try {
@@ -176,10 +172,7 @@ class ImportExportSection extends ConsumerWidget {
           width: 460,
           actions: [
             const Spacer(),
-            DsButton(
-              label: l.ok,
-              onPressed: () => Navigator.of(ctx).pop(),
-            ),
+            DsButton(label: l.ok, onPressed: () => Navigator.of(ctx).pop()),
           ],
           child: Text(
             l.backupRestored,
@@ -238,16 +231,16 @@ class ImportExportSection extends ConsumerWidget {
               DsGroup(
                 margin: EdgeInsets.zero,
                 children: [
-                  DsSettingRow(label: l.myCalendars, value: '${summary.calendars}'),
+                  DsSettingRow(
+                    label: l.myCalendars,
+                    value: '${summary.calendars}',
+                  ),
                   DsSettingRow(label: l.events, value: '${summary.events}'),
                   DsSettingRow(
                     label: l.todos,
                     value: '${summary.todos} (${summary.unfinishedTodos})',
                   ),
-                  DsSettingRow(
-                    label: l.tags,
-                    value: '${summary.tags}',
-                  ),
+                  DsSettingRow(label: l.tags, value: '${summary.tags}'),
                   DsSettingRow(
                     label: l.attachments,
                     value: '${summary.attachments}',
@@ -260,10 +253,7 @@ class ImportExportSection extends ConsumerWidget {
                     label: l.recurringInstances,
                     value: '${summary.instanceStates}',
                   ),
-                  DsSettingRow(
-                    label: l.trash,
-                    value: '${summary.trashItems}',
-                  ),
+                  DsSettingRow(label: l.trash, value: '${summary.trashItems}'),
                 ],
               ),
               if (!summary.coversPlanning) ...[
@@ -290,19 +280,21 @@ class ImportExportSection extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final db = ref.read(databaseProvider);
 
-    final calendars = await (db.select(db.calendars)).get();
-    if (calendars.isEmpty) {
-      messenger.showSnackBar(SnackBar(content: Text(l.noCalendarToImport)));
-      return;
-    }
-    if (!context.mounted) return;
-
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['ics'],
       withData: true,
     );
     if (result == null || result.files.isEmpty) return;
+    if (!context.mounted) return;
+
+    // §19.2 order: the file comes first; the target calendar is chosen while
+    // looking at the file the user already picked.
+    final calendars = await (db.select(db.calendars)).get();
+    if (calendars.isEmpty) {
+      messenger.showSnackBar(SnackBar(content: Text(l.noCalendarToImport)));
+      return;
+    }
     if (!context.mounted) return;
 
     final targetId = await showDsSheet<int>(
@@ -346,12 +338,7 @@ class ImportExportSection extends ConsumerWidget {
     }
     if (!context.mounted) return;
 
-    final confirmed = await _confirmImport(
-      context,
-      l,
-      preview,
-      target.name,
-    );
+    final confirmed = await _confirmImport(context, l, preview, target.name);
     if (confirmed != true || !context.mounted) return;
 
     try {
@@ -551,10 +538,7 @@ class _ImportResultDialog extends StatelessWidget {
       width: 520,
       actions: [
         const Spacer(),
-        DsButton(
-          label: l.ok,
-          onPressed: () => Navigator.of(context).pop(),
-        ),
+        DsButton(label: l.ok, onPressed: () => Navigator.of(context).pop()),
       ],
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -563,14 +547,8 @@ class _ImportResultDialog extends StatelessWidget {
           DsGroup(
             margin: EdgeInsets.zero,
             children: [
-              DsSettingRow(
-                label: l.importedRows,
-                value: '${result.imported}',
-              ),
-              DsSettingRow(
-                label: l.duplicates,
-                value: '${result.duplicates}',
-              ),
+              DsSettingRow(label: l.importedRows, value: '${result.imported}'),
+              DsSettingRow(label: l.duplicates, value: '${result.duplicates}'),
               DsSettingRow(
                 label: l.failedRows,
                 value: '${result.failed}',

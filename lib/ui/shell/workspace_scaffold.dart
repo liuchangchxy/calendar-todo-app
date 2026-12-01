@@ -39,14 +39,12 @@ class WorkspaceScaffold extends ConsumerWidget {
     // taught; keep it bound so it never silently stops working.
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () {
-          final router = GoRouter.maybeOf(context);
-          if (router == null) return;
-          if (router.routerDelegate.currentConfiguration.uri.path == '/search') {
-            return;
-          }
-          router.push('/search');
-        },
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+            _openSearch(context),
+        // §14.1: Cmd+K on macOS, not only Ctrl+K. Auxiliary surfaces are
+        // hosted by this scaffold and otherwise had no shortcut at all.
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
+            _openSearch(context),
       },
       child: Focus(
         autofocus: true,
@@ -65,6 +63,15 @@ class WorkspaceScaffold extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  void _openSearch(BuildContext context) {
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    if (router.routerDelegate.currentConfiguration.uri.path == '/search') {
+      return;
+    }
+    router.push('/search');
   }
 
   /// A destination chosen from an auxiliary page leaves that page and lands

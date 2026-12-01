@@ -16,8 +16,29 @@ import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
 import 'package:dayspark/ui/widgets/color_swatch_grid.dart';
 import 'package:dayspark/ui/widgets/empty_state.dart';
 
-class CalendarsPage extends ConsumerWidget {
+class CalendarsPage extends StatelessWidget {
   const CalendarsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    return WorkspacePage(
+      title: l.manageCalendars,
+      maxContentWidth: 720,
+      child: const CalendarsManager(),
+    );
+  }
+}
+
+/// §15.5: the calendar list is the section itself, not a "Manage calendars"
+/// row that opens another page. Settings embeds this same widget, so there is
+/// one CRUD implementation and no fake second entry.
+class CalendarsManager extends ConsumerWidget {
+  const CalendarsManager({super.key, this.shrinkWrap = false});
+
+  /// Settings already owns the scroll; a nested fixed-height list there would
+  /// trap the page's own scrolling.
+  final bool shrinkWrap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -25,131 +46,128 @@ class CalendarsPage extends ConsumerWidget {
     final ds = context.ds;
     final calendarsAsync = ref.watch(calendarsProvider);
 
-    return WorkspacePage(
-      title: l.manageCalendars,
-      maxContentWidth: 720,
-      child: calendarsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) {
-          debugPrint('calendars: load error: $error');
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l.actionFailedRetry,
-                  style: AppTypography.body.copyWith(color: ds.ink2),
-                ),
-                const SizedBox(height: AppSpacing.s2),
-                DsButton(
-                  label: l.retry,
-                  tone: DsButtonTone.ghost,
-                  small: true,
-                  onPressed: () => ref.invalidate(calendarsProvider),
-                ),
-              ],
-            ),
-          );
-        },
-        data: (calendars) {
-          if (calendars.isEmpty) {
-            return EmptyState(
-              icon: CupertinoIcons.calendar,
-              title: l.noCalendar,
-              action: DsButton(
-                label: l.create,
-                onPressed: () => _editCalendar(context, ref, null),
-              ),
-            );
-          }
-
-          final canDelete = calendars.length > 1;
-
-          return ListView(
-            key: const ValueKey('calendars-list'),
-            padding: const EdgeInsets.only(bottom: AppSpacing.s6),
+    return calendarsAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) {
+        debugPrint('calendars: load error: $error');
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              DsGroupLabel(l.myCalendars),
-              DsGroup(
-                children: [
-                  for (final calendar in calendars)
-                    DsSettingRow(
-                      key: ValueKey('calendar-row-${calendar.id}'),
-                      label: calendar.isDefault
-                          ? '${calendar.name} · ${l.defaultCalendarBadge}'
-                          : calendar.name,
-                      // §15.5: no Todo-only count here. It read as "the
-                      // calendar's contents" while silently omitting every
-                      // event, and the delete question is the place where
-                      // how much is inside actually matters.
-                      value: calendar.timezone,
-                      leading: DsDot(
-                        color: ColorUtils.parseHex(calendar.color),
-                        size: 8,
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (!calendar.isDefault)
-                            DsIconButton(
-                              key: ValueKey('calendar-default-${calendar.id}'),
-                              icon: CupertinoIcons.star,
-                              size: 16,
-                              compact: true,
-                              tooltip: l.setDefaultCalendar,
-                              onPressed: () => _setDefault(
-                                context,
-                                ref,
-                                l,
-                                calendar,
-                              ),
-                            ),
-                          if (canDelete)
-                            DsIconButton(
-                              icon: CupertinoIcons.trash,
-                              size: 16,
-                              compact: true,
-                              tooltip: l.deleteCalendar,
-                              onPressed: () =>
-                                  _confirmDelete(context, ref, calendar),
-                            ),
-                        ],
-                      ),
-                      onTap: () => _editCalendar(context, ref, calendar),
-                    ),
-                ],
+              Text(
+                l.actionFailedRetry,
+                style: AppTypography.body.copyWith(color: ds.ink2),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s4,
-                  AppSpacing.s3,
-                  AppSpacing.s4,
-                  AppSpacing.s1,
-                ),
-                child: DsButton(
-                  label: l.newCalendar,
-                  icon: CupertinoIcons.add,
-                  tone: DsButtonTone.secondary,
-                  expand: true,
-                  onPressed: () => _editCalendar(context, ref, null),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.s5,
-                  AppSpacing.s3,
-                  AppSpacing.s5,
-                  AppSpacing.s2,
-                ),
-                child: Text(
-                  l.calendarExplanation,
-                  style: AppTypography.caption.copyWith(color: ds.ink3),
-                ),
+              const SizedBox(height: AppSpacing.s2),
+              DsButton(
+                label: l.retry,
+                tone: DsButtonTone.ghost,
+                small: true,
+                onPressed: () => ref.invalidate(calendarsProvider),
               ),
             ],
+          ),
+        );
+      },
+      data: (calendars) {
+        if (calendars.isEmpty) {
+          final empty = EmptyState(
+            icon: CupertinoIcons.calendar,
+            title: l.noCalendar,
+            action: DsButton(
+              label: l.create,
+              onPressed: () => _editCalendar(context, ref, null),
+            ),
           );
-        },
-      ),
+          // EmptyState owns a scroll view; a Settings column supplies an
+          // unbounded height, so give it a finite box there.
+          return shrinkWrap ? SizedBox(height: 240, child: empty) : empty;
+        }
+
+        final canDelete = calendars.length > 1;
+
+        return ListView(
+          key: const ValueKey('calendars-list'),
+          shrinkWrap: shrinkWrap,
+          physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+          padding: const EdgeInsets.only(bottom: AppSpacing.s6),
+          children: [
+            DsGroupLabel(l.myCalendars),
+            DsGroup(
+              children: [
+                for (final calendar in calendars)
+                  DsSettingRow(
+                    key: ValueKey('calendar-row-${calendar.id}'),
+                    label: calendar.isDefault
+                        ? '${calendar.name} · ${l.defaultCalendarBadge}'
+                        : calendar.name,
+                    // §15.5: no Todo-only count here. It read as "the
+                    // calendar's contents" while silently omitting every
+                    // event, and the delete question is the place where
+                    // how much is inside actually matters.
+                    value: calendar.timezone,
+                    leading: DsDot(
+                      color: ColorUtils.parseHex(calendar.color),
+                      size: 8,
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!calendar.isDefault)
+                          DsIconButton(
+                            key: ValueKey('calendar-default-${calendar.id}'),
+                            icon: CupertinoIcons.star,
+                            size: 16,
+                            compact: true,
+                            tooltip: l.setDefaultCalendar,
+                            onPressed: () =>
+                                _setDefault(context, ref, l, calendar),
+                          ),
+                        if (canDelete)
+                          DsIconButton(
+                            icon: CupertinoIcons.trash,
+                            size: 16,
+                            compact: true,
+                            tooltip: l.deleteCalendar,
+                            onPressed: () =>
+                                _confirmDelete(context, ref, calendar),
+                          ),
+                      ],
+                    ),
+                    onTap: () => _editCalendar(context, ref, calendar),
+                  ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.s4,
+                AppSpacing.s3,
+                AppSpacing.s4,
+                AppSpacing.s1,
+              ),
+              child: DsButton(
+                label: l.newCalendar,
+                icon: CupertinoIcons.add,
+                tone: DsButtonTone.secondary,
+                expand: true,
+                onPressed: () => _editCalendar(context, ref, null),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.s5,
+                AppSpacing.s3,
+                AppSpacing.s5,
+                AppSpacing.s2,
+              ),
+              child: Text(
+                l.calendarExplanation,
+                style: AppTypography.caption.copyWith(color: ds.ink3),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 

@@ -20,7 +20,9 @@ class AiProviderPreset {
 
 const kAiPresets = <AiProviderPreset>[
   AiProviderPreset(name: 'OpenAI', baseUrl: 'https://api.openai.com/v1'),
-  AiProviderPreset(name: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1'),
+  // Anthropic is deliberately absent: this client speaks the OpenAI
+  // chat-completions contract, and offering a provider that cannot answer was
+  // a fake option. Use an OpenAI-compatible gateway for Claude models.
   AiProviderPreset(name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1'),
   AiProviderPreset(
     name: 'Google Gemini',
@@ -220,7 +222,11 @@ class AiChatMessage {
   final String content;
   final bool isError;
 
-  AiChatMessage({required this.role, required this.content, this.isError = false});
+  AiChatMessage({
+    required this.role,
+    required this.content,
+    this.isError = false,
+  });
 }
 
 /// Send a chat message to AI and get response.

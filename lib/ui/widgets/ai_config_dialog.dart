@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dayspark/domain/providers/ai_provider.dart';
+import 'package:dayspark/domain/providers/feature_flags_provider.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/core/theme/app_spacing.dart';
 import 'package:dayspark/core/theme/app_theme.dart';
@@ -229,6 +232,10 @@ class _AiConfigDialogState extends ConsumerState<_AiConfigDialog> {
     final l = widget.l;
     final config = widget.initialConfig;
     final ds = context.ds;
+    // §18.1: Enable belongs to the AI configuration. Without it the assistant
+    // was a dead end: the flag defaulted off and no reachable control set it.
+    final flags = ref.watch(featureFlagsProvider).valueOrNull;
+    final enabled = flags?.isEnabled(FeatureFlag.aiAssistant) ?? false;
 
     return DsDialog(
       title: l.aiConfig,
@@ -289,6 +296,21 @@ class _AiConfigDialogState extends ConsumerState<_AiConfigDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           DsSettingRow(
+            label: l.aiEnable,
+            trailing: Switch(
+              value: enabled,
+              activeTrackColor: ds.primary,
+              onChanged: (value) {
+                unawaited(
+                  ref.read(setFeatureFlagProvider)(
+                    FeatureFlag.aiAssistant,
+                    value,
+                  ),
+                );
+              },
+            ),
+          ),
+          DsSettingRow(
             label: l.aiProvider,
             value: _providerLabel,
             onTap: _pickProvider,
@@ -344,19 +366,23 @@ class _AiConfigDialogState extends ConsumerState<_AiConfigDialog> {
             ),
           ],
           const SizedBox(height: AppSpacing.s1),
-          if (_detectedModels.isNotEmpty)
+          if (_detectedModels.isNotEmpty) ...[
             DsSettingRow(
               label: l.selectModel,
               value: _detectedModels.contains(_modelController.text)
                   ? _modelController.text
                   : null,
               onTap: _pickModel,
-            )
-          else
-            DsTextField(
-              controller: _modelController,
-              hint: 'gpt-4o-mini',
             ),
+            const SizedBox(height: AppSpacing.s2),
+          ],
+          // §18.1: Detect Models is an assistant, not a replacement. The manual
+          // field stays visible so a model that detection does not list can
+          // still be typed.
+          DsTextField(
+            controller: _modelController,
+            hint: _detectedModels.isEmpty ? 'gpt-4o-mini' : l.manualModel,
+          ),
           if (_actionError != null) ...[
             const SizedBox(height: AppSpacing.s2),
             Text(

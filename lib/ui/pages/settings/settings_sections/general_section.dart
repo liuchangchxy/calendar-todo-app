@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:dayspark/domain/providers/default_tab_provider.dart';
+import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/locale_provider.dart';
 import 'package:dayspark/domain/providers/theme_provider.dart';
 import 'package:dayspark/domain/providers/todos_ui_prefs_provider.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/ds.dart';
 
@@ -23,9 +25,12 @@ class GeneralSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context)!;
     final mode = ref.watch(themeModeProvider);
+    final accent = ref.watch(themeColorProvider);
     final locale = ref.watch(localeProvider);
     final startup = ref.watch(defaultTabProvider);
     final hideCompleted = ref.watch(hideCompletedProvider).valueOrNull ?? false;
+    final calendars = ref.watch(calendarsProvider).valueOrNull ?? const [];
+    final defaultCalendar = defaultCalendarOf(calendars);
 
     final themeLabel = switch (mode) {
       ThemeMode.dark => l.themeDark,
@@ -45,8 +50,14 @@ class GeneralSection extends ConsumerWidget {
       children: [
         DsSettingRow(
           key: const ValueKey('general-theme'),
-          label: l.appearanceLabel,
+          label: l.theme,
           value: themeLabel,
+          onTap: () => onJump(1),
+        ),
+        DsSettingRow(
+          key: const ValueKey('general-accent'),
+          label: l.accentLabel,
+          value: accent.nameFor(Localizations.localeOf(context)),
           onTap: () => onJump(1),
         ),
         DsSettingRow(
@@ -62,9 +73,15 @@ class GeneralSection extends ConsumerWidget {
           onTap: () => onJump(1),
         ),
         DsSettingRow(
+          key: const ValueKey('general-default-calendar'),
+          label: l.defaultCalendarLabel,
+          value: defaultCalendar?.name ?? l.notSet,
+          onTap: () => onJump(3),
+        ),
+        DsSettingRow(
           key: const ValueKey('general-completed'),
-          label: l.showCompleted,
-          value: hideCompleted ? l.showCompleted : l.hideCompleted,
+          label: l.completedTodosLabel,
+          value: hideCompleted ? l.hidden : l.shown,
           onTap: () => onJump(2),
         ),
       ],

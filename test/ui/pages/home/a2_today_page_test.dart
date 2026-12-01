@@ -151,7 +151,7 @@ void main() {
 
     // §7.5: an empty day still opens on the Now card; the old standalone
     // empty box and the unplanned shelf are gone.
-    expect(find.text('Nothing scheduled yet'), findsOneWidget);
+    expect(find.text('Nothing running right now'), findsOneWidget);
     expect(find.byKey(const ValueKey('today-composer-bar')), findsOneWidget);
     expect(find.textContaining('Now '), findsOneWidget);
     expect(find.text('Overdue'), findsNothing);
@@ -240,6 +240,56 @@ void main() {
     expect(find.text('Pay rent'), findsOneWidget);
     expect(find.textContaining('Planned 16:00–17:00'), findsOneWidget);
     expect(find.textContaining('4 days late'), findsOneWidget);
+
+    await _unmount(tester);
+  });
+
+  testWidgets('a phone puts today\'s due before the schedule and never '
+      'prints an all-day clock range', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await db
+        .into(db.events)
+        .insert(
+          EventsCompanion.insert(
+            calendarId: calendarId,
+            summary: 'Release day',
+            startDt: DateTime(2026, 10, 6),
+            endDt: DateTime(2026, 10, 7),
+            isAllDay: const Value(true),
+          ),
+        );
+    await db
+        .into(db.todos)
+        .insert(
+          TodosCompanion.insert(
+            calendarId: calendarId,
+            summary: 'Submit report',
+            dueDate: Value(DateTime(2026, 10, 6, 18)),
+          ),
+        );
+
+    await tester.pumpWidget(
+      _app(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          actionDateProvider.overrideWith((ref) => day),
+        ],
+      ),
+    );
+    await _settle(tester);
+
+    // §7.5: a phone answers "what is due" before it draws the whole day, so a
+    // long timeline cannot push the deadline below the fold.
+    final dueTop = tester.getTopLeft(find.text('Due today')).dy;
+    final scheduleTop = tester.getTopLeft(find.text("Today's schedule")).dy;
+    expect(dueTop, lessThan(scheduleTop));
+
+    // §5.7: all-day is a date, not a 00:00–00:00 span.
+    expect(find.text('00:00–00:00'), findsNothing);
+    expect(find.text('All day'), findsWidgets);
 
     await _unmount(tester);
   });

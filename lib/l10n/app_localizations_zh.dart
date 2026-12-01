@@ -369,6 +369,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get model => '模型';
 
   @override
+  String get manualModel => '手动模型';
+
+  @override
   String get aiHint => '让我帮你创建日程或待办';
 
   @override
@@ -517,7 +520,28 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get meLabel => '我';
+  String get meLabel => '账号';
+
+  @override
+  String get aiShort => 'AI';
+
+  @override
+  String get aiSetup => '设置 AI';
+
+  @override
+  String get accentLabel => '强调色';
+
+  @override
+  String get defaultCalendarLabel => '默认日历';
+
+  @override
+  String get completedTodosLabel => '已完成待办';
+
+  @override
+  String get shown => '显示';
+
+  @override
+  String get hidden => '隐藏';
 
   @override
   String get todayEventsHeader => '今日日程';
@@ -607,7 +631,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get export => '导出';
 
   @override
-  String get fullBackup => 'DaySpark 完整备份';
+  String get fullBackup => 'DaySpark 备份';
 
   @override
   String get fullBackupDesc => '包含全部数据和附件文件';
@@ -657,10 +681,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get recurringInstances => '重复实例';
 
   @override
-  String get backupRestored => '备份已合并';
+  String get backupRestored => '备份已恢复';
 
   @override
-  String get restoreFailed => '合并失败';
+  String get restoreFailed => '恢复失败';
 
   @override
   String get import => '导入';
@@ -711,7 +735,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get endBeforeStart => '结束时间必须晚于开始时间';
 
   @override
-  String get aiNotConfiguredHint => 'AI 未配置，请前往「设置 > AI」进行配置';
+  String get aiNotConfiguredHint => 'AI 尚未启用。打开设置，启用并填入你自己的 API key。';
 
   @override
   String get aiError => 'AI 没有完成这次请求';
@@ -1106,6 +1130,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reminders => '提醒';
 
   @override
+  String reminderBeforeMinutes(int count) {
+    return '提前 $count 分钟';
+  }
+
+  @override
+  String reminderBeforeHours(int count) {
+    return '提前 $count 小时';
+  }
+
+  @override
+  String reminderBeforeDays(int count) {
+    return '提前 $count 天';
+  }
+
+  @override
   String get reminderRemoved => '已删除提醒';
 
   @override
@@ -1264,6 +1303,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get syncActionRequired => '需要处理：请重新登录';
 
   @override
+  String get syncActionRejected => '需要处理';
+
+  @override
   String get lastSyncLabel => '上次同步';
 
   @override
@@ -1406,7 +1448,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchEmptyHint => '按标题、备注、地点、标签或日历找日程和待办。';
 
   @override
-  String get searchSuggestions => '收件箱里的';
+  String get searchSuggestions => '未安排里的';
 
   @override
   String get trashEmptyHint => '删掉的日程和待办会先留在这里，直到你彻底清空。';
@@ -1621,6 +1663,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get actionEmptyDay => '今天还没有安排';
+
+  @override
+  String get nowNothingRunning => '现在没有进行中的安排';
 
   @override
   String get recurringNeedsRepair => '有重复待办需要一次性确认';
@@ -2204,10 +2249,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get emptyUnplannedHint => '捕获一条，回车就进这里';
 
   @override
-  String get emptyDateTitle => '这一天还没有安排';
+  String get emptyDateTitle => '这一天没有截止的待办';
 
   @override
-  String get emptyDateHint => '用下面的「安排到这一天」加一条';
+  String get emptyDateHint => '换一天，或用下面的创建器记一条带截止的待办';
 
   @override
   String get allDueTodaySection => '今天截止';

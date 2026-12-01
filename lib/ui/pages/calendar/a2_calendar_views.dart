@@ -151,11 +151,16 @@ class A2MonthStrip extends StatelessWidget {
     required this.label,
     required this.onPrevious,
     required this.onNext,
+    this.onTap,
   });
 
   final String label;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
+
+  /// §5.3: tapping the title opens the month/year jump, so a far date is a few
+  /// taps instead of dozens of arrow presses.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -175,17 +180,27 @@ class A2MonthStrip extends StatelessWidget {
             onPressed: onPrevious,
           ),
           Expanded(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: _a2Text(
-                14,
-                FontWeight.w600,
-                ds.ink,
-                height: 1.4,
-                tabular: true,
+            child: MouseRegion(
+              cursor: onTap == null
+                  ? MouseCursor.defer
+                  : SystemMouseCursors.click,
+              child: GestureDetector(
+                key: const ValueKey('calendar-month-title'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onTap,
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _a2Text(
+                    14,
+                    FontWeight.w600,
+                    ds.ink,
+                    height: 1.4,
+                    tabular: true,
+                  ),
+                ),
               ),
             ),
           ),
@@ -675,6 +690,9 @@ class _A2DesktopMonthCell extends StatelessWidget {
                         onEvent: onEvent,
                         onAllocation: onAllocation,
                         onDeadline: onDeadline,
+                        onDoubleTap: onOpenDay == null
+                            ? null
+                            : () => onOpenDay!(date),
                       ),
                     ),
                   if (folded > 0)
@@ -700,12 +718,14 @@ class _A2MonthChip extends StatelessWidget {
     this.onEvent,
     this.onAllocation,
     this.onDeadline,
+    this.onDoubleTap,
   });
 
   final _A2MonthEntry entry;
   final ValueChanged<CalendaEventAdapter>? onEvent;
   final ValueChanged<TaskAllocationCalendarItem>? onAllocation;
   final ValueChanged<CalendarDeadline>? onDeadline;
+  final VoidCallback? onDoubleTap;
 
   @override
   Widget build(BuildContext context) {
@@ -739,7 +759,7 @@ class _A2MonthChip extends StatelessWidget {
         if (allocation != null) onAllocation?.call(allocation);
         if (deadline != null) onDeadline?.call(deadline);
       },
-      onDoubleTap: () {},
+      onDoubleTap: onDoubleTap,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(4, 1, 4, 1),
@@ -1078,10 +1098,9 @@ class A2TimeGridView extends StatelessWidget {
       ),
       child: Center(
         child: Text(
-          AppLocalizations.of(context)!.dawnQuiet(
-            clock(_a2StartHour),
-            clock(_a2DawnEndHour),
-          ),
+          AppLocalizations.of(
+            context,
+          )!.dawnQuiet(clock(_a2StartHour), clock(_a2DawnEndHour)),
           maxLines: 1,
           softWrap: false,
           overflow: TextOverflow.ellipsis,
@@ -1521,6 +1540,7 @@ class A2TimeGridView extends StatelessWidget {
                 compact: width < 52,
                 fill: item.isAllocation ? ds.workBg : ds.tint(accent),
                 edge: item.isAllocation ? ds.work : accent,
+                dashed: item.isAllocation,
                 onTap: () => _openBlock(item, allocationItems),
                 onReschedule:
                     item.canDrag &&
@@ -1557,9 +1577,7 @@ class A2TimeGridView extends StatelessWidget {
             return DecoratedBox(
               decoration: BoxDecoration(
                 color: hot ? ds.primarySoft : Colors.transparent,
-                border: hot
-                    ? Border.all(color: ds.primary, width: 1.5)
-                    : null,
+                border: hot ? Border.all(color: ds.primary, width: 1.5) : null,
               ),
               child: stack,
             );
@@ -1630,6 +1648,7 @@ class _A2TimeBlock extends StatefulWidget {
     required this.onTap,
     this.onReschedule,
     this.compact = false,
+    this.dashed = false,
   });
 
   final String title;
@@ -1644,6 +1663,10 @@ class _A2TimeBlock extends StatefulWidget {
   final Color edge;
   final VoidCallback onTap;
   final ValueChanged<int>? onReschedule;
+
+  /// §9.2: an Allocation is a plan, not a fact; a dashed edge keeps it
+  /// distinguishable from a solid Event even without relying on colour.
+  final bool dashed;
 
   @override
   State<_A2TimeBlock> createState() => _A2TimeBlockState();
@@ -1668,7 +1691,7 @@ class _A2TimeBlockState extends State<_A2TimeBlock> {
       decoration: BoxDecoration(
         color: widget.fill,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: ds.line),
+        border: widget.dashed ? null : Border.all(color: ds.line),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1725,6 +1748,12 @@ class _A2TimeBlockState extends State<_A2TimeBlock> {
         ],
       ),
     );
+    final body = widget.dashed
+        ? CustomPaint(
+            foregroundPainter: _A2DashedBorder(color: widget.edge),
+            child: card,
+          )
+        : card;
     return Transform.translate(
       offset: Offset(0, _dragDy),
       child: MouseRegion(
@@ -1738,11 +1767,42 @@ class _A2TimeBlockState extends State<_A2TimeBlock> {
                     setState(() => _dragDy = details.offsetFromOrigin.dy)
               : null,
           onLongPressEnd: canDrag ? (_) => _finishDrag() : null,
-          child: card,
+          child: body,
         ),
       ),
     );
   }
+}
+
+class _A2DashedBorder extends CustomPainter {
+  const _A2DashedBorder({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)),
+      );
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        canvas.drawPath(
+          metric.extractPath(distance, math.min(distance + 4, metric.length)),
+          paint,
+        );
+        distance += 7;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_A2DashedBorder oldDelegate) => oldDelegate.color != color;
 }
 
 class _A2NowLine extends StatelessWidget {

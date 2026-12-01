@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:dayspark/core/theme/app_spacing.dart';
 import 'package:dayspark/core/theme/app_theme.dart';
@@ -50,7 +49,6 @@ enum SettingsSectionId {
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   static bool _loaded = false;
-  static String? _cachedVersion;
   int _section = 0;
   final ScrollController _scroll = ScrollController();
   final List<GlobalKey> _groupKeys = [];
@@ -64,14 +62,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (!_loaded) {
       _loaded = true;
       Future.microtask(() => NotificationsSection.loadSystemAlarmSetting(ref));
-      PackageInfo.fromPlatform()
-          .then((i) {
-            _cachedVersion = 'DaySpark v${i.version}';
-            if (mounted) setState(() {});
-          })
-          .catchError((Object error) {
-            debugPrint('settings: package info unavailable: $error');
-          });
     }
   }
 
@@ -127,7 +117,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     (l.data, const DataSection()),
     (l.notifications, const NotificationsSection()),
     (l.trash, const TrashSettingsSection()),
-    (l.about, AboutSection(version: _cachedVersion ?? '')),
+    (l.about, const AboutSection()),
   ];
 
   @override
@@ -346,4 +336,3 @@ class _NavItem extends StatelessWidget {
 
 /// Notification rows exist only where the platform can actually schedule
 /// them (web cannot).
-
