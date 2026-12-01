@@ -225,6 +225,15 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
         // a timestamp.
         SettingsRow(label: l.syncStatusLabel, value: _statusText(l, status)),
         SettingsRow(label: l.lastSyncLabel, value: _lastSyncText(l, status)),
+        // §26.2: an expired credential keeps local edits, so the way out is
+        // to sign in again — not to explain the failure and stop there.
+        if (status.lastFailure == SyncFailure.authRequired)
+          SettingsRow(
+            key: const ValueKey('account-sign-in-again'),
+            label: l.signInAgain,
+            chevron: SettingsChevron.right,
+            onTap: state.busy ? null : () => _confirmReauth(l),
+          ),
         if (server != null) SettingsRow(label: l.serverUrl, value: server),
         SettingsRow(
           label: l.connectedDevices,
@@ -254,6 +263,39 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
         ),
       ],
     );
+  }
+
+  /// Re-authenticating clears the credentials but keeps every local row and
+  /// pending outbox op; the same identity can then resume syncing where the
+  /// expired token left off.
+  Future<void> _confirmReauth(AppLocalizations l) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => DsDialog(
+        title: l.signInAgain,
+        width: 420,
+        actions: [
+          const Spacer(),
+          DsButton(
+            label: l.cancel,
+            tone: DsButtonTone.ghost,
+            onPressed: () => Navigator.of(ctx).pop(false),
+          ),
+          const SizedBox(width: AppSpacing.s2),
+          DsButton(
+            key: const ValueKey('account-sign-in-again-confirm'),
+            label: l.signInAgain,
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
+        ],
+        child: Text(
+          l.reauthBody,
+          style: TextStyle(fontSize: 14, height: 1.55, color: context.ds.ink2),
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref.read(accountAuthProvider.notifier).logout();
   }
 
   /// Logging out stops sync on a device that may be the only place the data

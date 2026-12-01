@@ -1246,6 +1246,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncPhaseError => 'Sync error';
 
   @override
+  String get signInAgain => 'Sign in again';
+
+  @override
+  String get reauthBody => 'Your changes are saved on this device. Sign in again to keep syncing.';
+
+  @override
   String get synced => 'Synced';
 
   @override

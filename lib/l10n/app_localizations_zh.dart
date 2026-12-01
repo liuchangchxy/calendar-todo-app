@@ -1234,6 +1234,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get syncPhaseError => '同步错误';
 
   @override
+  String get signInAgain => '重新登录';
+
+  @override
+  String get reauthBody => '本地改动已保存在此设备，重新登录后继续同步。';
+
+  @override
   String get synced => '已同步';
 
   @override

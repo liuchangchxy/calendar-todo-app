@@ -585,6 +585,8 @@
   "syncPulling": "Pulling...",
   "syncPhaseIdle": "Idle",
   "syncPhaseError": "Sync error",
+  "signInAgain": "Sign in again",
+  "reauthBody": "Your changes are saved on this device. Sign in again to keep syncing.",
   "synced": "Synced",
   "accountSignedIn": "Signed in",
   "syncStatusLabel": "Sync status",

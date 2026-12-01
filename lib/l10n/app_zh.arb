@@ -465,6 +465,8 @@
   "syncPulling": "拉取中…",
   "syncPhaseIdle": "空闲",
   "syncPhaseError": "同步错误",
+  "signInAgain": "重新登录",
+  "reauthBody": "本地改动已保存在此设备，重新登录后继续同步。",
   "synced": "已同步",
   "accountSignedIn": "已登录",
   "syncStatusLabel": "同步状态",

@@ -2405,6 +2405,18 @@ abstract class AppLocalizations {
   /// **'Sync error'**
   String get syncPhaseError;
 
+  /// No description provided for @signInAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in again'**
+  String get signInAgain;
+
+  /// No description provided for @reauthBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your changes are saved on this device. Sign in again to keep syncing.'**
+  String get reauthBody;
+
   /// No description provided for @synced.
   ///
   /// In en, this message translates to:
