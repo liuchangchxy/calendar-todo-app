@@ -85,6 +85,11 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
   DateTime? _stripAnchor;
 
 
+  /// §8.3: "Completed" in All folds by default, and the fold lives only for
+  /// this session — a restart shows the stack again, which is the design's
+  /// "default folded, user may expand" rule.
+  bool _completedExpanded = false;
+
   final Map<String, _UndoEntry> _undoEntries = {};
   final Map<String, _UndoSlot> _lastSlots = {};
   final Map<String, Timer> _undoTimers = {};
@@ -823,16 +828,22 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     bool loading,
   ) {
     if (loading) return _loading();
+    // §8.3: a completed row is not "unplanned work" any more; it belongs to
+    // the folded Completed group, exactly as in All.
+    final completed = <Todo>[
+      for (final todo in todos)
+        if (todo.status == 'COMPLETED') todo,
+    ];
     final withDue = <Todo>[
       for (final todo in todos)
-        if (todo.dueDate != null) todo,
+        if (todo.dueDate != null && todo.status != 'COMPLETED') todo,
     ];
     final noDue = <Todo>[
       for (final todo in todos)
-        if (todo.dueDate == null) todo,
+        if (todo.dueDate == null && todo.status != 'COMPLETED') todo,
     ];
-    _pinInboxWindows(withDue, noDue);
-    if (withDue.isEmpty && noDue.isEmpty) {
+    _pinInboxWindows(withDue, noDue, completed);
+    if (withDue.isEmpty && noDue.isEmpty && completed.isEmpty) {
       return A2Empty(title: l.emptyUnplannedTitle, hint: l.emptyUnplannedHint);
     }
     final open = widget.onOpenTodo;
@@ -866,21 +877,60 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               slot: _UndoSlot(_UndoGroup.inboxNoDue, index),
             ),
         ],
+        if (completed.isNotEmpty) ...[
+          A2GroupHead(
+            key: const ValueKey('todos-all-completed-head'),
+            label: l.allCompletedSection,
+            count: completed.length,
+            trailing: Icon(
+              _completedExpanded
+                  ? CupertinoIcons.chevron_up
+                  : CupertinoIcons.chevron_down,
+              size: 14,
+              color: context.ds.ink3,
+            ),
+            onTap: () =>
+                setState(() => _completedExpanded = !_completedExpanded),
+          ),
+          if (_completedExpanded)
+            for (var index = 0; index < completed.length; index++)
+              _todoRow(
+                completed[index],
+                meta: _inboxMeta(l, completed[index], names),
+                desktop: desktop,
+                selected: _isTodoSelected(selection, completed[index].id),
+                checked: true,
+                onTap: open == null ? null : () => open(completed[index], null),
+                slot: _UndoSlot(_UndoGroup.inboxCompleted, index),
+              ),
+        ],
       ],
     );
   }
 
   /// A completed row stays where it was for the undo window, even though the
   /// pending list has already dropped it.
-  void _pinInboxWindows(List<Todo> withDue, List<Todo> noDue) {
+  void _pinInboxWindows(
+    List<Todo> withDue,
+    List<Todo> noDue,
+    List<Todo> completed,
+  ) {
     for (final entry in _undoEntries.values.toList()) {
       final slot = entry.slot;
       if (slot == null) continue;
       final isWithDue = slot.group == _UndoGroup.inboxWithDue;
-      if (!isWithDue && slot.group != _UndoGroup.inboxNoDue) continue;
+      final isCompleted = slot.group == _UndoGroup.inboxCompleted;
+      if (!isWithDue && slot.group != _UndoGroup.inboxNoDue && !isCompleted) {
+        continue;
+      }
       withDue.removeWhere((todo) => todo.id == entry.todo.id);
       noDue.removeWhere((todo) => todo.id == entry.todo.id);
-      final target = isWithDue ? withDue : noDue;
+      completed.removeWhere((todo) => todo.id == entry.todo.id);
+      final target = isCompleted
+          ? completed
+          : isWithDue
+          ? withDue
+          : noDue;
       target.insert(
         slot.index.clamp(0, target.length).toInt(),
         entry.todo,
@@ -903,7 +953,14 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     final pastDue = <Todo>[];
     final later = <Todo>[];
     final noDue = <Todo>[];
+    final completed = <Todo>[];
     for (final todo in todos) {
+      // §8.3: finished work is its own, folded group — not a row sunk inside
+      // a live deadline group where it pushes act-now work down.
+      if (todo.status == 'COMPLETED') {
+        completed.add(todo);
+        continue;
+      }
       final due = todo.dueDate?.toLocal();
       if (due == null) {
         noDue.add(todo);
@@ -918,23 +975,17 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
         later.add(todo);
       }
     }
-    // Finished work sinks inside its group, as in the design: the first row a
-    // reader meets should be one they can act on.
-    int byDue(Todo a, Todo b) {
-      final aDone = a.status == 'COMPLETED' ? 1 : 0;
-      final bDone = b.status == 'COMPLETED' ? 1 : 0;
-      if (aDone != bDone) return aDone - bDone;
-      return a.dueDate!.compareTo(b.dueDate!);
-    }
+    int byDue(Todo a, Todo b) => a.dueDate!.compareTo(b.dueDate!);
 
     dueToday.sort(byDue);
     pastDue.sort(byDue);
     later.sort(byDue);
-    _pinAllWindows(dueToday, pastDue, later, noDue);
+    _pinAllWindows(dueToday, pastDue, later, noDue, completed);
     if (dueToday.isEmpty &&
         pastDue.isEmpty &&
         later.isEmpty &&
-        noDue.isEmpty) {
+        noDue.isEmpty &&
+        completed.isEmpty) {
       return A2Empty(title: l.allTasks, hint: l.noPendingTodos);
     }
 
@@ -973,6 +1024,28 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
           for (var index = 0; index < noDue.length; index++)
             row(noDue[index], _UndoSlot(_UndoGroup.allNoDue, index)),
         ],
+        if (completed.isNotEmpty) ...[
+          A2GroupHead(
+            key: const ValueKey('todos-all-completed-head'),
+            label: l.allCompletedSection,
+            count: completed.length,
+            trailing: Icon(
+              _completedExpanded
+                  ? CupertinoIcons.chevron_up
+                  : CupertinoIcons.chevron_down,
+              size: 14,
+              color: context.ds.ink3,
+            ),
+            onTap: () =>
+                setState(() => _completedExpanded = !_completedExpanded),
+          ),
+          if (_completedExpanded)
+            for (var index = 0; index < completed.length; index++)
+              row(
+                completed[index],
+                _UndoSlot(_UndoGroup.allCompleted, index),
+              ),
+        ],
       ],
     );
   }
@@ -985,6 +1058,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     List<Todo> pastDue,
     List<Todo> later,
     List<Todo> noDue,
+    List<Todo> completed,
   ) {
     for (final entry in _undoEntries.values.toList()) {
       final slot = entry.slot;
@@ -996,6 +1070,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
         _UndoGroup.allDueToday => dueToday,
         _UndoGroup.allPastDue => pastDue,
         _UndoGroup.allLater => later,
+        _UndoGroup.allCompleted => completed,
         _ => noDue,
       };
       target.insert(
@@ -1435,10 +1510,12 @@ class _HoverWrapState extends State<_HoverWrap> {
 enum _UndoGroup {
   inboxWithDue,
   inboxNoDue,
+  inboxCompleted,
   allDueToday,
   allPastDue,
   allLater,
   allNoDue,
+  allCompleted,
   dayPlanned,
   dayDue;
 
@@ -1446,7 +1523,8 @@ enum _UndoGroup {
       this == allDueToday ||
       this == allPastDue ||
       this == allLater ||
-      this == allNoDue;
+      this == allNoDue ||
+      this == allCompleted;
 }
 
 class _UndoSlot {

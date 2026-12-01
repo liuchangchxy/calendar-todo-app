@@ -2234,6 +2234,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get allUnplannedNoDueSection => 'No deadline';
 
   @override
+  String get allCompletedSection => 'Completed';
+
+  @override
   String get withDueUnplannedSection => 'With a deadline · unplanned';
 
   @override

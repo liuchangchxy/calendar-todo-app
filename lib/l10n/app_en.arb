@@ -1091,6 +1091,7 @@
   "allPastDueSection": "Past due",
   "allLaterSection": "Later",
   "allUnplannedNoDueSection": "No deadline",
+  "allCompletedSection": "Completed",
   "withDueUnplannedSection": "With a deadline · unplanned",
   "noDueSection": "No deadline",
   "datePlannedSection": "Planned",

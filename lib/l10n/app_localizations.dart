@@ -4217,6 +4217,12 @@ abstract class AppLocalizations {
   /// **'No deadline'**
   String get allUnplannedNoDueSection;
 
+  /// No description provided for @allCompletedSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get allCompletedSection;
+
   /// No description provided for @withDueUnplannedSection.
   ///
   /// In en, this message translates to:

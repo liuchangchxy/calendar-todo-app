@@ -251,10 +251,10 @@ void main() {
     await tester.tap(find.byType(DsCheck).first);
     await _settle(tester);
     expect(calls, [(null, true)]);
-    expect(find.text('Completed'), findsOneWidget);
 
     // D3: the row does not move or disappear during the undo window; the
-    // right edge turns into the undo key.
+    // right edge turns into the undo key. (The stub toggle leaves the row
+    // unchanged, so it is pinned where it was, not moved to Completed.)
     expect(find.text('Buy milk'), findsOneWidget);
     final undo = find.byKey(ValueKey('todo-undo-$id-series'));
     expect(undo, findsOneWidget);
@@ -317,7 +317,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('All keeps a completed row in place, then sinks it', (
+  testWidgets('All keeps a completed row in place, then folds it away', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -377,13 +377,38 @@ void main() {
       lessThan(tester.getTopLeft(find.text('Beta')).dy),
     );
 
+    // During the undo window the row stays exactly where it was, which is
+    // the whole point of the window (§8.4).
     await tester.pump(const Duration(seconds: 5));
     await tester.pump();
 
     expect(find.byKey(ValueKey('todo-undo-$first-series')), findsNothing);
+
+    // §8.3: once the window closes, finished work is its own folded group —
+    // not a row sunk under the live ones. The head counts it, the body stays
+    // closed until the user asks.
+    final completedHead = find.byKey(
+      const ValueKey('todos-all-completed-head'),
+    );
+    expect(completedHead, findsOneWidget);
+    expect(
+      find.descendant(of: completedHead, matching: find.text('Completed')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Alpha'),
+      findsNothing,
+      reason: 'the fold is closed by default',
+    );
+    expect(find.text('Beta'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('todos-all-completed-head')));
+    await _settle(tester);
+    expect(find.text('Alpha'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Alpha')).dy,
       greaterThan(tester.getTopLeft(find.text('Beta')).dy),
+      reason: 'Completed comes after every live group',
     );
 
     await _unmount(tester);

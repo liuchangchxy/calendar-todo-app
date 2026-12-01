@@ -853,6 +853,7 @@
   "allPastDueSection": "已过截止",
   "allLaterSection": "之后",
   "allUnplannedNoDueSection": "无截止",
+  "allCompletedSection": "已完成",
   "withDueUnplannedSection": "带截止 · 未安排",
   "noDueSection": "无截止",
   "datePlannedSection": "计划执行",

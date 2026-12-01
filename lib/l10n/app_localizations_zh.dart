@@ -2216,6 +2216,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get allUnplannedNoDueSection => '无截止';
 
   @override
+  String get allCompletedSection => '已完成';
+
+  @override
   String get withDueUnplannedSection => '带截止 · 未安排';
 
   @override
