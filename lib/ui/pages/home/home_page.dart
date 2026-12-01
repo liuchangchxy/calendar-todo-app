@@ -219,12 +219,24 @@ class _HomePageState extends ConsumerState<HomePage>
     try {
       await _localizeDefaultCalendarName();
       final notifService = NotificationService();
-      notifService
-          .onNotificationAction = (actionId, parentId, parentType, reminderId) {
-        unawaited(
-          _handleNotificationAction(actionId, parentId, parentType, reminderId),
-        );
-      };
+      notifService.onNotificationAction =
+          (
+            actionId,
+            parentId,
+            parentType,
+            reminderId, {
+            occurrenceId,
+          }) {
+            unawaited(
+              _handleNotificationAction(
+                actionId,
+                parentId,
+                parentType,
+                reminderId,
+                occurrenceId: occurrenceId,
+              ),
+            );
+          };
       _startDayCheckTimer();
       _checkVersionChangelog();
       _refreshHomeWidget();
@@ -397,8 +409,9 @@ class _HomePageState extends ConsumerState<HomePage>
     String actionId,
     int parentId,
     String parentType,
-    int? reminderId,
-  ) async {
+    int? reminderId, {
+    String? occurrenceId,
+  }) async {
     if (!mounted) return;
     if (actionId == NotificationActions.markComplete && parentType == 'todo') {
       final todo =
@@ -408,7 +421,10 @@ class _HomePageState extends ConsumerState<HomePage>
                 ..where((row) => row.id.equals(parentId)))
               .getSingleOrNull();
       if (!mounted || todo == null) return;
-      if (todo.rrule != null) {
+      // §20.1: a recurring reminder carries the occurrence it was scheduled
+      // for, so "Mark Complete" completes that instance. Only a payload with
+      // no identity at all (an old notification) asks the user which one.
+      if (todo.rrule != null && occurrenceId == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context)!.selectTodoOccurrence),
@@ -417,7 +433,11 @@ class _HomePageState extends ConsumerState<HomePage>
         context.push('/todo/detail', extra: todo);
         return;
       }
-      await ref.read(toggleTodoProvider)(id: parentId, isCompleted: true);
+      await ref.read(toggleTodoProvider)(
+        id: parentId,
+        isCompleted: true,
+        occurrenceId: todo.rrule != null ? occurrenceId : null,
+      );
     } else if (actionId == NotificationActions.snooze) {
       if (reminderId == null) return;
       final l = AppLocalizations.of(context)!;
@@ -427,10 +447,13 @@ class _HomePageState extends ConsumerState<HomePage>
         title: parentType == 'event' ? l.eventReminder : l.todoReminder,
         body: l.snoozedReminder,
         scheduledTime: newTime,
+        // The snoozed copy keeps the same occurrence, so the next tap still
+        // addresses the same instance.
         payload: NotificationPayload(
           parentType: parentType,
           parentId: parentId,
           reminderId: reminderId,
+          occurrenceId: occurrenceId,
         ).encode(),
       );
     }

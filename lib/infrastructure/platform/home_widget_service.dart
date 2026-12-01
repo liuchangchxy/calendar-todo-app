@@ -347,6 +347,10 @@ class HomeWidgetService {
           'startEpochMs': localStart.millisecondsSinceEpoch,
           'endEpochMs': localEnd.millisecondsSinceEpoch,
           'isAllDay': e.isAllDay,
+          // §20.2: a recurring event's deep link must carry the occurrence
+          // it was drawn for; the event id alone lands on the series.
+          if (e.isRecurringOccurrence)
+            'occurrenceStart': localStart.toUtc().millisecondsSinceEpoch,
           if (calendarColors?[e.calendarId] != null)
             'color': calendarColors![e.calendarId],
         },
@@ -715,6 +719,8 @@ class HomeWidgetService {
             'startEpochMs': localStart.millisecondsSinceEpoch,
             'endEpochMs': localEnd.millisecondsSinceEpoch,
             'isAllDay': e.isAllDay,
+            if (e.isRecurringOccurrence)
+              'occurrenceStart': localStart.toUtc().millisecondsSinceEpoch,
             if (calendarColors?[e.calendarId] != null)
               'color': calendarColors![e.calendarId],
           },

@@ -9,24 +9,31 @@ import '../../data/local/database/app_database.dart';
 import 'alarm_service.dart';
 
 /// Action IDs for notification action buttons.
+///
+/// R9.1 §20.1: Open, Mark Complete and Snooze. A reminder that belongs to one
+/// occurrence of a series carries that occurrence, so Mark Complete can write
+/// that instance instead of guessing the series.
 class NotificationActions {
   static const String markComplete = 'mark_complete';
   static const String snooze = 'snooze';
 }
 
-/// Notification payload: 'parentType:parentId[:reminderId]'.
+/// Notification payload: 'parentType:parentId[:reminderId[:occurrenceId]]'.
 /// reminderId lets snooze/cancel address the flutter_local_notifications id
-/// space without colliding with parent row ids.
+/// space without colliding with parent row ids; occurrenceId is the recurring
+/// occurrence this reminder was scheduled for, when it has one.
 class NotificationPayload {
   const NotificationPayload({
     required this.parentType,
     required this.parentId,
     this.reminderId,
+    this.occurrenceId,
   });
 
   final String parentType;
   final int parentId;
   final int? reminderId;
+  final String? occurrenceId;
 
   static NotificationPayload? tryParse(String payload) {
     final parts = payload.split(':');
@@ -34,16 +41,23 @@ class NotificationPayload {
     final parentId = int.tryParse(parts[1]);
     if (parentId == null) return null;
     final reminderId = parts.length > 2 ? int.tryParse(parts[2]) : null;
+    final occurrenceId = parts.length > 3 && parts[3].isNotEmpty
+        ? parts.sublist(3).join(':')
+        : null;
     return NotificationPayload(
       parentType: parts[0],
       parentId: parentId,
       reminderId: reminderId,
+      occurrenceId: occurrenceId,
     );
   }
 
   String encode() {
-    if (reminderId == null) return '$parentType:$parentId';
-    return '$parentType:$parentId:$reminderId';
+    final base = reminderId == null
+        ? '$parentType:$parentId'
+        : '$parentType:$parentId:$reminderId';
+    if (occurrenceId == null || occurrenceId!.isEmpty) return base;
+    return '$base:$occurrenceId';
   }
 }
 
@@ -132,13 +146,19 @@ class NotificationService {
     _initialized = true;
   }
 
-  void Function(int parentId, String parentType)? onNotificationTapped;
+  void Function(
+    int parentId,
+    String parentType, {
+    String? occurrenceId,
+  })?
+  onNotificationTapped;
   void Function(
     String actionId,
     int parentId,
     String parentType,
-    int? reminderId,
-  )?
+    int? reminderId, {
+    String? occurrenceId,
+  })?
   onNotificationAction;
 
   void _onNotificationTapped(NotificationResponse response) {
@@ -154,6 +174,7 @@ class NotificationService {
         parsed.parentId,
         parsed.parentType,
         parsed.reminderId,
+        occurrenceId: parsed.occurrenceId,
       );
     } else if (response.actionId == NotificationActions.snooze) {
       onNotificationAction?.call(
@@ -161,9 +182,14 @@ class NotificationService {
         parsed.parentId,
         parsed.parentType,
         parsed.reminderId,
+        occurrenceId: parsed.occurrenceId,
       );
     } else {
-      onNotificationTapped?.call(parsed.parentId, parsed.parentType);
+      onNotificationTapped?.call(
+        parsed.parentId,
+        parsed.parentType,
+        occurrenceId: parsed.occurrenceId,
+      );
     }
   }
 
@@ -213,6 +239,7 @@ class NotificationService {
     required String todoReminderTitle,
     required String eventReminderBody,
     required String todoReminderBody,
+    String? occurrenceId,
   }) async {
     if (!_initialized) await init();
 
@@ -223,10 +250,13 @@ class NotificationService {
       title: isEvent ? eventReminderTitle : todoReminderTitle,
       body: isEvent ? eventReminderBody : todoReminderBody,
       scheduledTime: reminder.triggerTime,
+      // §20.1: a recurring reminder names its occurrence so the action buttons
+      // address that instance, not the series.
       payload: NotificationPayload(
         parentType: reminder.parentType,
         parentId: reminder.parentId,
         reminderId: reminder.id,
+        occurrenceId: occurrenceId,
       ).encode(),
     );
 

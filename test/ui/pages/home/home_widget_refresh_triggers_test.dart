@@ -84,6 +84,7 @@ void main() {
         todoReminderTitle: any(named: 'todoReminderTitle'),
         eventReminderBody: any(named: 'eventReminderBody'),
         todoReminderBody: any(named: 'todoReminderBody'),
+        occurrenceId: any(named: 'occurrenceId'),
       ),
     ).thenAnswer((_) async {});
     final reconciler = ReminderReconciler(db: db, notifications: notif);

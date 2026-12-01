@@ -66,7 +66,13 @@ String? _widgetPathLocation(Uri uri) {
   }
   if (segments.length == 1 && segments.first == 'event') {
     final id = _positiveInt(query['id']);
-    return id == null ? calendarLocation : '/event/detail?id=$id';
+    if (id == null) return calendarLocation;
+    // §20.2: a recurring event's row names its occurrence start. The detail
+    // is the same object plus the moment, so a link into 12/20 does not
+    // silently open the series anchor on 10/01.
+    final occurrenceStart = _validMs(query['occurrenceStart']);
+    if (occurrenceStart == null) return '/event/detail?id=$id';
+    return '/event/detail?id=$id&occurrenceStart=$occurrenceStart';
   }
   return null;
 }
@@ -83,6 +89,11 @@ String? _validDate(String? raw) {
 }
 
 String? _positiveInt(String? raw) {
+  final value = raw == null ? null : int.tryParse(raw);
+  return value != null && value > 0 ? '$value' : null;
+}
+
+String? _validMs(String? raw) {
   final value = raw == null ? null : int.tryParse(raw);
   return value != null && value > 0 ? '$value' : null;
 }

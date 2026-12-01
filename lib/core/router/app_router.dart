@@ -148,9 +148,14 @@ class _TodoDetailLoader extends ConsumerWidget {
 }
 
 class _EventDetailLoader extends ConsumerWidget {
-  const _EventDetailLoader({required this.id});
+  const _EventDetailLoader({required this.id, this.occurrenceStart});
 
   final int id;
+
+  /// §20.2: set when the link named one occurrence of a series. The detail
+  /// then opens that instance (its own day and its read-only scope) instead
+  /// of the series anchor.
+  final DateTime? occurrenceStart;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -166,6 +171,29 @@ class _EventDetailLoader extends ConsumerWidget {
           return _MissingObjectPage(
             message:
                 l?.missingEventParam ?? 'This link did not carry an event.',
+          );
+        }
+        final start = occurrenceStart;
+        if (start != null && event.rrule != null && event.rrule!.isNotEmpty) {
+          final localStart = start.toLocal();
+          final localEnd = localStart.add(event.end.difference(event.start));
+          return EventDetailPage(
+            event: CalendaEventAdapter(
+              drifId: event.drifId,
+              calendarId: event.calendarId,
+              title: event.title,
+              description: event.description,
+              location: event.location,
+              color: event.color,
+              isAllDay: event.isAllDay,
+              rrule: event.rrule,
+              // The rendered occurrence, with the row's own anchor preserved.
+              start: localStart,
+              end: localEnd,
+              seriesStart: event.start,
+              seriesEnd: event.end,
+              occurrenceStart: localStart,
+            ),
           );
         }
         return EventDetailPage(event: event);
@@ -346,7 +374,19 @@ abstract final class AppRouter {
               }
               final id = int.tryParse(state.uri.queryParameters['id'] ?? '');
               if (id != null && id > 0) {
-                return _pageTransition(_EventDetailLoader(id: id));
+                final occurrenceMs = int.tryParse(
+                  state.uri.queryParameters['occurrenceStart'] ?? '',
+                );
+                return _pageTransition(
+                  _EventDetailLoader(
+                    id: id,
+                    occurrenceStart: occurrenceMs == null || occurrenceMs <= 0
+                        ? null
+                        : DateTime.fromMillisecondsSinceEpoch(
+                            occurrenceMs,
+                          ),
+                  ),
+                );
               }
               return _pageTransition(
                 _missingObjectPage(

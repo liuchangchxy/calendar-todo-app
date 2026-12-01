@@ -144,6 +144,15 @@ void main() {
       widgetDeepLinkLocation(Uri.parse('dayspark://open/event?id=7')),
       '/event/detail?id=7',
     );
+    // §20.2: a recurring row names the occurrence it drew; the link keeps it.
+    expect(
+      widgetDeepLinkLocation(
+        Uri.parse(
+          'dayspark://open/event?id=7&occurrenceStart=1797552000000',
+        ),
+      ),
+      '/event/detail?id=7&occurrenceStart=1797552000000',
+    );
     expect(
       widgetDeepLinkLocation(Uri.parse('dayspark://open/event?id=x')),
       '/?tab=1',

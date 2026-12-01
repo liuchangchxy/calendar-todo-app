@@ -18,8 +18,13 @@ import 'package:dayspark/domain/providers/reminders_provider.dart';
 import 'package:dayspark/domain/records/record_bus.dart';
 import 'package:dayspark/domain/records/record_change.dart';
 import 'package:dayspark/domain/records/reminder_reconciler.dart';
+import 'package:dayspark/domain/records/record_scope.dart';
+import 'package:dayspark/domain/records/writers/reminder_writer.dart';
+import 'package:dayspark/domain/records/writers/todo_writer.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
 import 'package:dayspark_contracts/dayspark_contracts.dart';
+import 'package:dayspark_recurrence/dayspark_recurrence.dart';
+import 'package:timezone/data/latest_all.dart' as tzdata;
 
 class _MockNotificationService extends Mock implements NotificationService {}
 
@@ -65,6 +70,7 @@ class _ReminderReadCounter extends QueryInterceptor {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(tzdata.initializeTimeZones);
 
   late List<String> logs;
 
@@ -81,6 +87,7 @@ void main() {
   late List<Reminder> schedules;
   late List<int> cancels;
   late List<String> todoTitles;
+  late List<String?> occurrenceIds;
 
   void stubNotificationService() {
     when(() => notif.cancel(captureAny())).thenAnswer((inv) async {
@@ -93,10 +100,12 @@ void main() {
         todoReminderTitle: any(named: 'todoReminderTitle'),
         eventReminderBody: any(named: 'eventReminderBody'),
         todoReminderBody: any(named: 'todoReminderBody'),
+        occurrenceId: any(named: 'occurrenceId'),
       ),
     ).thenAnswer((inv) async {
       schedules.add(inv.positionalArguments.first as Reminder);
       todoTitles.add(inv.namedArguments[#todoReminderTitle] as String);
+      occurrenceIds.add(inv.namedArguments[#occurrenceId] as String?);
     });
     when(
       () => notif.snooze(
@@ -134,6 +143,7 @@ void main() {
     schedules = <Reminder>[];
     cancels = <int>[];
     todoTitles = <String>[];
+    occurrenceIds = <String?>[];
     stubNotificationService();
     calId = await db
         .into(db.calendars)
@@ -251,6 +261,7 @@ void main() {
         todoReminderTitle: any(named: 'todoReminderTitle'),
         eventReminderBody: any(named: 'eventReminderBody'),
         todoReminderBody: any(named: 'todoReminderBody'),
+        occurrenceId: any(named: 'occurrenceId'),
       ),
     );
     verifyNever(
@@ -1099,5 +1110,50 @@ void main() {
       expect(todoTitles.last, '待办提醒', reason: '切语言后重新下发，用的是新语言');
       expect(schedules.last.triggerTime, trigger, reason: '只换文案，时刻不动');
     });
+  });
+
+  test('a series reminder carries the occurrence it was scheduled for', () async {
+    // A weekly series due Mondays at 09:00; its reminder sits one hour before
+    // the occurrence the reconciler resolves from the due date.
+    final spec = RecurrenceSpec.parse(
+      anchor: RecurrenceAnchor(
+        source: RecurrenceAnchorSource.due,
+        value: LocalDate(2026, 6, 8),
+      ),
+      timeZone: 'UTC',
+      rrule: 'FREQ=WEEKLY;BYDAY=MO',
+    );
+    final id = await RecordScope.run(
+      db,
+      (tx) => TodoWriter.create(
+        db,
+        tx,
+        TodosCompanion.insert(
+          calendarId: calId,
+          summary: 'Weekly series',
+          dueDate: Value(DateTime(2026, 6, 8, 9)),
+          rrule: Value(spec.rule.canonical),
+        ),
+        recurrenceSpec: spec,
+      ),
+    );
+    final reminderId = await RecordScope.run(
+      db,
+      (tx) => ReminderWriter.add(
+        db,
+        tx,
+        parentType: 'todo',
+        parentId: id,
+        triggerTime: DateTime(2026, 6, 8, 8),
+      ),
+    );
+
+    await reconciler.reconcileAll();
+
+    final scheduled = schedules.lastWhere((r) => r.id == reminderId);
+    expect(scheduled.triggerTime, DateTime(2026, 6, 8, 8));
+    // The occurrence identity is what the notification action needs (§20.1):
+    // without it "Mark Complete" cannot address this one instance.
+    expect(occurrenceIds.last, 'v2:DATE:2026-06-08');
   });
 }
