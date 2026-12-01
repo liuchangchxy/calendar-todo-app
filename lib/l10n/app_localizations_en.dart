@@ -734,6 +734,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get failedAction => 'Couldn\'t do that';
 
   @override
+  String get modify => 'Modify';
+
+  @override
+  String get apply => 'Apply';
+
+  @override
+  String get aiProposalInheritedCalendar => 'Calendar inherited from Default Calendar. Tap to change.';
+
+  @override
   String get noAttachments => 'No attachments';
 
   @override

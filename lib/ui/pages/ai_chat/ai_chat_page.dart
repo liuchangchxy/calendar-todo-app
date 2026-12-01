@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/ai_provider.dart';
@@ -11,6 +12,7 @@ import 'package:dayspark/domain/providers/feature_flags_provider.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/domain/providers/reminders_provider.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/domain/records/todo_occurrence.dart';
 import 'package:dayspark/ui/widgets/todo/todo_occurrence_picker_sheet.dart';
 import 'package:dayspark/core/utils/date_formatters.dart';
@@ -37,10 +39,15 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
   bool _sending = false;
   bool _writing = false;
 
-  Future<int?> _selectCalendar(List<Calendar> calendars) async {
-    if (calendars.isEmpty) return null;
-    if (calendars.length == 1) return calendars.first.id;
-
+  /// §18.2: a proposal with no explicit calendar inherits the Default
+  /// Calendar — never "whatever happened to be first". The user still sees
+  /// the inherited calendar in the review, and can change it there; this
+  /// sheet is that change, not a mandatory step.
+  Future<int?> _chooseCalendar(
+    List<Calendar> calendars, {
+    required int selectedId,
+  }) async {
+    if (calendars.length <= 1) return selectedId;
     return showDialog<int>(
       context: context,
       builder: (ctx) {
@@ -53,7 +60,7 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
             DsButton(
               label: l.cancel,
               tone: DsButtonTone.ghost,
-              onPressed: () => Navigator.of(ctx).pop(),
+              onPressed: () => Navigator.of(ctx).pop(null),
             ),
           ],
           child: Column(
@@ -66,6 +73,7 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
                     color: ColorUtils.parseHex(calendar.color),
                     size: 8,
                   ),
+                  selected: calendar.id == selectedId,
                   onTap: () => Navigator.of(ctx).pop(calendar.id),
                 ),
             ],
@@ -217,10 +225,12 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
                                   ? Alignment.centerRight
                                   : Alignment.centerLeft,
                               child: Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: AppSpacing.s3 + 2,
-                                  vertical: AppSpacing.s3,
+                                margin: const EdgeInsets.only(bottom: 4),
+                                padding: EdgeInsets.fromLTRB(
+                                  isUser ? AppSpacing.s3 + 2 : 0,
+                                  AppSpacing.s2,
+                                  isUser ? AppSpacing.s3 + 2 : 0,
+                                  AppSpacing.s2,
                                 ),
                                 constraints: BoxConstraints(
                                   maxWidth: (() {
@@ -232,15 +242,19 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
                                         : maxBubbleWidth;
                                   })(),
                                 ),
-                                decoration: BoxDecoration(
-                                  color: isUser
-                                      ? context.ds.primarySoft
-                                      : context.ds.surface,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadii.lg,
-                                  ),
-                                  border: Border.all(color: context.ds.line),
-                                ),
+                                // §18.3: the transcript is the R9 content
+                                // panel — a hairline and spacing, not a
+                                // coloured chat-bubble family. The user's
+                                // line is simply right-aligned.
+                                decoration: isUser
+                                    ? null
+                                    : BoxDecoration(
+                                        border: Border(
+                                          top: BorderSide(
+                                            color: context.ds.lineSoft,
+                                          ),
+                                        ),
+                                      ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -739,7 +753,9 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
                           calendarsProvider.future,
                         );
                         if (calendars.isEmpty) return;
-                        final calId = await _selectCalendar(calendars);
+                        // A breakdown row lands in the Default Calendar, the
+                        // same rule as a proposed task (§6.2 / §18.2).
+                        final calId = defaultCalendarIdOf(calendars);
                         if (calId == null) return;
                         final todoId = await ref
                             .read(createTodoProvider)
@@ -838,12 +854,12 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
       );
       if (!mounted) return;
 
+      final messenger = ScaffoldMessenger.of(context);
       final calendars = await ref.read(calendarsProvider.future);
-      if (!mounted || calendars.isEmpty) return;
-      final calId = await _selectCalendar(calendars);
-      if (calId == null || !mounted) return;
-      final calendarName =
-          calendars.where((c) => c.id == calId).firstOrNull?.name ?? '';
+      if (!mounted || calendars.isEmpty) {
+        messenger.showSnackBar(SnackBar(content: Text(l.noCalendar)));
+        return;
+      }
 
       if (type == 'event') {
         final start = result['start'] != null
@@ -853,23 +869,56 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
             ? DateTime.parse(result['end'] as String)
             : start.add(const Duration(hours: 1));
         final summary = result['summary'] as String? ?? l.newEvent;
+        // §18.2: an explicit calendar wins; otherwise the Default Calendar is
+        // inherited and named in the review. The proposal is editable before
+        // it is applied — Modify opens the same full form a manual create
+        // would, pre-filled with exactly what was understood.
+        final inherited = result['calendar'] is String
+            ? calendars
+                  .where(
+                    (c) =>
+                        c.name.toLowerCase() ==
+                        (result['calendar'] as String).toLowerCase(),
+                  )
+                  .firstOrNull
+            : null;
+        final initialCalId = inherited?.id ?? defaultCalendarIdOf(calendars);
+        if (initialCalId == null) return;
 
-        // Nothing is written before the user has seen what would be written.
-        final confirmed = await _confirmCreate(
+        final review = await _reviewProposal(
           l,
           title: l.newEvent,
           summary: summary,
+          calendars: calendars,
+          initialCalendarId: initialCalId,
+          calendarInherited: inherited == null,
           rows: [
             (l.startTime, formatMoment(context, start)),
             (l.endTime, formatMoment(context, end)),
-            (l.calendar, calendarName),
           ],
         );
-        if (!confirmed || !mounted) return;
+        if (review == null || !mounted) return;
+        if (review.modify) {
+          _openFullForm(
+            Uri(
+              path: '/event/new',
+              queryParameters: {
+                'start': '${start.millisecondsSinceEpoch}',
+                'end': '${end.millisecondsSinceEpoch}',
+                'allDay': '${result['is_all_day'] == true}',
+                'summary': summary,
+                if (result['location'] is String &&
+                    (result['location'] as String).isNotEmpty)
+                  'location': result['location'] as String,
+              },
+            ).toString(),
+          );
+          return;
+        }
 
         await _write(() async {
           final eventId = await ref.read(createEventProvider)(
-            calendarId: calId,
+            calendarId: review.calendarId,
             summary: summary,
             startDt: start,
             endDt: end,
@@ -887,30 +936,63 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
             ? DateTime.parse(result['due_date'] as String)
             : null;
         final summary = result['summary'] as String? ?? l.newTodo;
+        final inherited = result['calendar'] is String
+            ? calendars
+                  .where(
+                    (c) =>
+                        c.name.toLowerCase() ==
+                        (result['calendar'] as String).toLowerCase(),
+                  )
+                  .firstOrNull
+            : null;
+        final initialCalId = inherited?.id ?? defaultCalendarIdOf(calendars);
+        if (initialCalId == null) return;
 
-        final confirmed = await _confirmCreate(
+        final review = await _reviewProposal(
           l,
           title: l.newTodo,
           summary: summary,
+          calendars: calendars,
+          initialCalendarId: initialCalId,
+          calendarInherited: inherited == null,
           rows: [
             (
               l.deadlineRow,
-              dueDate == null ? l.noDueDate : formatMoment(context, dueDate),
+              dueDate == null
+                  ? l.noDueDate
+                  : formatDeadline(context, dueDate),
             ),
-            (l.calendar, calendarName),
           ],
         );
-        if (!confirmed || !mounted) return;
+        if (review == null || !mounted) return;
+        if (review.modify) {
+          _openFullForm(
+            Uri(
+              path: '/todo/new',
+              queryParameters: {
+                if (dueDate != null) 'due': '${dueDate.millisecondsSinceEpoch}',
+                'summary': summary,
+              },
+            ).toString(),
+          );
+          return;
+        }
 
         await _write(() async {
           final todoId = await ref
               .read(createTodoProvider)
               .call(
-                calendarId: calId,
+                calendarId: review.calendarId,
                 summary: summary,
-                priority: result['priority'] as int? ?? 0,
+                priority: result['priority'] is int
+                    ? result['priority'] as int
+                    : 0,
                 status: 'NEEDS-ACTION',
                 dueDate: dueDate,
+                // §23: a proposal that names a day, not a moment, must not be
+                // stored with a clock the user never chose.
+                dueHasTime:
+                    dueDate != null && result['due_has_time'] == true,
                 description: result['description'] as String?,
               );
           await ref.read(addDefaultTodoRemindersProvider)(
@@ -931,56 +1013,130 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
     }
   }
 
-  /// The last look before a write: everything the assistant understood, in
-  /// the terms the form would use, and no internal identifiers.
-  Future<bool> _confirmCreate(
+  /// §18.2 Proposal → Review/Modify → Apply.
+  ///
+  /// Nothing is written before this returns an applied result. The review
+  /// names every field the write would carry — including the calendar,
+  /// inherited or not — and offers two real exits: Modify (the manual form,
+  /// pre-filled) and Apply. Cancel writes nothing. Changing the calendar
+  /// inside the review keeps the proposal open: the picker is a second
+  /// dialog, and its answer updates this one instead of cancelling it.
+  Future<({int calendarId, bool modify})?> _reviewProposal(
     AppLocalizations l, {
     required String title,
     required String summary,
+    required List<Calendar> calendars,
+    required int initialCalendarId,
+    required bool calendarInherited,
     required List<(String, String)> rows,
   }) async {
-    final confirmed = await showDialog<bool>(
+    var calendarId = initialCalendarId;
+    var inherited = calendarInherited;
+    final result = await showDialog<({int calendarId, bool modify})>(
       context: context,
       builder: (ctx) {
         final ds = ctx.ds;
-        return DsDialog(
-          title: title,
-          width: 460,
-          actions: [
-            const Spacer(),
-            DsButton(
-              label: l.cancel,
-              tone: DsButtonTone.ghost,
-              onPressed: () => Navigator.of(ctx).pop(false),
-            ),
-            const SizedBox(width: AppSpacing.s2),
-            DsButton(
-              label: l.create,
-              onPressed: () => Navigator.of(ctx).pop(true),
-            ),
-          ],
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                summary,
-                style: AppTypography.bodyStrong.copyWith(color: ds.ink),
-              ),
-              const SizedBox(height: AppSpacing.s3),
-              DsGroup(
-                margin: EdgeInsets.zero,
+        return StatefulBuilder(
+          builder: (ctx, setLocal) {
+            final calendar = calendars
+                .where((c) => c.id == calendarId)
+                .firstOrNull;
+            return DsDialog(
+              key: const ValueKey('ai-proposal-review'),
+              title: title,
+              width: 520,
+              actions: [
+                const Spacer(),
+                DsButton(
+                  label: l.cancel,
+                  tone: DsButtonTone.ghost,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                const SizedBox(width: AppSpacing.s2),
+                DsButton(
+                  label: l.modify,
+                  tone: DsButtonTone.secondary,
+                  key: const ValueKey('ai-proposal-modify'),
+                  onPressed: () => Navigator.of(ctx).pop((
+                    calendarId: calendarId,
+                    modify: true,
+                  )),
+                ),
+                const SizedBox(width: AppSpacing.s2),
+                DsButton(
+                  label: l.apply,
+                  key: const ValueKey('ai-proposal-apply'),
+                  onPressed: () => Navigator.of(ctx).pop((
+                    calendarId: calendarId,
+                    modify: false,
+                  )),
+                ),
+              ],
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final row in rows)
-                    DsSettingRow(label: row.$1, value: row.$2),
+                  Text(
+                    summary,
+                    style: AppTypography.bodyStrong.copyWith(color: ds.ink),
+                  ),
+                  const SizedBox(height: AppSpacing.s3),
+                  DsGroup(
+                    margin: EdgeInsets.zero,
+                    children: [
+                      ...rows.map(
+                        (row) => DsSettingRow(label: row.$1, value: row.$2),
+                      ),
+                      DsSettingRow(
+                        key: const ValueKey('ai-proposal-calendar'),
+                        label: l.calendar,
+                        value: calendar?.name ?? l.noCalendar,
+                        onTap: calendars.length <= 1
+                            ? null
+                            : () async {
+                                final picked = await _chooseCalendar(
+                                  calendars,
+                                  selectedId: calendarId,
+                                );
+                                if (picked == null) return;
+                                setLocal(() {
+                                  calendarId = picked;
+                                  // The user has chosen; it is no longer an
+                                  // inherited default, so stop saying so.
+                                  inherited = false;
+                                });
+                              },
+                      ),
+                    ],
+                  ),
+                  if (inherited) ...[
+                    const SizedBox(height: AppSpacing.s2),
+                    Text(
+                      l.aiProposalInheritedCalendar,
+                      style: AppTypography.small.copyWith(color: ds.ink3),
+                    ),
+                  ],
                 ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
-    return confirmed == true;
+    if (result == null) return null;
+    if (result.modify) {
+      // The caller owns the navigation: it happens after the page-local
+      // dialog and any `setState` it still owes, not from inside the
+      // builder's synchronous pop.
+      return (calendarId: result.calendarId, modify: true);
+    }
+    return result;
+  }
+
+  /// Pushes the manual full form, prefilled. Shared by the review's Modify.
+  void _openFullForm(String location) {
+    if (!mounted) return;
+    GoRouter.of(context).push(location);
   }
 
   /// One write at a time: the chips are disabled while a row is being saved,

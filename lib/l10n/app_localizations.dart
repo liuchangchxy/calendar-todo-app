@@ -1433,6 +1433,24 @@ abstract class AppLocalizations {
   /// **'Couldn\'t do that'**
   String get failedAction;
 
+  /// No description provided for @modify.
+  ///
+  /// In en, this message translates to:
+  /// **'Modify'**
+  String get modify;
+
+  /// No description provided for @apply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply'**
+  String get apply;
+
+  /// No description provided for @aiProposalInheritedCalendar.
+  ///
+  /// In en, this message translates to:
+  /// **'Calendar inherited from Default Calendar. Tap to change.'**
+  String get aiProposalInheritedCalendar;
+
   /// No description provided for @noAttachments.
   ///
   /// In en, this message translates to:

@@ -323,15 +323,20 @@ ${type == 'event' ? '''{
   "end": "2026-05-01T11:00:00",
   "description": "optional description",
   "location": "optional location",
-  "is_all_day": false
+  "is_all_day": false,
+  "calendar": "optional calendar name the user named"
 }''' : '''{
   "summary": "todo title",
   "due_date": "2026-05-15",
+  "due_has_time": false,
   "priority": 0,
-  "description": "optional description"
+  "description": "optional description",
+  "calendar": "optional calendar name the user named"
 }'''}
 
 Use today's date as reference: $today.
+Set "due_has_time" to true only when the user named a time of day; a date alone leaves it false.
+Leave "calendar" out unless the user named one — the app then uses the Default Calendar.
 If a date/time is ambiguous, make a reasonable guess. Priority: 1=high, 5=medium, 9=low, 0=none.''';
 }
 

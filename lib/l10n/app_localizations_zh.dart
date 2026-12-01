@@ -722,6 +722,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get failedAction => '操作没有完成';
 
   @override
+  String get modify => '修改';
+
+  @override
+  String get apply => '应用';
+
+  @override
+  String get aiProposalInheritedCalendar => '日历继承自默认日历，点击可更改。';
+
+  @override
   String get noAttachments => '暂无附件';
 
   @override
