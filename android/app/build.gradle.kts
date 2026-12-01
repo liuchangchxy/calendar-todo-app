@@ -105,4 +105,29 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.14.1")
+    // Robolectric otherwise downloads its android-all jar from Maven at test
+    // runtime; one blocked request fails every widget test with an
+    // AssertionError inside Robolectric's own fetcher. Resolving the jar
+    // through Gradle (retries + cache) and pointing Robolectric at the file
+    // keeps the suite independent of that runtime fetch. The version must
+    // match the @Config(sdk = [35]) used by WidgetRowIntentTest.
+    robolectricRuntime("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
+}
+
+val robolectricRuntime: Configuration by configurations.creating
+
+val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
+
+val copyRobolectricDeps = tasks.register<Copy>("copyRobolectricDeps") {
+    from(robolectricRuntime)
+    into(robolectricDepsDir)
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricDeps)
+    systemProperty("robolectric.offline", "true")
+    systemProperty(
+        "robolectric.dependency.dir",
+        robolectricDepsDir.get().asFile.absolutePath,
+    )
 }
