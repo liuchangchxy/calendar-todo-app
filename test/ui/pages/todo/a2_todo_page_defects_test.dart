@@ -22,7 +22,7 @@ import 'package:dayspark/ui/shell/workspace_navigation.dart';
 Widget _app({
   required List<Override> overrides,
   required DateTime now,
-  ValueChanged<Todo>? onOpenTodo,
+  void Function(Todo, String?)? onOpenTodo,
   Future<bool> Function(Todo todo, String? occurrenceId, bool completed)?
   onToggleTodo,
   ValueChanged<Todo>? onScheduleTodo,
@@ -184,7 +184,7 @@ void main() {
           todosViewProvider.overrideWith((ref) => const TodosInboxView()),
         ],
         now: now,
-        onOpenTodo: (todo) => opened.add(todo.id),
+        onOpenTodo: (todo, _) => opened.add(todo.id),
       ),
     );
     await _settle(tester);

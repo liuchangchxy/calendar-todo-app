@@ -41,7 +41,7 @@ class A2TodayPage extends ConsumerStatefulWidget {
   });
 
   final DateTime now;
-  final ValueChanged<Todo> onOpenTodo;
+  final void Function(Todo todo, String? occurrenceId) onOpenTodo;
   final ValueChanged<CalendaEventAdapter> onOpenEvent;
   /// Returns whether the write actually happened: dismissing the occurrence
   /// picker is not a completion, and the row must not claim one.
@@ -248,9 +248,9 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     setState(() => _recent = null);
   }
 
-  void _openTodo(Todo todo) {
+  void _openTodo(Todo todo, [String? occurrenceId]) {
     _clearUndo();
-    widget.onOpenTodo(todo);
+    widget.onOpenTodo(todo, occurrenceId);
   }
 
   void _openEvent(CalendaEventAdapter event) {
@@ -1426,7 +1426,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       onToggle: checkable ? (_) => _toggleItem(item, section, index) : null,
       onTap: item.kind == DayItemKind.event
           ? () => _openEvent(item.event!)
-          : () => _openTodo(item.todo!),
+          : () => _openTodo(item.todo!, item.occurrenceId),
     );
   }
 
@@ -1548,7 +1548,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
           if (calendar != null) ...[const A2Sep(), A2MetaText(calendar)],
         ],
         onToggle: (_) => _toggleMissed(instance, index),
-        onTap: () => _openTodo(instance.todo),
+        onTap: () => _openTodo(instance.todo, instance.occurrenceId),
         trailing: undo != null ? _undoAction(undo) : null,
       ),
     );
@@ -1583,7 +1583,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         ],
         onToggle: (_) =>
             _setCompleted(instance.todo, instance.occurrenceId, false),
-        onTap: () => _openTodo(instance.todo),
+        onTap: () => _openTodo(instance.todo, instance.occurrenceId),
       ),
     );
   }

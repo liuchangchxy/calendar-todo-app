@@ -40,6 +40,7 @@ Future<void> showA2Composer(
   BuildContext context, {
   required DateTime contextDate,
   Todo? todo,
+  String? occurrenceId,
   DateTime? initialStart,
   DateTime? initialEnd,
   ComposerKind initialKind = ComposerKind.todo,
@@ -47,6 +48,7 @@ Future<void> showA2Composer(
   final composer = A2ComposerSheet(
     contextDate: contextDate,
     todo: todo,
+    occurrenceId: occurrenceId,
     initialStart: initialStart,
     initialEnd: initialEnd,
     initialKind: todo == null ? initialKind : ComposerKind.todo,
@@ -97,6 +99,7 @@ class A2ComposerSheet extends ConsumerStatefulWidget {
     super.key,
     required this.contextDate,
     this.todo,
+    this.occurrenceId,
     this.initialStart,
     this.initialEnd,
     this.initialKind = ComposerKind.todo,
@@ -104,6 +107,10 @@ class A2ComposerSheet extends ConsumerStatefulWidget {
 
   final DateTime contextDate;
   final Todo? todo;
+
+  /// The occurrence this composer is scheduling, when the detail was opened
+  /// from one (R9.1 §13.1). Without it a recurring todo would ask again.
+  final String? occurrenceId;
   final DateTime? initialStart;
   final DateTime? initialEnd;
   final ComposerKind initialKind;
@@ -169,6 +176,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     _end = widget.initialEnd;
     _priority = widget.todo?.priority ?? 0;
     _calendarId = widget.todo?.calendarId;
+    _occurrenceId = widget.occurrenceId;
     _planOpen = _start != null;
     _kind = widget.initialKind;
     _eventStart = widget.initialStart ?? _defaultEventStart();

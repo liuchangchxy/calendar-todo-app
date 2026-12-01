@@ -274,6 +274,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noTags => '暂无标签';
 
   @override
+  String get recurringOccurrenceSeriesNotice => '你正在查看重复待办的「本次」。完成与安排只作用于这一次；标题、截止、日历、优先级、标签、备注、提醒与重复规则属于整个系列。';
+
+  @override
+  String get recurringOccurrenceScopeShort => '本次';
+
+  @override
+  String get recurringEventOccurrenceNotice => '本次只读：要修改标题、时间、日历、标签或提醒，请切到整个系列。';
+
+  @override
   String get dayView => '日视图';
 
   @override

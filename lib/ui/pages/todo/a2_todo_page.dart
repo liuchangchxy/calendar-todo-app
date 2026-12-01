@@ -54,7 +54,7 @@ class A2TodoPage extends ConsumerStatefulWidget {
 
   final DateTime now;
   final DayAgenda dayAgenda;
-  final ValueChanged<Todo>? onOpenTodo;
+  final void Function(Todo todo, String? occurrenceId)? onOpenTodo;
   /// Returns whether the write actually happened; a dismissed occurrence
   /// picker must not read as a completion.
   final Future<bool> Function(Todo todo, String? occurrenceId, bool completed)?
@@ -849,7 +849,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               desktop: desktop,
               selected: _isTodoSelected(selection, withDue[index].id),
               checked: withDue[index].status == 'COMPLETED',
-              onTap: open == null ? null : () => open(withDue[index]),
+              onTap: open == null ? null : () => open(withDue[index], null),
               slot: _UndoSlot(_UndoGroup.inboxWithDue, index),
             ),
         ],
@@ -862,7 +862,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               desktop: desktop,
               selected: _isTodoSelected(selection, noDue[index].id),
               checked: noDue[index].status == 'COMPLETED',
-              onTap: open == null ? null : () => open(noDue[index]),
+              onTap: open == null ? null : () => open(noDue[index], null),
               slot: _UndoSlot(_UndoGroup.inboxNoDue, index),
             ),
         ],
@@ -946,7 +946,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
       desktop: desktop,
       selected: _isTodoSelected(selection, todo.id),
       checked: todo.status == 'COMPLETED',
-      onTap: open == null ? null : () => open(todo),
+      onTap: open == null ? null : () => open(todo, null),
       slot: slot,
     );
 
@@ -1055,7 +1055,10 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
                   allocations[index].allocation?.allocation.occurrenceId,
               onTap: openTodo == null
                   ? null
-                  : () => openTodo(allocations[index].todo!),
+                  : () => openTodo(
+                      allocations[index].todo!,
+                      allocations[index].allocation?.allocation.occurrenceId,
+                    ),
               slot: _UndoSlot(_UndoGroup.dayPlanned, index),
             ),
         ],
@@ -1070,7 +1073,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               checked: due[index].completed,
               onTap: openTodo == null
                   ? null
-                  : () => openTodo(due[index].todo!),
+                  : () => openTodo(due[index].todo!, null),
               slot: _UndoSlot(_UndoGroup.dayDue, index),
             ),
         ],

@@ -410,9 +410,17 @@ abstract final class AppRouter {
             path: '/todo/detail',
             name: 'todoDetail',
             pageBuilder: (context, state) {
-              final todo = state.extra;
-              if (todo is Todo) {
-                return _pageTransition(TodoDetailPage(todo: todo));
+              final extra = state.extra;
+              if (extra is (Todo, String?)) {
+                return _pageTransition(
+                  TodoDetailPage(
+                    todo: extra.$1,
+                    occurrenceId: extra.$2,
+                  ),
+                );
+              }
+              if (extra is Todo) {
+                return _pageTransition(TodoDetailPage(todo: extra));
               }
               final id = int.tryParse(state.uri.queryParameters['id'] ?? '');
               if (id != null && id > 0) {

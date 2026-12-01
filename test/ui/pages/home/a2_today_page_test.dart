@@ -24,7 +24,7 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 Widget _app({
   required List<Override> overrides,
   DateTime? now,
-  ValueChanged<Todo>? onOpenTodo,
+  void Function(Todo, String?)? onOpenTodo,
   ValueChanged<Todo>? onScheduleTodo,
   VoidCallback? onOpenUnplanned,
   VoidCallback? onCompose,
@@ -45,7 +45,7 @@ Widget _app({
       home: Scaffold(
         body: A2TodayPage(
           now: now ?? DateTime(2026, 10, 6, 15),
-          onOpenTodo: onOpenTodo ?? (_) {},
+          onOpenTodo: onOpenTodo ?? (_, __) {},
           onOpenEvent: (_) {},
           onToggleTodo: onToggleTodo ?? (_, __, ___) async => true,
           onOpenUnplanned: onOpenUnplanned ?? () {},
@@ -342,7 +342,7 @@ void main() {
           databaseProvider.overrideWithValue(db),
           actionDateProvider.overrideWith((ref) => day),
         ],
-        onOpenTodo: (todo) => opened.add(todo.id),
+        onOpenTodo: (todo, _) => opened.add(todo.id),
         onToggleTodo: (todo, occurrenceId, completed) async {
           toggles.add((todo.id, occurrenceId, completed));
           return true;

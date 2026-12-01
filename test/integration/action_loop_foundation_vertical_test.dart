@@ -282,7 +282,7 @@ void main() {
           container: container,
           child: A2TodayPage(
             now: slotStart,
-            onOpenTodo: (todo) => opened = todo,
+            onOpenTodo: (todo, _) => opened = todo,
             onOpenEvent: (_) {},
             onToggleTodo: (_, __, ___) async => true,
             onOpenUnplanned: () {},

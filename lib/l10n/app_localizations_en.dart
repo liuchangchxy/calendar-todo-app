@@ -286,6 +286,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noTags => 'No tags yet';
 
   @override
+  String get recurringOccurrenceSeriesNotice => 'You are viewing one occurrence. Completion and scheduling apply to this one only; title, deadline, calendar, priority, tags, notes, reminders and repeat belong to the series.';
+
+  @override
+  String get recurringOccurrenceScopeShort => 'This occurrence';
+
+  @override
+  String get recurringEventOccurrenceNotice => 'This occurrence is read-only. Switch to the series to change its title, time, calendar, tags or reminders.';
+
+  @override
   String get dayView => 'Day view';
 
   @override

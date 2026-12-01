@@ -605,6 +605,24 @@ abstract class AppLocalizations {
   /// **'No tags yet'**
   String get noTags;
 
+  /// No description provided for @recurringOccurrenceSeriesNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'You are viewing one occurrence. Completion and scheduling apply to this one only; title, deadline, calendar, priority, tags, notes, reminders and repeat belong to the series.'**
+  String get recurringOccurrenceSeriesNotice;
+
+  /// No description provided for @recurringOccurrenceScopeShort.
+  ///
+  /// In en, this message translates to:
+  /// **'This occurrence'**
+  String get recurringOccurrenceScopeShort;
+
+  /// No description provided for @recurringEventOccurrenceNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'This occurrence is read-only. Switch to the series to change its title, time, calendar, tags or reminders.'**
+  String get recurringEventOccurrenceNotice;
+
   /// No description provided for @dayView.
   ///
   /// In en, this message translates to:

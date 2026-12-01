@@ -636,7 +636,8 @@ class _HomePageState extends ConsumerState<HomePage>
           ),
       ],
       onEventTapped: _openEvent,
-      onAllocationTapped: (item) => _openTodo(item.todo),
+      onAllocationTapped: (item) =>
+          _openTodo(item.todo, item.allocation.occurrenceId),
       onDeadlineTapped: (deadline) {
         for (final todo in deadlineTodos) {
           if (todo.id == deadline.todoId) {
@@ -859,9 +860,10 @@ class _HomePageState extends ConsumerState<HomePage>
 
   Widget _buildDetailPane(WorkspaceSelection selection) {
     return switch (selection) {
-      TodoSelection(:final todo) => TodoDetailPane(
-        key: ValueKey('pane-todo-${todo.id}'),
+      TodoSelection(:final todo, :final occurrenceId) => TodoDetailPane(
+        key: ValueKey('pane-todo-${todo.id}-${occurrenceId ?? ''}'),
         todo: todo,
+        occurrenceId: occurrenceId,
         embedded: true,
         onClose: _clearSelection,
         onDeleted: _clearSelection,
@@ -895,12 +897,15 @@ class _HomePageState extends ConsumerState<HomePage>
   bool _rendersSelectionHere(AppTab tab) =>
       tab == AppTab.todos && isMasterDetailLayout(context);
 
-  void _openTodo(Todo todo) {
+  void _openTodo(Todo todo, [String? occurrenceId]) {
     if (_rendersSelectionHere(ref.read(workspaceTabProvider))) {
-      ref.read(workspaceSelectionProvider.notifier).state = TodoSelection(todo);
+      ref.read(workspaceSelectionProvider.notifier).state = TodoSelection(
+        todo,
+        occurrenceId,
+      );
       return;
     }
-    context.push('/todo/detail', extra: todo);
+    context.push('/todo/detail', extra: (todo, occurrenceId));
   }
 
   void _openEvent(CalendaEventAdapter event) {

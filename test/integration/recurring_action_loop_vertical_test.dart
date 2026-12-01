@@ -320,7 +320,7 @@ void main() {
           container: container,
           child: A2TodayPage(
             now: slotStart,
-            onOpenTodo: (_) {},
+            onOpenTodo: (_, __) {},
             onOpenEvent: (_) {},
             onToggleTodo: (todo, occurrenceId, completed) async {
               await container.read(toggleTodoProvider)(

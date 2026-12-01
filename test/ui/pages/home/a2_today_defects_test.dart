@@ -15,7 +15,7 @@ import 'package:dayspark/ui/pages/home/today_page.dart';
 
 Widget _app({
   required List<Override> overrides,
-  required ValueChanged<Todo> onOpenTodo,
+  required void Function(Todo, String?) onOpenTodo,
   required ValueChanged<Todo> onScheduleTodo,
   required Future<bool> Function(Todo todo, String? occurrenceId, bool completed)
   onToggleTodo,
@@ -102,7 +102,7 @@ void main() {
           databaseProvider.overrideWithValue(db),
           actionDateProvider.overrideWith((ref) => day),
         ],
-        onOpenTodo: (_) {},
+        onOpenTodo: (_, __) {},
         onScheduleTodo: (_) {},
         onToggleTodo: (_, __, ___) async => true,
       ),
@@ -142,7 +142,7 @@ void main() {
           databaseProvider.overrideWithValue(db),
           actionDateProvider.overrideWith((ref) => day),
         ],
-        onOpenTodo: (todo) => opened.add(todo.id),
+        onOpenTodo: (todo, _) => opened.add(todo.id),
         onScheduleTodo: (todo) => scheduled.add(todo.id),
         onToggleTodo: (_, __, ___) async => true,
       ),
@@ -185,7 +185,7 @@ void main() {
           databaseProvider.overrideWithValue(db),
           actionDateProvider.overrideWith((ref) => day),
         ],
-        onOpenTodo: (_) {},
+        onOpenTodo: (_, __) {},
         onScheduleTodo: (_) {},
         onToggleTodo: (todo, occurrenceId, completed) async {
           calls.add(completed);
@@ -226,7 +226,7 @@ void main() {
                 : const AsyncValue.data(<Todo>[]);
           }),
         ],
-        onOpenTodo: (_) {},
+        onOpenTodo: (_, __) {},
         onScheduleTodo: (_) {},
         onToggleTodo: (_, __, ___) async => true,
       ),
@@ -277,7 +277,7 @@ void main() {
                 : const AsyncValue<List<Todo>>.data(<Todo>[]);
           }),
         ],
-        onOpenTodo: (_) {},
+        onOpenTodo: (_, __) {},
         onScheduleTodo: (_) {},
         onToggleTodo: (_, __, ___) async => true,
       ),

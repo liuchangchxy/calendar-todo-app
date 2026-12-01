@@ -17,6 +17,7 @@ import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/tags_provider.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/ds.dart';
+import 'package:dayspark/ui/shell/workspace_navigation.dart';
 import 'package:dayspark/ui/shell/workspace_page.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'package:dayspark/ui/widgets/attachment_list.dart';
@@ -160,6 +161,10 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
         ?.where((c) => c.id == live.calendarId)
         .firstOrNull;
 
+    // R9.1 §13.3: an expanded occurrence is read-only. The series row owns
+    // title, time, calendar, tags and reminders; editing "this one" would
+    // silently move the whole series.
+    final occurrence = widget.event.isRecurringOccurrence;
     final now = widget.clock?.call() ?? DateTime.now();
     final mobile = !isWorkspaceLayout(context);
     final side = widget.embedded ? 18.0 : (mobile ? 20.0 : 24.0);
@@ -194,8 +199,9 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
               24,
             ),
             children: [
-              _header(context, l, live, currentCalendar),
+              _header(context, l, live, currentCalendar, occurrence),
               _status(context, live, status, statusColor, fraction, start, end),
+              if (occurrence) _occurrenceNotice(context, l, live),
               _fields(
                 context,
                 l,
@@ -204,6 +210,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
                 currentCalendar,
                 validRange,
                 rowHeight,
+                readOnly: occurrence,
               ),
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -214,11 +221,20 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    RepeatRow(
-                      rrule: live.rrule,
-                      anchorDate: start,
-                      onChanged: (value) =>
-                          _saveSchedule(live, setRrule: true, rrule: value),
+                    IgnorePointer(
+                      ignoring: occurrence,
+                      child: Opacity(
+                        opacity: occurrence ? 0.55 : 1,
+                        child: RepeatRow(
+                          rrule: live.rrule,
+                          anchorDate: start,
+                          onChanged: (value) => _saveSchedule(
+                            live,
+                            setRrule: true,
+                            rrule: value,
+                          ),
+                        ),
+                      ),
                     ),
                     if (live.rrule != null)
                       Padding(
@@ -240,7 +256,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
                 anchorTime: live.seriesStart,
               ),
               const SizedBox(height: 18),
-              _notes(context, l),
+              _notes(context, l, readOnly: occurrence),
               _tags(context, live),
               const SizedBox(height: 8),
               AttachmentList(parentType: 'event', parentId: live.drifId),
@@ -258,13 +274,18 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
     AppLocalizations l,
     CalendaEventAdapter live,
     Calendar? calendar,
+    bool occurrence,
   ) {
     final ds = context.ds;
     final locale = Localizations.localeOf(context).toString();
-    final date =
-        '${DateFormat.MMMd(locale).format(live.seriesStart)} '
-        '${DateFormat.E(locale).format(live.seriesStart)}';
-    final eyebrow = calendar == null ? date : '${calendar.name} · $date';
+    final eyebrow = [
+      if (calendar != null) calendar.name,
+      // The occurrence's own day, not the series anchor: opening 11/20 must
+      // not claim 10/01 is what the reader is looking at.
+      '${DateFormat.MMMd(locale).format(live.start)} '
+          '${DateFormat.E(locale).format(live.start)}',
+      if (occurrence) _scopeLabel(l),
+    ].join(' · ');
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -296,17 +317,23 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
                   AppTypography.headline,
                   forceStrutHeight: true,
                 ),
+                readOnly: occurrence,
+                onTap: occurrence
+                    ? () => _showMessage(l.recurringEventOccurrenceNotice)
+                    : null,
                 maxLines: null,
                 textCapitalization: TextCapitalization.sentences,
-                onChanged: (value) {
-                  _titleTimer?.cancel();
-                  if (value.trim().isEmpty) return;
-                  _titleTimer = Timer(
-                    const Duration(milliseconds: 600),
-                    _flushTitle,
-                  );
-                },
-                onSubmitted: (_) => _flushTitle(),
+                onChanged: occurrence
+                    ? null
+                    : (value) {
+                        _titleTimer?.cancel();
+                        if (value.trim().isEmpty) return;
+                        _titleTimer = Timer(
+                          const Duration(milliseconds: 600),
+                          _flushTitle,
+                        );
+                      },
+                onSubmitted: occurrence ? null : (_) => _flushTitle(),
                 decoration: InputDecoration(
                   hintText: l.title,
                   isDense: true,
@@ -329,6 +356,51 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
           _PaneCloseButton(onPressed: widget.onClose, tooltip: l.close),
         ],
       ],
+    );
+  }
+
+  String _scopeLabel(AppLocalizations l) => l.recurringOccurrenceScopeShort;
+
+  /// §13.3: the occurrence is a view of the series. The notice names that and
+  /// carries the only write the occurrence owns — switching scope.
+  Widget _occurrenceNotice(
+    BuildContext context,
+    AppLocalizations l,
+    CalendaEventAdapter live,
+  ) {
+    final ds = context.ds;
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(AppSpacing.s3),
+      decoration: BoxDecoration(
+        color: ds.surface2,
+        borderRadius: BorderRadius.circular(AppRadii.sm + 2),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(CupertinoIcons.lock, size: 14, color: ds.ink3),
+          const SizedBox(width: AppSpacing.s2),
+          Expanded(
+            child: Text(
+              l.recurringEventOccurrenceNotice,
+              style: AppTypography.small.copyWith(color: ds.ink2),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.s2),
+          TextButton(
+            key: const ValueKey('event-occurrence-series'),
+            onPressed: () => _openSeries(live),
+            style: TextButton.styleFrom(
+              foregroundColor: ds.primary,
+              visualDensity: VisualDensity.compact,
+              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: Text(l.recurringViewSeries),
+          ),
+        ],
+      ),
     );
   }
 
@@ -412,9 +484,14 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
     List<Calendar>? calendars,
     Calendar? currentCalendar,
     bool validRange,
-    double rowHeight,
-  ) {
+    double rowHeight, {
+    bool readOnly = false,
+  }) {
     final ds = context.ds;
+    // §13.3: the occurrence shows its own start/end, never the series anchor;
+    // both rows are read-only until the user switches to the series.
+    final startValue = readOnly ? live.start : live.seriesStart;
+    final endValue = readOnly ? live.end : live.seriesEnd;
     return Column(
       children: [
         const SizedBox(height: 16),
@@ -423,19 +500,19 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
           label: l.startTime,
           height: rowHeight,
           value: live.isAllDay
-              ? formatDeadline(context, live.seriesStart)
-              : formatMoment(context, live.seriesStart),
-          onTap: () => _pickBoundary(live, isStart: true),
-          showChevron: true,
+              ? formatDeadline(context, startValue)
+              : formatMoment(context, startValue),
+          onTap: readOnly ? null : () => _pickBoundary(live, isStart: true),
+          showChevron: !readOnly,
         ),
         _PaneFieldRow(
           label: l.endTime,
           height: rowHeight,
           value: live.isAllDay
-              ? formatDeadline(context, live.seriesEnd)
-              : formatMoment(context, live.seriesEnd),
-          onTap: () => _pickBoundary(live, isStart: false),
-          showChevron: true,
+              ? formatDeadline(context, endValue)
+              : formatMoment(context, endValue),
+          onTap: readOnly ? null : () => _pickBoundary(live, isStart: false),
+          showChevron: !readOnly,
         ),
         _PaneFieldRow(
           label: l.duration,
@@ -445,7 +522,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
                     ? l.durationAllDay
                     : formatExecutionLength(
                         context,
-                        live.seriesEnd.difference(live.seriesStart),
+                        endValue.difference(startValue),
                       ))
               : l.invalidTimeRange,
         ),
@@ -456,7 +533,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
             alignment: Alignment.centerLeft,
             child: Switch(
               value: live.isAllDay,
-              onChanged: (value) => _toggleAllDay(live, value),
+              onChanged: readOnly ? null : (value) => _toggleAllDay(live, value),
             ),
           ),
         ),
@@ -475,8 +552,8 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
               : calendars.isEmpty
               ? l.noCalendar
               : (currentCalendar?.name ?? l.calendarUnavailable),
-          onTap: () => _pickCalendar(live),
-          showChevron: true,
+          onTap: readOnly ? null : () => _pickCalendar(live),
+          showChevron: !readOnly,
         ),
         _PaneFieldRow(
           label: l.location,
@@ -486,6 +563,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
           valueChild: TextField(
             controller: _location,
             focusNode: _locationFocus,
+            readOnly: readOnly,
             style: AppTypography.caption.copyWith(color: ds.ink),
             cursorColor: ds.primary,
             decoration: InputDecoration(
@@ -501,20 +579,26 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
               hintStyle: AppTypography.caption.copyWith(color: ds.ink3),
             ),
             textCapitalization: TextCapitalization.sentences,
-            onChanged: (_) {
-              _locationTimer?.cancel();
-              _locationTimer = Timer(
-                const Duration(milliseconds: 600),
-                _flushLocation,
-              );
-            },
+            onChanged: readOnly
+                ? null
+                : (_) {
+                    _locationTimer?.cancel();
+                    _locationTimer = Timer(
+                      const Duration(milliseconds: 600),
+                      _flushLocation,
+                    );
+                  },
           ),
         ),
       ],
     );
   }
 
-  Widget _notes(BuildContext context, AppLocalizations l) {
+  Widget _notes(
+    BuildContext context,
+    AppLocalizations l, {
+    bool readOnly = false,
+  }) {
     final ds = context.ds;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -532,6 +616,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
           child: TextField(
             controller: _description,
             focusNode: _descriptionFocus,
+            readOnly: readOnly,
             style: AppTypography.caption.copyWith(
               color: ds.ink2,
               height: 22 / 13,
@@ -555,13 +640,15 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
             ),
             maxLines: null,
             textCapitalization: TextCapitalization.sentences,
-            onChanged: (_) {
-              _descriptionTimer?.cancel();
-              _descriptionTimer = Timer(
-                const Duration(milliseconds: 600),
-                _flushDescription,
-              );
-            },
+            onChanged: readOnly
+                ? null
+                : (_) {
+                    _descriptionTimer?.cancel();
+                    _descriptionTimer = Timer(
+                      const Duration(milliseconds: 600),
+                      _flushDescription,
+                    );
+                  },
           ),
         ),
       ],
@@ -691,8 +778,10 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
     // occurrence; otherwise nothing pre-empts the ⋯ menu. The series delete
     // scope question lives in ⋯ (§13.4), and 移到回收站/删除本次 executes with
     // an Undo rather than a second confirmation.
-    final series = live.rrule != null && live.rrule!.isNotEmpty;
-    final primary = series ? l.eventSeriesAction : l.openInCalendar;
+    // §13.3: an occurrence's only footer verb is switching scope; the series
+    // row opens the calendar at its own day.
+    final occurrence = widget.event.isRecurringOccurrence;
+    final primary = occurrence ? l.recurringViewSeries : l.openInCalendar;
     return Container(
       decoration: BoxDecoration(
         color: widget.embedded ? ds.surface : ds.bg,
@@ -723,7 +812,9 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
                     height: height,
                     primary: true,
                     expand: true,
-                    onPressed: () => _openOnCalendar(live),
+                    onPressed: occurrence
+                        ? () => _openSeries(live)
+                        : () => _openOnCalendar(live),
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -831,10 +922,27 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
 
   void _openSeries(CalendaEventAdapter live) {
     if (!mounted) return;
-    // A series row has no occurrence index, so opening its detail is simply
-    // the same id without the occurrence start.
-    final series = live.copyWithData();
-    if (widget.embedded) return;
+    // R9.1 §13.3: the scope switch uses the same Detail editor on the series
+    // row. The adapter must drop its occurrence index or the pane would keep
+    // treating the series as "this one".
+    final series = CalendaEventAdapter(
+      drifId: live.drifId,
+      calendarId: live.calendarId,
+      title: live.title,
+      description: live.description,
+      location: live.location,
+      color: live.color,
+      isAllDay: live.isAllDay,
+      rrule: live.rrule,
+      start: live.seriesStart,
+      end: live.seriesEnd,
+    );
+    if (widget.embedded) {
+      ref.read(workspaceSelectionProvider.notifier).state = EventSelection(
+        series,
+      );
+      return;
+    }
     context.push('/event/detail', extra: series);
   }
 

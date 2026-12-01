@@ -18,6 +18,7 @@ import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/records/todo_recurrence.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/ds.dart';
+import 'package:dayspark/ui/shell/workspace_navigation.dart';
 import 'package:dayspark/ui/shell/workspace_page.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'package:dayspark/ui/widgets/attachment_list.dart';
@@ -42,9 +43,18 @@ import 'a2_composer.dart';
 /// reach. The same [TodoDetailPane] is the mobile page body and the desktop
 /// right-hand pane, so the two platforms cannot drift apart.
 class TodoDetailPage extends StatelessWidget {
-  const TodoDetailPage({super.key, required this.todo, this.clock});
+  const TodoDetailPage({
+    super.key,
+    required this.todo,
+    this.occurrenceId,
+    this.clock,
+  });
 
   final Todo todo;
+
+  /// When the shell opened this page from one occurrence of a recurring
+  /// series, the detail starts in "this occurrence" scope (R9.1 §13.1).
+  final String? occurrenceId;
 
   /// The instant the pane reads its status from. Tests pin it so a capture
   /// does not drift with the wall clock; live screens use the clock.
@@ -57,7 +67,11 @@ class TodoDetailPage extends StatelessWidget {
     return WorkspacePage(
       title: l.todos,
       maxContentWidth: desktop ? 720 : null,
-      child: TodoDetailPane(todo: todo, clock: clock),
+      child: TodoDetailPane(
+        todo: todo,
+        occurrenceId: occurrenceId,
+        clock: clock,
+      ),
     );
   }
 }
@@ -66,6 +80,7 @@ class TodoDetailPane extends ConsumerStatefulWidget {
   const TodoDetailPane({
     super.key,
     required this.todo,
+    this.occurrenceId,
     this.embedded = false,
     this.onClose,
     this.onDeleted,
@@ -73,6 +88,11 @@ class TodoDetailPane extends ConsumerStatefulWidget {
   });
 
   final Todo todo;
+
+  /// R9.1 §13.1: actions here belong to this occurrence, while title, Due,
+  /// Calendar, Priority, Tags, Notes, Reminder and Repeat belong to the
+  /// series. Null means the series row itself.
+  final String? occurrenceId;
 
   /// True inside the desktop split view: no page chrome, a close affordance.
   final bool embedded;
@@ -182,6 +202,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
     _syncFromLive(live);
 
     final completed = live.status == 'COMPLETED';
+    final occurrence = widget.occurrenceId != null;
     final legacy = _isUnknownLegacy(live);
     final now = widget.clock?.call() ?? DateTime.now();
     final ds = context.ds;
@@ -260,6 +281,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
                 live,
                 currentCalendar?.name,
                 calendarColor,
+                occurrence,
               ),
               _status(
                 context,
@@ -269,64 +291,84 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
                 leftDate,
                 rightDate,
               ),
-              DsSectionLabel(
-                l.sectionTime,
-                padding: const EdgeInsets.only(top: 16, bottom: 6),
-              ),
-              Container(height: 1, color: ds.line),
-              _deadlineRow(context, l, live, rowHeight, mobile),
-              const SizedBox(height: 8),
-              if (legacy) ...[
-                _legacyNotice(context, l, live),
-              ] else ...[
-                ExecutionScheduleSection(todo: live, deadline: live.dueDate),
-                RepeatRow(
-                  rrule: live.rrule,
-                  anchorDate: live.startDate ?? live.dueDate,
-                  onChanged: (value) =>
-                      _saveSchedule(setRule: true, rule: value),
-                  startDate: live.startDate,
-                  onStartDateChanged: (value) => _saveSchedule(
-                    setStart: true,
-                    start: value,
-                    setRule: value == null,
-                    rule: value == null ? null : live.rrule,
+              if (occurrence) _occurrenceNotice(context, l, live),
+              // R9.1 §13.1: in "this occurrence" scope only completion and the
+              // occurrence's own allocation are writable; everything below is
+              // series state and stays visible but locked until the user
+              // switches scope.
+              IgnorePointer(
+                ignoring: occurrence,
+                child: Opacity(
+                  opacity: occurrence ? 0.62 : 1,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DsSectionLabel(
+                        l.sectionTime,
+                        padding: const EdgeInsets.only(top: 16, bottom: 6),
+                      ),
+                      Container(height: 1, color: ds.line),
+                      _deadlineRow(context, l, live, rowHeight, mobile),
+                      const SizedBox(height: 8),
+                      if (legacy) ...[
+                        _legacyNotice(context, l, live),
+                      ] else ...[
+                        ExecutionScheduleSection(
+                          todo: live,
+                          deadline: live.dueDate,
+                        ),
+                        RepeatRow(
+                          rrule: live.rrule,
+                          anchorDate: live.startDate ?? live.dueDate,
+                          onChanged: (value) =>
+                              _saveSchedule(setRule: true, rule: value),
+                          startDate: live.startDate,
+                          onStartDateChanged: (value) => _saveSchedule(
+                            setStart: true,
+                            start: value,
+                            setRule: value == null,
+                            rule: value == null ? null : live.rrule,
+                          ),
+                          needsDate:
+                              live.startDate == null && live.dueDate == null,
+                        ),
+                      ],
+                      RemindersSection(
+                        parentType: 'todo',
+                        parentId: live.id,
+                        anchorTime: live.dueDate,
+                      ),
+                      DsSectionLabel(
+                        l.sectionOrganize,
+                        padding: const EdgeInsets.only(top: 16, bottom: 6),
+                      ),
+                      Container(height: 1, color: ds.line),
+                      if (calendars.isNotEmpty)
+                        _calendarRow(
+                          context,
+                          l,
+                          live,
+                          currentCalendar,
+                          calendarColor,
+                          rowHeight,
+                        ),
+                      _priorityRow(context, l, live, rowHeight),
+                      const SizedBox(height: 12),
+                      _tags(context, live),
+                      DsSectionLabel(
+                        l.sectionContent,
+                        padding: const EdgeInsets.only(top: 16, bottom: 6),
+                      ),
+                      _notes(context, l),
+                      const SizedBox(height: 16),
+                      _subtasks(context, l, live),
+                      const SizedBox(height: 12),
+                      AttachmentList(parentType: 'todo', parentId: live.id),
+                      const SizedBox(height: 8),
+                    ],
                   ),
-                  needsDate: live.startDate == null && live.dueDate == null,
                 ),
-              ],
-              RemindersSection(
-                parentType: 'todo',
-                parentId: live.id,
-                anchorTime: live.dueDate,
               ),
-              DsSectionLabel(
-                l.sectionOrganize,
-                padding: const EdgeInsets.only(top: 16, bottom: 6),
-              ),
-              Container(height: 1, color: ds.line),
-              if (calendars.isNotEmpty)
-                _calendarRow(
-                  context,
-                  l,
-                  live,
-                  currentCalendar,
-                  calendarColor,
-                  rowHeight,
-                ),
-              _priorityRow(context, l, live, rowHeight),
-              const SizedBox(height: 12),
-              _tags(context, live),
-              DsSectionLabel(
-                l.sectionContent,
-                padding: const EdgeInsets.only(top: 16, bottom: 6),
-              ),
-              _notes(context, l),
-              const SizedBox(height: 16),
-              _subtasks(context, l, live),
-              const SizedBox(height: 12),
-              AttachmentList(parentType: 'todo', parentId: live.id),
-              const SizedBox(height: 8),
             ],
           ),
         ),
@@ -335,12 +377,64 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
     );
   }
 
+  /// §13.1/§13.2: "this occurrence" scope, named in natural language and
+  /// switchable without leaving the editor.
+  Widget _occurrenceNotice(
+    BuildContext context,
+    AppLocalizations l,
+    Todo live,
+  ) {
+    final ds = context.ds;
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(AppSpacing.s3),
+      decoration: BoxDecoration(
+        color: ds.surface2,
+        borderRadius: BorderRadius.circular(AppRadii.sm + 2),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(CupertinoIcons.repeat, size: 14, color: ds.ink3),
+          const SizedBox(width: AppSpacing.s2),
+          Expanded(
+            child: Text(
+              l.recurringOccurrenceSeriesNotice,
+              style: AppTypography.small.copyWith(color: ds.ink2),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.s2),
+          TextButton(
+            key: const ValueKey('todo-occurrence-series'),
+            onPressed: () => _switchToSeries(live),
+            style: TextButton.styleFrom(
+              foregroundColor: ds.primary,
+              visualDensity: VisualDensity.compact,
+              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: Text(l.recurringViewSeries),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _switchToSeries(Todo live) {
+    if (widget.embedded) {
+      ref.read(workspaceSelectionProvider.notifier).state = TodoSelection(live);
+      return;
+    }
+    context.push('/todo/detail', extra: live);
+  }
+
   Widget _header(
     BuildContext context,
     AppLocalizations l,
     Todo live,
     String? calendarName,
     Color calendarColor,
+    bool occurrence,
   ) {
     final ds = context.ds;
     final locale = Localizations.localeOf(context).toString();
@@ -352,6 +446,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
     final eyebrow = [
       calendarName ?? l.todoDetails,
       if (date != null) date,
+      if (occurrence) l.recurringOccurrenceScopeShort,
     ].join(' · ');
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -408,17 +503,25 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
                         height: 26 / 20,
                         forceStrutHeight: true,
                       ),
+                      readOnly: occurrence,
+                      onTap: occurrence
+                          ? () => _showMessage(
+                              l.recurringOccurrenceSeriesNotice,
+                            )
+                          : null,
                       maxLines: null,
                       textCapitalization: TextCapitalization.sentences,
-                      onChanged: (value) {
-                        _summaryTimer?.cancel();
-                        if (value.trim().isEmpty) return;
-                        _summaryTimer = Timer(
-                          const Duration(milliseconds: 600),
-                          _flushSummary,
-                        );
-                      },
-                      onSubmitted: (_) => _flushSummary(),
+                      onChanged: occurrence
+                          ? null
+                          : (value) {
+                              _summaryTimer?.cancel();
+                              if (value.trim().isEmpty) return;
+                              _summaryTimer = Timer(
+                                const Duration(milliseconds: 600),
+                                _flushSummary,
+                              );
+                            },
+                      onSubmitted: occurrence ? null : (_) => _flushSummary(),
                       decoration: InputDecoration(
                         hintText: l.title,
                         isDense: true,
@@ -696,6 +799,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
               context,
               contextDate: widget.clock?.call() ?? DateTime.now(),
               todo: live,
+              occurrenceId: widget.occurrenceId,
             )
           : null,
     );
@@ -729,20 +833,50 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
                   ),
                 ),
               ),
-            Row(
-              children: [
-                Expanded(
-                  child: SizedBox(height: height, child: primary),
-                ),
-                const SizedBox(width: 8),
-                schedule,
-                const SizedBox(width: 4),
-                SizedBox(
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final more = SizedBox(
                   width: height >= 44 ? 48 : 36,
                   height: height,
                   child: _moreActions(l, height),
-                ),
-              ],
+                );
+                // A 284px pane cannot hold three buttons in one row: the
+                // primary verb keeps its own line and the secondary pair
+                // shares the next, rather than overflowing the edge.
+                if (constraints.maxWidth < 300) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        height: height,
+                        child: Row(children: [Expanded(child: primary)]),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: height,
+                        child: Row(
+                          children: [
+                            Expanded(child: schedule),
+                            const SizedBox(width: 4),
+                            more,
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(height: height, child: primary),
+                    ),
+                    const SizedBox(width: 8),
+                    schedule,
+                    const SizedBox(width: 4),
+                    more,
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -900,14 +1034,18 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
       children: [
         Row(
           children: [
-            Text(
-              l.subtasks,
-              style: AppTypography.small.copyWith(
-                color: ds.ink2,
-                fontWeight: FontWeight.w500,
+            Flexible(
+              child: Text(
+                l.subtasks,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.small.copyWith(
+                  color: ds.ink2,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
-            const Spacer(),
+            const SizedBox(width: AppSpacing.s2),
             DsButton(
               label: l.addSubtask,
               tone: DsButtonTone.ghost,
@@ -1213,6 +1351,7 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
         ref,
         todo: live,
         completed: !completed,
+        occurrenceId: widget.occurrenceId,
       );
     } on Object catch (error) {
       if (mounted) showCompletionError(context, error);

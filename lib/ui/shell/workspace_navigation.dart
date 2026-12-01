@@ -64,9 +64,13 @@ sealed class WorkspaceSelection {
 }
 
 class TodoSelection extends WorkspaceSelection {
-  const TodoSelection(this.todo);
+  const TodoSelection(this.todo, [this.occurrenceId]);
 
   final Todo todo;
+
+  /// Set when the row the user opened was one occurrence of a recurring
+  /// series. The detail then defaults to this occurrence (R9.1 §13.1).
+  final String? occurrenceId;
 }
 
 class EventSelection extends WorkspaceSelection {
