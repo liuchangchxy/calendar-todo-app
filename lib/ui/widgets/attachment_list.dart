@@ -238,11 +238,21 @@ class _AttachmentListState extends ConsumerState<AttachmentList> {
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             ),
           if (widget.enabled)
-            IconButton(
-              icon: const Icon(CupertinoIcons.xmark, size: 16),
-              tooltip: l.removeAttachment,
-              onPressed: busy ? null : () => _delete(a),
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            // §11.6: removal lives behind ⋯, so "×" never means both "close
+            // this surface" and "delete this file".
+            PopupMenuButton<void>(
+              key: ValueKey('attachment-more-${a.id}'),
+              tooltip: l.moreActions,
+              enabled: !busy,
+              icon: const Icon(CupertinoIcons.ellipsis, size: 16),
+              constraints: const BoxConstraints(minWidth: 180, maxWidth: 280),
+              itemBuilder: (ctx) => [
+                PopupMenuItem<void>(
+                  key: ValueKey('attachment-remove-${a.id}'),
+                  onTap: () => _delete(a),
+                  child: Text(l.removeAttachment),
+                ),
+              ],
             ),
         ],
       ),
@@ -303,7 +313,14 @@ class _AttachmentListState extends ConsumerState<AttachmentList> {
     try {
       final bytes = await ref.read(loadAttachmentBytesProvider)(a.id);
       if (bytes == null) {
-        if (context.mounted) _toast(context, l.attachmentUnavailable);
+        if (context.mounted) {
+          // §11.6: a failed open offers retry rather than only a message.
+          _toastWithRetry(
+            context,
+            l.attachmentUnavailable,
+            () => _open(context, a),
+          );
+        }
         return;
       }
       final mimeType = attachmentMimeType(
@@ -331,7 +348,9 @@ class _AttachmentListState extends ConsumerState<AttachmentList> {
         if (context.mounted) _toast(context, l.attachmentReady(a.fileName));
       }
     } catch (e) {
-      if (context.mounted) _toast(context, l.attachmentFailed);
+      if (context.mounted) {
+        _toastWithRetry(context, l.attachmentFailed, () => _open(context, a));
+      }
     } finally {
       if (mounted) setState(() => _busy.remove(a.id));
     }
@@ -345,6 +364,22 @@ class _AttachmentListState extends ConsumerState<AttachmentList> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _toastWithRetry(
+    BuildContext context,
+    String message,
+    VoidCallback retry,
+  ) {
+    final l = AppLocalizations.of(context)!;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: SnackBarAction(label: l.retry, onPressed: retry),
+        ),
+      );
   }
 
   String _formatSize(int bytes) {
