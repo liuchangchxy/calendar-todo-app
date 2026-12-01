@@ -1550,11 +1550,7 @@ void main() {
         'title': 'Weekly review',
         'start': iso(start),
         'end': iso(start.add(const Duration(hours: 1))),
-        'recurrence': {
-          'freq': 'WEEKLY',
-          'interval': 1,
-          'until': iso(until),
-        },
+        'recurrence': {'freq': 'WEEKLY', 'interval': 1, 'until': iso(until)},
       });
       final id = (created['event'] as Map)['event_id'] as String;
 
@@ -1693,6 +1689,105 @@ void main() {
     });
   });
 
+  group('relations (§23)', () {
+    test('tags are entities and can be replaced or cleared', () async {
+      final created = await _toolData(app, token, 'create_task', {
+        'title': 'Tagged task',
+        'tags': ['home', 'ai'],
+      });
+      final id = (created['task'] as Map)['task_id'] as String;
+      expect((created['task'] as Map)['tags'], ['home', 'ai']);
+
+      await _toolData(app, token, 'update_task', {
+        'task_id': id,
+        'tags': ['home'],
+      });
+      var task = await _toolData(app, token, 'get_task', {'task_id': id});
+      expect((task['task'] as Map)['tags'], ['home']);
+
+      await _toolData(app, token, 'update_task', {
+        'task_id': id,
+        'tags': <String>[],
+      });
+      task = await _toolData(app, token, 'get_task', {'task_id': id});
+      expect((task['task'] as Map)['tags'], isEmpty);
+    });
+
+    test('a reminder is a record, not a payload scalar', () async {
+      final trigger = now().add(const Duration(hours: 2));
+      final created = await _toolData(app, token, 'create_task', {
+        'title': 'Ring me',
+        'reminder': iso(trigger),
+      });
+      final task = created['task'] as Map;
+      final id = task['task_id'] as String;
+      expect(task['reminder'], matches(RegExp(r'\.\d{6}Z$')));
+      expect(
+        await _liveIds(app.db, userId: userId, type: RecordType.reminder),
+        hasLength(1),
+        reason: 'the alarm exists only if a reminder record exists',
+      );
+
+      await _toolData(app, token, 'update_task', {
+        'task_id': id,
+        'reminder': null,
+      });
+      final after = await _toolData(app, token, 'get_task', {'task_id': id});
+      expect((after['task'] as Map)['reminders'], isEmpty);
+      expect(
+        await _liveIds(app.db, userId: userId, type: RecordType.reminder),
+        isEmpty,
+        reason: 'clearing the reminder must disarm the old one',
+      );
+    });
+
+    test('a calendar name resolves to the synced calendar identity', () async {
+      await _seed(
+        app,
+        userId,
+        'cal-work',
+        type: RecordType.calendar,
+        fields: const {'name': 'Work', 'color': '#16A34A', 'isDefault': false},
+      );
+
+      final calendars = await _toolData(app, token, 'list_calendars', {});
+      expect(
+        [
+          for (final calendar in calendars['calendars'] as List)
+            calendar['name'],
+        ],
+        ['Work'],
+      );
+
+      final created = await _toolData(app, token, 'create_task', {
+        'title': 'In the office',
+        'calendar': 'work',
+      });
+      final task = created['task'] as Map;
+      expect(task['calendar_sync_id'], 'cal-work');
+    });
+
+    test(
+      'an unknown calendar is a validation error naming the source',
+      () async {
+        await _seed(
+          app,
+          userId,
+          'cal-work',
+          type: RecordType.calendar,
+          fields: const {'name': 'Work', 'isDefault': false},
+        );
+        final error = await _toolError(app, token, 'create_task', {
+          'title': 'Nowhere',
+          'calendar': 'Office',
+        });
+        expect(error['code'], 'VALIDATION');
+        expect(error['message'], contains('Office'));
+        expect(error['hint'], contains('list_calendars'));
+      },
+    );
+  });
+
   group('create_task', () {
     test('creates a task with due, priority and tags', () async {
       final due = now().add(const Duration(hours: 4));
@@ -1714,7 +1809,17 @@ void main() {
       expect(payload['status'], 'NEEDS-ACTION');
       expect(payload['percentComplete'], 0);
       expect(payload['dueDate'], matches(RegExp(r'\.\d{6}Z$')));
-      expect(payload['tags'], ['home', 'ai']);
+      // §23: tags are entities, not strings on the todo payload — the exact
+      // thing the product reads when it draws the tag chips.
+      expect(
+        payload.containsKey('tags'),
+        isFalse,
+        reason: 'a bare string list here would never reach the tag UI',
+      );
+      final tagNames = await _toolData(app, token, 'list_tags', {});
+      expect([
+        for (final tag in tagNames['tags'] as List) tag['name'],
+      ], containsAll(['home', 'ai']));
       expect(payload['completedAt'], isNull);
     });
 

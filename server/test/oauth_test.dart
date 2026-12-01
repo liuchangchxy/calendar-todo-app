@@ -64,10 +64,12 @@ Future<Map<String, String>> _registerUser(
   String email, {
   String password = 'password123',
 }) async {
-  final response = await _request(app, 'POST', '/auth/register', body: {
-    'email': email,
-    'password': password,
-  });
+  final response = await _request(
+    app,
+    'POST',
+    '/auth/register',
+    body: {'email': email, 'password': password},
+  );
   final text = await response.readAsString();
   expect(response.statusCode, 201, reason: text);
   final body = jsonDecode(text) as Map<String, dynamic>;
@@ -84,11 +86,16 @@ Future<Map<String, dynamic>> _registerClient(
   String redirectUri = _redirect,
   String clientName = 'ChatGPT Connector',
 }) async {
-  final response = await _request(app, 'POST', '/oauth/register', body: {
-    'client_name': clientName,
-    'redirect_uris': [redirectUri],
-    'token_endpoint_auth_method': method,
-  });
+  final response = await _request(
+    app,
+    'POST',
+    '/oauth/register',
+    body: {
+      'client_name': clientName,
+      'redirect_uris': [redirectUri],
+      'token_endpoint_auth_method': method,
+    },
+  );
   final text = await response.readAsString();
   expect(response.statusCode, 201, reason: text);
   return jsonDecode(text) as Map<String, dynamic>;
@@ -100,10 +107,9 @@ String _basicAuth(String clientId, String clientSecret) =>
 String _verifier() =>
     String.fromCharCodes(List.generate(64, (i) => 0x61 + (i % 26)));
 
-String _challengeFor(String verifier) =>
-    base64Url
-        .encode(sha256.convert(ascii.encode(verifier)).bytes)
-        .replaceAll('=', '');
+String _challengeFor(String verifier) => base64Url
+    .encode(sha256.convert(ascii.encode(verifier)).bytes)
+    .replaceAll('=', '');
 
 Future<Response> _authorizeGet(
   AppServer app, {
@@ -270,9 +276,8 @@ Map<String, dynamic> _jwtClaims(String token) {
   final payload = token.split('.')[1];
   final padding = (4 - payload.length % 4) % 4;
   final padded = payload + List.filled(padding, '=').join();
-  return jsonDecode(
-    utf8.decode(base64Url.decode(padded)),
-  ) as Map<String, dynamic>;
+  return jsonDecode(utf8.decode(base64Url.decode(padded)))
+      as Map<String, dynamic>;
 }
 
 Future<Map<String, Object?>> _rpc(
@@ -313,9 +318,9 @@ Future<({bool isError, Map<String, dynamic> payload})> _toolCall(
   );
   final result = body['result'] as Map<String, dynamic>;
   final isError = result['isError'] == true;
-  final payload = jsonDecode(
-    (result['content'] as List).first['text'] as String,
-  ) as Map<String, dynamic>;
+  final payload =
+      jsonDecode((result['content'] as List).first['text'] as String)
+          as Map<String, dynamic>;
   return (isError: isError, payload: payload);
 }
 
@@ -339,113 +344,128 @@ void main() {
   });
 
   group('discovery metadata', () {
-    test('authorization-server metadata advertises the OAuth 2.1 surface',
-        () async {
-      final response = await _request(
-        app,
-        'GET',
-        '/.well-known/oauth-authorization-server',
-      );
-      expect(response.statusCode, 200);
-      final body = await _json(response);
-      expect(body['issuer'], 'http://localhost');
-      expect(body['authorization_endpoint'], 'http://localhost/oauth/authorize');
-      expect(body['token_endpoint'], 'http://localhost/oauth/token');
-      expect(body['registration_endpoint'], 'http://localhost/oauth/register');
-      expect(body['revocation_endpoint'], 'http://localhost/oauth/revoke');
-      expect(body['response_types_supported'], ['code']);
-      expect(body['grant_types_supported'], [
-        'authorization_code',
-        'refresh_token',
-      ]);
-      expect(body['code_challenge_methods_supported'], ['S256']);
-      expect(
-        body['token_endpoint_auth_methods_supported'],
-        containsAll(['client_secret_basic', 'none']),
-      );
-      expect(body['scopes_supported'], ['mcp:read', 'mcp:write']);
-    });
+    test(
+      'authorization-server metadata advertises the OAuth 2.1 surface',
+      () async {
+        final response = await _request(
+          app,
+          'GET',
+          '/.well-known/oauth-authorization-server',
+        );
+        expect(response.statusCode, 200);
+        final body = await _json(response);
+        expect(body['issuer'], 'http://localhost');
+        expect(
+          body['authorization_endpoint'],
+          'http://localhost/oauth/authorize',
+        );
+        expect(body['token_endpoint'], 'http://localhost/oauth/token');
+        expect(
+          body['registration_endpoint'],
+          'http://localhost/oauth/register',
+        );
+        expect(body['revocation_endpoint'], 'http://localhost/oauth/revoke');
+        expect(body['response_types_supported'], ['code']);
+        expect(body['grant_types_supported'], [
+          'authorization_code',
+          'refresh_token',
+        ]);
+        expect(body['code_challenge_methods_supported'], ['S256']);
+        expect(
+          body['token_endpoint_auth_methods_supported'],
+          containsAll(['client_secret_basic', 'none']),
+        );
+        expect(body['scopes_supported'], ['mcp:read', 'mcp:write']);
+      },
+    );
 
     test(
-        'protected-resource metadata sits exactly where WWW-Authenticate points '
-        'and names the authorization server', () async {
-      final unauthorized = await _request(
-        app,
-        'POST',
-        '/mcp',
-        body: {
-          'jsonrpc': '2.0',
-          'id': 1,
-          'method': 'initialize',
-        },
-      );
-      expect(unauthorized.statusCode, 401);
-      final challenge = unauthorized.headers['www-authenticate']!;
-      final match = RegExp(
-        r'resource_metadata="([^"]+)"',
-      ).firstMatch(challenge);
-      expect(match, isNotNull, reason: challenge);
-      final metadataUrl = match!.group(1)!;
-      expect(metadataUrl, 'http://localhost/.well-known/oauth-protected-resource');
+      'protected-resource metadata sits exactly where WWW-Authenticate points '
+      'and names the authorization server',
+      () async {
+        final unauthorized = await _request(
+          app,
+          'POST',
+          '/mcp',
+          body: {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize'},
+        );
+        expect(unauthorized.statusCode, 401);
+        final challenge = unauthorized.headers['www-authenticate']!;
+        final match = RegExp(
+          r'resource_metadata="([^"]+)"',
+        ).firstMatch(challenge);
+        expect(match, isNotNull, reason: challenge);
+        final metadataUrl = match!.group(1)!;
+        expect(
+          metadataUrl,
+          'http://localhost/.well-known/oauth-protected-resource',
+        );
 
-      final parsed = Uri.parse(metadataUrl);
-      final metadata = await _request(
-        app,
-        'GET',
-        '${parsed.path}?${parsed.query}',
-      );
-      final metadataText = await metadata.readAsString();
-      expect(metadata.statusCode, 200, reason: metadataText);
-      final body = jsonDecode(metadataText) as Map<String, dynamic>;
-      expect(body['resource'], 'http://localhost/mcp');
-      expect(body['authorization_servers'], ['http://localhost']);
-      expect(body['bearer_methods_supported'], ['header']);
-      expect(body['scopes_supported'], ['mcp:read', 'mcp:write']);
-    });
+        final parsed = Uri.parse(metadataUrl);
+        final metadata = await _request(
+          app,
+          'GET',
+          '${parsed.path}?${parsed.query}',
+        );
+        final metadataText = await metadata.readAsString();
+        expect(metadata.statusCode, 200, reason: metadataText);
+        final body = jsonDecode(metadataText) as Map<String, dynamic>;
+        expect(body['resource'], 'http://localhost/mcp');
+        expect(body['authorization_servers'], ['http://localhost']);
+        expect(body['bearer_methods_supported'], ['header']);
+        expect(body['scopes_supported'], ['mcp:read', 'mcp:write']);
+      },
+    );
   });
 
   group('reverse-proxy X-Forwarded-Proto', () {
-    test('issuer and endpoints advertise https when the proxy says so',
-        () async {
-      final response = await _request(
-        app,
-        'GET',
-        '/.well-known/oauth-authorization-server',
-        headers: {'x-forwarded-proto': 'https'},
-      );
-      expect(response.statusCode, 200);
-      final body = await _json(response);
-      expect(body['issuer'], 'https://localhost');
-      expect(body['authorization_endpoint'], 'https://localhost/oauth/authorize');
-      expect(body['token_endpoint'], 'https://localhost/oauth/token');
-      expect(body['registration_endpoint'], 'https://localhost/oauth/register');
-      expect(body['revocation_endpoint'], 'https://localhost/oauth/revoke');
-    });
+    test(
+      'issuer and endpoints advertise https when the proxy says so',
+      () async {
+        final response = await _request(
+          app,
+          'GET',
+          '/.well-known/oauth-authorization-server',
+          headers: {'x-forwarded-proto': 'https'},
+        );
+        expect(response.statusCode, 200);
+        final body = await _json(response);
+        expect(body['issuer'], 'https://localhost');
+        expect(
+          body['authorization_endpoint'],
+          'https://localhost/oauth/authorize',
+        );
+        expect(body['token_endpoint'], 'https://localhost/oauth/token');
+        expect(
+          body['registration_endpoint'],
+          'https://localhost/oauth/register',
+        );
+        expect(body['revocation_endpoint'], 'https://localhost/oauth/revoke');
+      },
+    );
 
-    test('WWW-Authenticate resource_metadata honors the forwarded scheme',
-        () async {
-      final unauthorized = await _request(
-        app,
-        'POST',
-        '/mcp',
-        headers: {'x-forwarded-proto': 'https'},
-        body: {
-          'jsonrpc': '2.0',
-          'id': 1,
-          'method': 'initialize',
-        },
-      );
-      expect(unauthorized.statusCode, 401);
-      final challenge = unauthorized.headers['www-authenticate']!;
-      final match = RegExp(
-        r'resource_metadata="([^"]+)"',
-      ).firstMatch(challenge);
-      expect(match, isNotNull, reason: challenge);
-      expect(
-        match!.group(1),
-        'https://localhost/.well-known/oauth-protected-resource',
-      );
-    });
+    test(
+      'WWW-Authenticate resource_metadata honors the forwarded scheme',
+      () async {
+        final unauthorized = await _request(
+          app,
+          'POST',
+          '/mcp',
+          headers: {'x-forwarded-proto': 'https'},
+          body: {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize'},
+        );
+        expect(unauthorized.statusCode, 401);
+        final challenge = unauthorized.headers['www-authenticate']!;
+        final match = RegExp(
+          r'resource_metadata="([^"]+)"',
+        ).firstMatch(challenge);
+        expect(match, isNotNull, reason: challenge);
+        expect(
+          match!.group(1),
+          'https://localhost/.well-known/oauth-protected-resource',
+        );
+      },
+    );
 
     test('header absent or garbage keeps the connection scheme', () async {
       for (final headers in <Map<String, String>?>[
@@ -472,29 +492,34 @@ void main() {
   });
 
   group('dynamic client registration', () {
-    test('confidential client gets a client_secret issued (hashed at rest)',
-        () async {
-      final client = await _registerClient(app);
-      expect(client['client_id'], isA<String>());
-      expect(client['client_secret'], isA<String>());
-      expect(client['token_endpoint_auth_method'], 'client_secret_basic');
-      expect(client['redirect_uris'], [_redirect]);
-      expect(client['grant_types'], ['authorization_code', 'refresh_token']);
+    test(
+      'confidential client gets a client_secret issued (hashed at rest)',
+      () async {
+        final client = await _registerClient(app);
+        expect(client['client_id'], isA<String>());
+        expect(client['client_secret'], isA<String>());
+        expect(client['token_endpoint_auth_method'], 'client_secret_basic');
+        expect(client['redirect_uris'], [_redirect]);
+        expect(client['grant_types'], ['authorization_code', 'refresh_token']);
 
-      final row = await (app.db.select(app.db.oauthClients)
-            ..where((t) => t.id.equals(client['client_id'] as String)))
-          .getSingle();
-      expect(row.clientSecretHash, isNot(client['client_secret']));
-      expect(row.clientSecretHash, startsWith('argon2id\$'));
-    });
+        final row =
+            await (app.db.select(app.db.oauthClients)
+                  ..where((t) => t.id.equals(client['client_id'] as String)))
+                .getSingle();
+        expect(row.clientSecretHash, isNot(client['client_secret']));
+        expect(row.clientSecretHash, startsWith('argon2id\$'));
+      },
+    );
 
-    test('public client registers with auth method none and no secret',
-        () async {
-      final client = await _registerClient(app, method: 'none');
-      expect(client['client_id'], isA<String>());
-      expect(client['client_secret'], isNull);
-      expect(client['token_endpoint_auth_method'], 'none');
-    });
+    test(
+      'public client registers with auth method none and no secret',
+      () async {
+        final client = await _registerClient(app, method: 'none');
+        expect(client['client_id'], isA<String>());
+        expect(client['client_secret'], isNull);
+        expect(client['token_endpoint_auth_method'], 'none');
+      },
+    );
 
     test('registration carries RFC 7591 issue/expiry timestamps', () async {
       final client = await _registerClient(app);
@@ -505,35 +530,52 @@ void main() {
     });
 
     test('registration rejects a redirect_uri without a host', () async {
-      final response = await _request(app, 'POST', '/oauth/register', body: {
-        'client_name': 'Bad',
-        'redirect_uris': ['not-a-uri'],
-        'token_endpoint_auth_method': 'none',
-      });
+      final response = await _request(
+        app,
+        'POST',
+        '/oauth/register',
+        body: {
+          'client_name': 'Bad',
+          'redirect_uris': ['not-a-uri'],
+          'token_endpoint_auth_method': 'none',
+        },
+      );
       expect(response.statusCode, 400);
       expect((await _json(response))['error'], 'invalid_client_metadata');
     });
 
     test('registration rejects a redirect_uri with a fragment', () async {
-      final response = await _request(app, 'POST', '/oauth/register', body: {
-        'client_name': 'Bad',
-        'redirect_uris': ['https://example.com/cb#frag'],
-        'token_endpoint_auth_method': 'none',
-      });
+      final response = await _request(
+        app,
+        'POST',
+        '/oauth/register',
+        body: {
+          'client_name': 'Bad',
+          'redirect_uris': ['https://example.com/cb#frag'],
+          'token_endpoint_auth_method': 'none',
+        },
+      );
       expect(response.statusCode, 400);
       expect((await _json(response))['error'], 'invalid_client_metadata');
     });
 
-    test('registration rejects an unsupported token_endpoint_auth_method',
-        () async {
-      final response = await _request(app, 'POST', '/oauth/register', body: {
-        'client_name': 'Bad',
-        'redirect_uris': [_redirect],
-        'token_endpoint_auth_method': 'client_secret_post',
-      });
-      expect(response.statusCode, 400);
-      expect((await _json(response))['error'], 'invalid_client_metadata');
-    });
+    test(
+      'registration rejects an unsupported token_endpoint_auth_method',
+      () async {
+        final response = await _request(
+          app,
+          'POST',
+          '/oauth/register',
+          body: {
+            'client_name': 'Bad',
+            'redirect_uris': [_redirect],
+            'token_endpoint_auth_method': 'client_secret_post',
+          },
+        );
+        expect(response.statusCode, 400);
+        expect((await _json(response))['error'], 'invalid_client_metadata');
+      },
+    );
   });
 
   group('authorize endpoint', () {
@@ -605,25 +647,29 @@ void main() {
       );
     });
 
-    test('response_mode other than query is rejected with invalid_request',
-        () async {
-      final client = await _registerClient(app);
-      final response = await _authorizeGet(
-        app,
-        clientId: client['client_id'] as String,
-        redirectUri: _redirect,
-        responseMode: 'form_post',
-        scope: 'mcp:read',
-        challenge: _challengeFor(_verifier()),
-      );
-      expect(response.statusCode, 302);
-      final location = Uri.parse(response.headers['location']!);
-      expect(location.queryParameters['error'], 'invalid_request');
-      expect(location.queryParameters['error_description'], contains('query'));
-    });
+    test(
+      'response_mode other than query is rejected with invalid_request',
+      () async {
+        final client = await _registerClient(app);
+        final response = await _authorizeGet(
+          app,
+          clientId: client['client_id'] as String,
+          redirectUri: _redirect,
+          responseMode: 'form_post',
+          scope: 'mcp:read',
+          challenge: _challengeFor(_verifier()),
+        );
+        expect(response.statusCode, 302);
+        final location = Uri.parse(response.headers['location']!);
+        expect(location.queryParameters['error'], 'invalid_request');
+        expect(
+          location.queryParameters['error_description'],
+          contains('query'),
+        );
+      },
+    );
 
-    test('unknown client_id renders an error page with no redirect',
-        () async {
+    test('unknown client_id renders an error page with no redirect', () async {
       final response = await _authorizeGet(
         app,
         clientId: 'nope',
@@ -637,24 +683,26 @@ void main() {
       expect(html, isNot(contains('code=')));
     });
 
-    test('missing PKCE is rejected via error redirect without a code',
-        () async {
-      final client = await _registerClient(app);
-      final response = await _authorizeGet(
-        app,
-        clientId: client['client_id'] as String,
-        redirectUri: _redirect,
-        scope: 'mcp:read',
-        challenge: null,
-        method: 'S256',
-      );
-      expect(response.statusCode, anyOf(302, 303));
-      final location = Uri.parse(response.headers['location']!);
-      expect(location.toString(), startsWith(_redirect));
-      expect(location.queryParameters['error'], 'invalid_request');
-      expect(location.queryParameters['error_description'], contains('PKCE'));
-      expect(location.queryParameters.containsKey('code'), isFalse);
-    });
+    test(
+      'missing PKCE is rejected via error redirect without a code',
+      () async {
+        final client = await _registerClient(app);
+        final response = await _authorizeGet(
+          app,
+          clientId: client['client_id'] as String,
+          redirectUri: _redirect,
+          scope: 'mcp:read',
+          challenge: null,
+          method: 'S256',
+        );
+        expect(response.statusCode, anyOf(302, 303));
+        final location = Uri.parse(response.headers['location']!);
+        expect(location.toString(), startsWith(_redirect));
+        expect(location.queryParameters['error'], 'invalid_request');
+        expect(location.queryParameters['error_description'], contains('PKCE'));
+        expect(location.queryParameters.containsKey('code'), isFalse);
+      },
+    );
 
     test('code_challenge_method plain is rejected', () async {
       final client = await _registerClient(app);
@@ -684,10 +732,7 @@ void main() {
       );
       expect(response.statusCode, anyOf(302, 303));
       final location = Uri.parse(response.headers['location']!);
-      expect(
-        location.queryParameters['error'],
-        'unsupported_response_type',
-      );
+      expect(location.queryParameters['error'], 'unsupported_response_type');
       expect(location.queryParameters.containsKey('code'), isFalse);
     });
 
@@ -771,8 +816,7 @@ void main() {
       expect(second.headers['location'], isNull);
     });
 
-    test('wrong password re-renders the form without issuing a code',
-        () async {
+    test('wrong password re-renders the form without issuing a code', () async {
       final client = await _registerClient(app);
       await _registerUser(app, 'who@example.com');
       final get = await _authorizeGet(
@@ -806,8 +850,7 @@ void main() {
       expect(retryHtml, contains('name="csrf"'));
     });
 
-    test('unknown email burns a dummy verify and fails the same way',
-        () async {
+    test('unknown email burns a dummy verify and fails the same way', () async {
       final client = await _registerClient(app);
       final get = await _authorizeGet(
         app,
@@ -840,8 +883,7 @@ void main() {
   });
 
   group('token endpoint', () {
-    test(
-        'full flow: DCR -> authorize -> code -> token (PKCE ok) -> /mcp '
+    test('full flow: DCR -> authorize -> code -> token (PKCE ok) -> /mcp '
         'tools/list succeeds', () async {
       final flow = await _authorized(app, scope: 'mcp:read mcp:write');
       final tokens = await _redeem(app, flow);
@@ -855,9 +897,13 @@ void main() {
       expect(claims['scope'], 'mcp:read mcp:write');
       expect(claims['track'], 'oauth');
 
-      final rpc = await _rpc(app, tokens['access_token'] as String, 'tools/list');
+      final rpc = await _rpc(
+        app,
+        tokens['access_token'] as String,
+        'tools/list',
+      );
       final tools = (rpc['result'] as Map)['tools'] as List;
-      expect(tools, hasLength(22));
+      expect(tools, hasLength(24));
     });
 
     test('state is echoed on the success redirect', () async {
@@ -871,26 +917,28 @@ void main() {
       expect(claims['scope'], 'mcp:read');
     });
 
-    test('wrong PKCE verifier is rejected and the code stays redeemable',
-        () async {
-      final flow = await _authorized(app, scope: 'mcp:read');
-      final wrong = await _token(
-        app,
-        basic: flow.basic,
-        form: {
-          'grant_type': 'authorization_code',
-          'code': flow.code,
-          'redirect_uri': _redirect,
-          'code_verifier': List.filled(64, 'z').join(),
-        },
-      );
-      expect(wrong.statusCode, 400);
-      final wrongBody = await _json(wrong);
-      expect(wrongBody['error'], 'invalid_grant');
+    test(
+      'wrong PKCE verifier is rejected and the code stays redeemable',
+      () async {
+        final flow = await _authorized(app, scope: 'mcp:read');
+        final wrong = await _token(
+          app,
+          basic: flow.basic,
+          form: {
+            'grant_type': 'authorization_code',
+            'code': flow.code,
+            'redirect_uri': _redirect,
+            'code_verifier': List.filled(64, 'z').join(),
+          },
+        );
+        expect(wrong.statusCode, 400);
+        final wrongBody = await _json(wrong);
+        expect(wrongBody['error'], 'invalid_grant');
 
-      final ok = await _redeem(app, flow);
-      expect(ok['access_token'], isA<String>());
-    });
+        final ok = await _redeem(app, flow);
+        expect(ok['access_token'], isA<String>());
+      },
+    );
 
     test('authorization code is single-use', () async {
       final flow = await _authorized(app, scope: 'mcp:read');
@@ -909,28 +957,30 @@ void main() {
       expect((await _json(reuse))['error'], 'invalid_grant');
     });
 
-    test('code bound to redirect_uri: mismatched redemption is rejected',
-        () async {
-      final flow = await _authorized(app, scope: 'mcp:read');
-      final response = await _token(
-        app,
-        basic: flow.basic,
-        form: {
-          'grant_type': 'authorization_code',
-          'code': flow.code,
-          'redirect_uri': 'https://evil.example.com/cb',
-          'code_verifier': flow.verifier,
-        },
-      );
-      expect(response.statusCode, 400);
-      expect((await _json(response))['error'], 'invalid_grant');
-    });
+    test(
+      'code bound to redirect_uri: mismatched redemption is rejected',
+      () async {
+        final flow = await _authorized(app, scope: 'mcp:read');
+        final response = await _token(
+          app,
+          basic: flow.basic,
+          form: {
+            'grant_type': 'authorization_code',
+            'code': flow.code,
+            'redirect_uri': 'https://evil.example.com/cb',
+            'code_verifier': flow.verifier,
+          },
+        );
+        expect(response.statusCode, 400);
+        expect((await _json(response))['error'], 'invalid_grant');
+      },
+    );
 
     test('expired authorization code is rejected', () async {
       final flow = await _authorized(app, scope: 'mcp:read');
-      await (app.db.update(app.db.oauthCodes)
-            ..where((t) => t.codeHash.equals(_hashOf(flow.code))))
-          .write(
+      await (app.db.update(
+        app.db.oauthCodes,
+      )..where((t) => t.codeHash.equals(_hashOf(flow.code)))).write(
         OauthCodesCompanion(
           expiresAt: Value(
             DateTime.now().toUtc().subtract(const Duration(minutes: 1)),
@@ -966,8 +1016,7 @@ void main() {
       expect((await _json(response))['error'], 'invalid_request');
     });
 
-    test(
-        'confidential client must authenticate with client_secret_basic '
+    test('confidential client must authenticate with client_secret_basic '
         '(body client_id alone is rejected)', () async {
       final flow = await _authorized(app, scope: 'mcp:read');
       final response = await _token(
@@ -1056,8 +1105,7 @@ void main() {
   });
 
   group('scope enforcement on /mcp', () {
-    test(
-        'read-only token: read tools and resources pass, write tool returns '
+    test('read-only token: read tools and resources pass, write tool returns '
         'FORBIDDEN_SCOPE', () async {
       final flow = await _authorized(app, scope: 'mcp:read');
       final tokens = await _redeem(app, flow);
@@ -1089,8 +1137,7 @@ void main() {
       expect(write.payload['hint'], contains('mcp:write'));
     });
 
-    test(
-        'write-only token: writes pass, read tool and resources are gated '
+    test('write-only token: writes pass, read tool and resources are gated '
         '(resources/read carry)', () async {
       final flow = await _authorized(app, scope: 'mcp:write');
       final tokens = await _redeem(app, flow);
@@ -1164,42 +1211,40 @@ void main() {
       expect(resource['error'], isNull);
     });
 
-    test('OAuth tokens are rejected on the sync API (two-track separation)',
-        () async {
-      final flow = await _authorized(app, scope: 'mcp:read mcp:write');
-      final tokens = await _redeem(app, flow);
-      final token = tokens['access_token'] as String;
+    test(
+      'OAuth tokens are rejected on the sync API (two-track separation)',
+      () async {
+        final flow = await _authorized(app, scope: 'mcp:read mcp:write');
+        final tokens = await _redeem(app, flow);
+        final token = tokens['access_token'] as String;
 
-      final push = await _request(
-        app,
-        'POST',
-        '/sync/push',
-        token: token,
-        body: {
-          'deviceId': 'device-1',
-          'ops': [],
-          'cursor': 0,
-        },
-      );
-      expect(push.statusCode, 401);
-      final body = await _json(push);
-      expect(body['error']['code'], errUnauthorized);
-      expect(body['error']['message'], contains('/mcp'));
+        final push = await _request(
+          app,
+          'POST',
+          '/sync/push',
+          token: token,
+          body: {'deviceId': 'device-1', 'ops': [], 'cursor': 0},
+        );
+        expect(push.statusCode, 401);
+        final body = await _json(push);
+        expect(body['error']['code'], errUnauthorized);
+        expect(body['error']['message'], contains('/mcp'));
 
-      final login = await _registerUser(app, 'device@example.com');
-      final devicePush = await _request(
-        app,
-        'POST',
-        '/sync/push',
-        token: login['token'],
-        body: {
-          'deviceId': 'device-1',
-          'ops': [],
-          'cursor': 0,
-        },
-      );
-      expect(devicePush.statusCode, 200, reason: await devicePush.readAsString());
-    });
+        final login = await _registerUser(app, 'device@example.com');
+        final devicePush = await _request(
+          app,
+          'POST',
+          '/sync/push',
+          token: login['token'],
+          body: {'deviceId': 'device-1', 'ops': [], 'cursor': 0},
+        );
+        expect(
+          devicePush.statusCode,
+          200,
+          reason: await devicePush.readAsString(),
+        );
+      },
+    );
   });
 
   group('refresh rotation and revocation', () {
@@ -1262,8 +1307,7 @@ void main() {
       expect((await _json(response))['error'], 'invalid_grant');
     });
 
-    test('revocation is best-effort 200 and kills the refresh token',
-        () async {
+    test('revocation is best-effort 200 and kills the refresh token', () async {
       final flow = await _authorized(app, scope: 'mcp:read');
       final tokens = await _redeem(app, flow);
       final refresh = tokens['refresh_token'] as String;
@@ -1337,11 +1381,7 @@ void main() {
         app,
         'POST',
         '/mcp',
-        body: {
-          'jsonrpc': '2.0',
-          'id': 1,
-          'method': 'ping',
-        },
+        body: {'jsonrpc': '2.0', 'id': 1, 'method': 'ping'},
       );
       expect(missing.statusCode, 401);
       expect(
@@ -1357,11 +1397,7 @@ void main() {
         'POST',
         '/mcp',
         token: 'not-a-token',
-        body: {
-          'jsonrpc': '2.0',
-          'id': 1,
-          'method': 'ping',
-        },
+        body: {'jsonrpc': '2.0', 'id': 1, 'method': 'ping'},
       );
       expect(invalid.statusCode, 401);
       final invalidBody = await _json(invalid);
@@ -1378,9 +1414,11 @@ void main() {
         'sub': 'someone',
         'scope': 'mcp:read',
         'track': 'oauth',
-        'iat': now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch ~/
+        'iat':
+            now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch ~/
             1000,
-        'exp': now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch ~/
+        'exp':
+            now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch ~/
             1000,
       }).sign(SecretKey('test-secret'));
       final response = await _request(
@@ -1388,11 +1426,7 @@ void main() {
         'POST',
         '/mcp',
         token: expired,
-        body: {
-          'jsonrpc': '2.0',
-          'id': 1,
-          'method': 'tools/list',
-        },
+        body: {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'},
       );
       expect(response.statusCode, 401);
       expect(
@@ -1401,10 +1435,7 @@ void main() {
       );
       final body = await _json(response);
       expect(body['error']['code'], errUnauthorized);
-      expect(
-        body['error']['message'],
-        'invalid or expired access token',
-      );
+      expect(body['error']['message'], 'invalid or expired access token');
     });
 
     test('POST /mcp body over 256KB returns a 413 envelope', () async {
@@ -1501,8 +1532,7 @@ void main() {
       );
     });
 
-    test(
-        'authorize POST over the cap returns the 413 JSON envelope, '
+    test('authorize POST over the cap returns the 413 JSON envelope, '
         'not an HTML page', () async {
       final oversized = List.filled(256 * 1024 + 1, 'y').join();
       final response = await _request(
@@ -1520,59 +1550,63 @@ void main() {
       expect((body['error'] as Map)['message'], contains('256KB'));
     });
 
-    test('authorize rejects redirect_uri near-misses (trailing slash, scheme)',
-        () async {
-      final client = await _registerClient(app);
-      final challenge = _challengeFor(_verifier());
+    test(
+      'authorize rejects redirect_uri near-misses (trailing slash, scheme)',
+      () async {
+        final client = await _registerClient(app);
+        final challenge = _challengeFor(_verifier());
 
-      for (final nearMiss in [
-        'https://chatgpt.example.com/cb/',
-        'http://chatgpt.example.com/cb',
-      ]) {
-        final response = await _authorizeGet(
-          app,
-          clientId: client['client_id'] as String,
-          redirectUri: nearMiss,
-          scope: 'mcp:read',
-          challenge: challenge,
-        );
-        expect(response.statusCode, 400, reason: nearMiss);
-        expect(response.headers['location'], isNull, reason: nearMiss);
-        final html = await response.readAsString();
-        expect(html, isNot(contains('code=')), reason: nearMiss);
-      }
-    });
+        for (final nearMiss in [
+          'https://chatgpt.example.com/cb/',
+          'http://chatgpt.example.com/cb',
+        ]) {
+          final response = await _authorizeGet(
+            app,
+            clientId: client['client_id'] as String,
+            redirectUri: nearMiss,
+            scope: 'mcp:read',
+            challenge: challenge,
+          );
+          expect(response.statusCode, 400, reason: nearMiss);
+          expect(response.headers['location'], isNull, reason: nearMiss);
+          final html = await response.readAsString();
+          expect(html, isNot(contains('code=')), reason: nearMiss);
+        }
+      },
+    );
 
-    test('token rejects redirect_uri near-misses against the bound code',
-        () async {
-      final flow = await _authorized(app, scope: 'mcp:read');
+    test(
+      'token rejects redirect_uri near-misses against the bound code',
+      () async {
+        final flow = await _authorized(app, scope: 'mcp:read');
 
-      for (final nearMiss in [
-        'https://chatgpt.example.com/cb/',
-        'http://chatgpt.example.com/cb',
-      ]) {
-        final response = await _token(
-          app,
-          basic: flow.basic,
-          form: {
-            'grant_type': 'authorization_code',
-            'code': flow.code,
-            'redirect_uri': nearMiss,
-            'code_verifier': flow.verifier,
-          },
-        );
-        final text = await response.readAsString();
-        expect(response.statusCode, 400, reason: nearMiss);
-        expect(
-          (jsonDecode(text) as Map<String, dynamic>)['error'],
-          'invalid_grant',
-          reason: nearMiss,
-        );
-      }
+        for (final nearMiss in [
+          'https://chatgpt.example.com/cb/',
+          'http://chatgpt.example.com/cb',
+        ]) {
+          final response = await _token(
+            app,
+            basic: flow.basic,
+            form: {
+              'grant_type': 'authorization_code',
+              'code': flow.code,
+              'redirect_uri': nearMiss,
+              'code_verifier': flow.verifier,
+            },
+          );
+          final text = await response.readAsString();
+          expect(response.statusCode, 400, reason: nearMiss);
+          expect(
+            (jsonDecode(text) as Map<String, dynamic>)['error'],
+            'invalid_grant',
+            reason: nearMiss,
+          );
+        }
 
-      final ok = await _redeem(app, flow);
-      expect(ok['access_token'], isA<String>());
-    });
+        final ok = await _redeem(app, flow);
+        expect(ok['access_token'], isA<String>());
+      },
+    );
 
     test('code cannot be redeemed by a different client', () async {
       final flow = await _authorized(app, scope: 'mcp:read mcp:write');
@@ -1600,8 +1634,7 @@ void main() {
       expect(legit['access_token'], isA<String>());
     });
 
-    test('PKCE S256 construction matches the RFC 7636 Appendix B vector',
-        () {
+    test('PKCE S256 construction matches the RFC 7636 Appendix B vector', () {
       expect(
         pkceChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'),
         'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
@@ -1610,8 +1643,7 @@ void main() {
   });
 }
 
-String _hashOf(String code) =>
-    sha256.convert(utf8.encode(code)).toString();
+String _hashOf(String code) => sha256.convert(utf8.encode(code)).toString();
 
 String _errorCode(String body) {
   final decoded = jsonDecode(body) as Map<String, dynamic>;

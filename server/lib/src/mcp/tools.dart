@@ -11,6 +11,7 @@ import '../data/record_writer.dart';
 import '../data/rrule_window.dart';
 import '../db.dart';
 import '../sync/idempotency.dart';
+import 'relations.dart';
 import 'schemas.dart';
 
 // The MCP tool surface: read and write workflow tools over
@@ -150,8 +151,12 @@ Future<RecordRow> _requireVisible(
   return row;
 }
 
-Map<String, Object?> eventJson(RecordRow row) {
+Map<String, Object?> eventJson(
+  RecordRow row, {
+  RelationIndex relations = RelationIndex.empty,
+}) {
   final payload = jsonDecode(row.payloadJson) as Map<String, dynamic>;
+  final reminders = relations.remindersOf(row.id);
   return <String, Object?>{
     'event_id': row.id,
     'title': payload['summary'],
@@ -161,6 +166,8 @@ Map<String, Object?> eventJson(RecordRow row) {
     'description': payload['description'],
     'location': payload['location'],
     'recurrence': payload['rrule'],
+    'tags': relations.tagsOf(row.id),
+    'reminders': reminders,
     'trashed': _trashed(row),
     'created_at': _payloadIso(payload['createdAt']),
     'updated_at': _payloadIso(payload['updatedAt']),
@@ -168,8 +175,13 @@ Map<String, Object?> eventJson(RecordRow row) {
   };
 }
 
-Map<String, Object?> taskJson(RecordRow row) {
+Map<String, Object?> taskJson(
+  RecordRow row, {
+  RelationIndex relations = RelationIndex.empty,
+}) {
   final payload = jsonDecode(row.payloadJson) as Map<String, dynamic>;
+  final reminders = relations.remindersOf(row.id);
+  final legacyReminder = _payloadIso(payload['reminderTriggerTime']);
   return <String, Object?>{
     'task_id': row.id,
     'title': payload['summary'],
@@ -178,20 +190,89 @@ Map<String, Object?> taskJson(RecordRow row) {
     'priority': payload['priority'] ?? 0,
     'status': payload['status'] ?? 'NEEDS-ACTION',
     'description': payload['description'],
-    'tags': payload['tags'],
+    // Tags live as entities (§23). `payload['tags']` is only a fallback for
+    // tasks written by an older build, which stored bare strings here.
+    'tags': relations.tagsOf(row.id).isNotEmpty
+        ? relations.tagsOf(row.id)
+        : (payload['tags'] is List ? payload['tags'] : const <String>[]),
     'percent': payload['percentComplete'] ?? 0,
     'completed_at': _payloadIso(payload['completedAt']),
     'trashed': _trashed(row),
     'created_at': _payloadIso(payload['createdAt']),
     'updated_at': _payloadIso(payload['updatedAt']),
     'calendar_id': payload['calendarId'],
+    'calendar_sync_id': payload['calendarSyncId'],
     'parent_id': payload['parentSyncId'],
     'recurrence': payload['rrule'],
-    'reminder': payload['reminderTriggerTime'] != null
-        ? _payloadIso(payload['reminderTriggerTime'])
-        : null,
+    'reminders': reminders,
+    'reminder': reminders.isNotEmpty ? reminders.first : legacyReminder,
     'rev': row.rev,
   };
+}
+
+class _PageRelations {
+  const _PageRelations({required this.events, required this.todos});
+
+  final RelationIndex events;
+  final RelationIndex todos;
+}
+
+Future<_PageRelations> _relationsForPage(
+  McpToolContext ctx,
+  List<RecordRow> rows,
+) async {
+  final eventIds = [
+    for (final row in rows)
+      if (row.type == 'event') row.id,
+  ];
+  final todoIds = [
+    for (final row in rows)
+      if (row.type == 'todo') row.id,
+  ];
+  final events = await loadRelations(
+    ctx.db,
+    ctx.userId,
+    parentType: 'event',
+    parentIds: eventIds,
+  );
+  final todos = await loadRelations(
+    ctx.db,
+    ctx.userId,
+    parentType: 'todo',
+    parentIds: todoIds,
+  );
+  return _PageRelations(events: events, todos: todos);
+}
+
+/// Distinguishes "argument not supplied" from "argument supplied as null".
+class _Absent {
+  const _Absent();
+}
+
+Future<Map<String, Object?>> _taskJsonFor(
+  McpToolContext ctx,
+  RecordRow row,
+) async {
+  final relations = await loadRelations(
+    ctx.db,
+    ctx.userId,
+    parentType: 'todo',
+    parentIds: [row.id],
+  );
+  return taskJson(row, relations: relations);
+}
+
+Future<Map<String, Object?>> _eventJsonFor(
+  McpToolContext ctx,
+  RecordRow row,
+) async {
+  final relations = await loadRelations(
+    ctx.db,
+    ctx.userId,
+    parentType: 'event',
+    parentIds: [row.id],
+  );
+  return eventJson(row, relations: relations);
 }
 
 Map<String, Object?> _allocationJsonFromComponents({
@@ -463,11 +544,10 @@ Map<String, Object?> _taskPayloadCreate({
   DateTime? startDate,
   int? priority,
   Object? description,
-  Object? tags,
   Object? calendarId,
+  String? calendarSyncId,
   String? parentSyncId,
   String? rrule,
-  DateTime? reminderTriggerTime,
 }) {
   return <String, Object?>{
     'summary': title,
@@ -483,11 +563,11 @@ Map<String, Object?> _taskPayloadCreate({
     'createdAt': isoZ(now),
     'updatedAt': isoZ(now),
     'sortOrder': 0,
-    if (calendarId != null) 'calendarId': calendarId,
+    // §23: the calendar travels as an identity. An integer is a device-local
+    // row id and is kept only for a single-device account.
+    if (calendarId is int) 'calendarId': calendarId,
+    if (calendarSyncId != null) 'calendarSyncId': calendarSyncId,
     if (parentSyncId != null) 'parentSyncId': parentSyncId,
-    if (reminderTriggerTime != null)
-      'reminderTriggerTime': isoZ(reminderTriggerTime),
-    if (tags is List) 'tags': tags,
   };
 }
 
@@ -500,6 +580,8 @@ Map<String, Object?> _eventPayloadCreate({
   Object? description,
   Object? location,
   String? rrule,
+  Object? calendarId,
+  String? calendarSyncId,
 }) {
   return <String, Object?>{
     'summary': title,
@@ -512,6 +594,8 @@ Map<String, Object?> _eventPayloadCreate({
     'deletedAt': null,
     'createdAt': isoZ(now),
     'updatedAt': isoZ(now),
+    if (calendarId is int) 'calendarId': calendarId,
+    if (calendarSyncId != null) 'calendarSyncId': calendarSyncId,
   };
 }
 
@@ -564,6 +648,12 @@ final List<McpTool> mcpTools = <McpTool>[
       );
       final expansion = expandRecordsInWindow(page.records, from: from, to: to);
       final all = expansion.instances;
+      final eventRelations = await loadRelations(
+        ctx.db,
+        ctx.userId,
+        parentType: 'event',
+        parentIds: all.map((instance) => instance.master.id).toSet(),
+      );
       final events = <Map<String, Object?>>[];
       var truncated = expansion.truncated || page.hasMore;
       for (var i = 0; i < all.length; i++) {
@@ -586,6 +676,8 @@ final List<McpTool> mcpTools = <McpTool>[
           'is_recurrence':
               payload['rrule'] is String &&
               (payload['rrule'] as String).isNotEmpty,
+          'tags': eventRelations.tagsOf(instance.master.id),
+          'reminders': eventRelations.remindersOf(instance.master.id),
         });
       }
       return <String, Object?>{
@@ -609,7 +701,7 @@ final List<McpTool> mcpTools = <McpTool>[
         id: args['event_id']! as String,
         type: 'event',
       );
-      return {'event': eventJson(row)};
+      return {'event': await _eventJsonFor(ctx, row)};
     },
   ),
   McpTool(
@@ -689,8 +781,16 @@ final List<McpTool> mcpTools = <McpTool>[
         limit: limit,
         predicate: predicate,
       );
+      final relations = await loadRelations(
+        ctx.db,
+        ctx.userId,
+        parentType: 'todo',
+        parentIds: collected.rows.map((row) => row.id),
+      );
       return <String, Object?>{
-        'tasks': collected.rows.map(taskJson).toList(),
+        'tasks': [
+          for (final row in collected.rows) taskJson(row, relations: relations),
+        ],
         'next_cursor': collected.nextCursor,
         'has_more': collected.nextCursor != null,
       };
@@ -709,7 +809,7 @@ final List<McpTool> mcpTools = <McpTool>[
         id: args['task_id']! as String,
         type: 'todo',
       );
-      return {'task': taskJson(row)};
+      return {'task': await _taskJsonFor(ctx, row)};
     },
   ),
   McpTool(
@@ -825,8 +925,14 @@ final List<McpTool> mcpTools = <McpTool>[
     readOnly: true,
     destructive: false,
     inputSchema: _objectSchema({
-      'task_id': {'type': 'string', 'description': 'Filter by parent task/todo sync id'},
-      'occurrence_id': {'type': 'string', 'description': 'Filter by recurring occurrence id'},
+      'task_id': {
+        'type': 'string',
+        'description': 'Filter by parent task/todo sync id',
+      },
+      'occurrence_id': {
+        'type': 'string',
+        'description': 'Filter by recurring occurrence id',
+      },
       'from': {'type': 'string', 'description': 'ISO 8601 UTC datetime'},
       'to': {'type': 'string', 'description': 'ISO 8601 UTC datetime'},
       'state': {
@@ -868,7 +974,9 @@ final List<McpTool> mcpTools = <McpTool>[
           if (endAt != null && !endAt.toUtc().isAfter(from)) return false;
         }
         if (to != null) {
-          final startAt = DateTime.tryParse(payload['startAt'] as String? ?? '');
+          final startAt = DateTime.tryParse(
+            payload['startAt'] as String? ?? '',
+          );
           if (startAt != null && !startAt.toUtc().isBefore(to)) return false;
         }
         return true;
@@ -912,11 +1020,7 @@ final List<McpTool> mcpTools = <McpTool>[
           'description':
               'Default false. If true, allows scheduling overlapping with existing events or allocations.',
         },
-        'idempotency_key': {
-          'type': 'string',
-          'minLength': 1,
-          'maxLength': 128,
-        },
+        'idempotency_key': {'type': 'string', 'minLength': 1, 'maxLength': 128},
       },
       required: ['task_id', 'start', 'end'],
     ),
@@ -936,7 +1040,8 @@ final List<McpTool> mcpTools = <McpTool>[
 
       final taskId = args['task_id']! as String;
       final todoRow = await _requireVisible(ctx, id: taskId, type: 'todo');
-      final todoPayload = jsonDecode(todoRow.payloadJson) as Map<String, dynamic>;
+      final todoPayload =
+          jsonDecode(todoRow.payloadJson) as Map<String, dynamic>;
       if (todoPayload['status'] == 'COMPLETED') {
         throw mcpValidation(
           'cannot schedule a completed task',
@@ -952,23 +1057,27 @@ final List<McpTool> mcpTools = <McpTool>[
 
       final recurrence = TodoRecurrenceDto.fromTodoPayload(todoPayload);
       final isRecurring =
-          todoPayload['rrule'] != null && (todoPayload['rrule'] as String).isNotEmpty;
+          todoPayload['rrule'] != null &&
+          (todoPayload['rrule'] as String).isNotEmpty;
       final rawOccurrenceId = args['occurrence_id'] as String?;
-      final occurrenceId =
-          rawOccurrenceId?.trim().isEmpty == true ? null : rawOccurrenceId?.trim();
+      final occurrenceId = rawOccurrenceId?.trim().isEmpty == true
+          ? null
+          : rawOccurrenceId?.trim();
 
       if (isRecurring) {
         if (occurrenceId == null) {
           throw mcpValidation(
             'recurring task requires an explicit occurrence_id',
-            hint: 'Call list_task_occurrences to find available occurrence IDs for this series.',
+            hint:
+                'Call list_task_occurrences to find available occurrence IDs for this series.',
           );
         }
         final spec = recurrence.spec;
         if (spec == null) {
           throw mcpValidation(
             'cannot schedule task with unknown or unsupported recurrence',
-            hint: 'Unknown legacy recurrence must be confirmed before scheduling.',
+            hint:
+                'Unknown legacy recurrence must be confirmed before scheduling.',
           );
         }
         parseIanaZone(spec.timeZone, 'time_zone');
@@ -981,13 +1090,19 @@ final List<McpTool> mcpTools = <McpTool>[
         if (!valid) {
           throw mcpValidation(
             'occurrence_id "$occurrenceId" does not belong to the recurring series',
-            hint: 'Call list_task_occurrences to inspect canonical occurrence IDs.',
+            hint:
+                'Call list_task_occurrences to inspect canonical occurrence IDs.',
           );
         }
         final stateId = taskInstanceStateRecordId(todoRow.id, occurrenceId);
-        final stateRow = await _findRow(ctx, stateId, type: RecordType.taskInstanceState.wireName);
+        final stateRow = await _findRow(
+          ctx,
+          stateId,
+          type: RecordType.taskInstanceState.wireName,
+        );
         if (stateRow != null && !stateRow.deleted) {
-          final statePayload = jsonDecode(stateRow.payloadJson) as Map<String, dynamic>;
+          final statePayload =
+              jsonDecode(stateRow.payloadJson) as Map<String, dynamic>;
           final status = statePayload['status'];
           if (status == 'completed' || status == 'skipped') {
             throw mcpValidation(
@@ -1000,7 +1115,8 @@ final List<McpTool> mcpTools = <McpTool>[
         if (occurrenceId != null) {
           throw mcpValidation(
             'ordinary task cannot specify occurrence_id',
-            hint: 'Omit occurrence_id when scheduling an ordinary non-recurring task.',
+            hint:
+                'Omit occurrence_id when scheduling an ordinary non-recurring task.',
           );
         }
       }
@@ -1019,14 +1135,24 @@ final List<McpTool> mcpTools = <McpTool>[
           to: end,
         );
         if (busy.isNotEmpty) {
-          final conflicts = busy.map((b) => <String, Object?>{
-            'start': isoZ(b.startAt),
-            'end': isoZ(b.endAt),
-            'sources': b.sources.map((s) => <String, Object?>{
-              'type': s.type == BusyIntervalSource.taskAllocation ? 'task_allocation' : 'event',
-              'id': s.id,
-            }).toList(),
-          }).toList();
+          final conflicts = busy
+              .map(
+                (b) => <String, Object?>{
+                  'start': isoZ(b.startAt),
+                  'end': isoZ(b.endAt),
+                  'sources': b.sources
+                      .map(
+                        (s) => <String, Object?>{
+                          'type': s.type == BusyIntervalSource.taskAllocation
+                              ? 'task_allocation'
+                              : 'event',
+                          'id': s.id,
+                        },
+                      )
+                      .toList(),
+                },
+              )
+              .toList();
           throw McpToolException(
             mcpCodeConflict,
             'schedule conflicts with existing busy intervals',
@@ -1083,11 +1209,7 @@ final List<McpTool> mcpTools = <McpTool>[
           'description':
               'Default false. If true, allows scheduling overlapping with existing events or allocations.',
         },
-        'idempotency_key': {
-          'type': 'string',
-          'minLength': 1,
-          'maxLength': 128,
-        },
+        'idempotency_key': {'type': 'string', 'minLength': 1, 'maxLength': 128},
       },
       required: ['allocation_id', 'start', 'end'],
     ),
@@ -1115,7 +1237,8 @@ final List<McpTool> mcpTools = <McpTool>[
       if (payload['state'] != TaskAllocationState.active.wireName) {
         throw mcpValidation(
           'only active task allocations can be rescheduled',
-          hint: 'The allocation has state "${payload['state']}" and cannot be rescheduled.',
+          hint:
+              'The allocation has state "${payload['state']}" and cannot be rescheduled.',
         );
       }
 
@@ -1134,14 +1257,24 @@ final List<McpTool> mcpTools = <McpTool>[
           excludeAllocationId: row.id,
         );
         if (busy.isNotEmpty) {
-          final conflicts = busy.map((b) => <String, Object?>{
-            'start': isoZ(b.startAt),
-            'end': isoZ(b.endAt),
-            'sources': b.sources.map((s) => <String, Object?>{
-              'type': s.type == BusyIntervalSource.taskAllocation ? 'task_allocation' : 'event',
-              'id': s.id,
-            }).toList(),
-          }).toList();
+          final conflicts = busy
+              .map(
+                (b) => <String, Object?>{
+                  'start': isoZ(b.startAt),
+                  'end': isoZ(b.endAt),
+                  'sources': b.sources
+                      .map(
+                        (s) => <String, Object?>{
+                          'type': s.type == BusyIntervalSource.taskAllocation
+                              ? 'task_allocation'
+                              : 'event',
+                          'id': s.id,
+                        },
+                      )
+                      .toList(),
+                },
+              )
+              .toList();
           throw McpToolException(
             mcpCodeConflict,
             'reschedule conflicts with existing busy intervals',
@@ -1186,11 +1319,7 @@ final List<McpTool> mcpTools = <McpTool>[
     inputSchema: _objectSchema(
       {
         'allocation_id': _idSchema,
-        'idempotency_key': {
-          'type': 'string',
-          'minLength': 1,
-          'maxLength': 128,
-        },
+        'idempotency_key': {'type': 'string', 'minLength': 1, 'maxLength': 128},
       },
       required: ['allocation_id'],
     ),
@@ -1219,7 +1348,8 @@ final List<McpTool> mcpTools = <McpTool>[
       if (payload['state'] != TaskAllocationState.active.wireName) {
         throw mcpValidation(
           'only active task allocations can be cancelled',
-          hint: 'The allocation has state "${payload['state']}" and cannot be cancelled.',
+          hint:
+              'The allocation has state "${payload['state']}" and cannot be cancelled.',
         );
       }
 
@@ -1245,6 +1375,37 @@ final List<McpTool> mcpTools = <McpTool>[
         'allocation': allocationJson(updated!),
         'cancelled': true,
         'op': await _opJson(result),
+      };
+    },
+  ),
+  McpTool(
+    name: 'list_tags',
+    description:
+        'List tags as entities (name, colour, how many records carry them). '
+        'Pass a name to create_task/update_task/event tools to attach one — the '
+        'tag record is created on demand.',
+    readOnly: true,
+    destructive: false,
+    inputSchema: _objectSchema({}),
+    handler: (ctx, args) async {
+      final tags = await listTags(ctx.db, ctx.userId);
+      return <String, Object?>{'tags': tags, 'count': tags.length};
+    },
+  ),
+  McpTool(
+    name: 'list_calendars',
+    description:
+        'List the calendars records live in. Use a name from here as the '
+        '`calendar` argument of create/update tools; without one, new records '
+        'go to the Default Calendar.',
+    readOnly: true,
+    destructive: false,
+    inputSchema: _objectSchema({}),
+    handler: (ctx, args) async {
+      final calendars = await listCalendars(ctx.db, ctx.userId);
+      return <String, Object?>{
+        'calendars': calendars,
+        'count': calendars.length,
       };
     },
   ),
@@ -1284,12 +1445,19 @@ final List<McpTool> mcpTools = <McpTool>[
         search: query,
         limit: limit,
       );
+      final extras = await _relationsForPage(ctx, page.records);
       final results = <Map<String, Object?>>[];
       for (final row in page.records) {
         if (row.type == 'event') {
-          results.add({'kind': 'event', ...eventJson(row)});
+          results.add({
+            'kind': 'event',
+            ...eventJson(row, relations: extras.events),
+          });
         } else {
-          results.add({'kind': 'task', ...taskJson(row)});
+          results.add({
+            'kind': 'task',
+            ...taskJson(row, relations: extras.todos),
+          });
         }
       }
       return <String, Object?>{'results': results, 'count': results.length};
@@ -1486,6 +1654,7 @@ final List<McpTool> mcpTools = <McpTool>[
         trashedOnly: true,
         limit: _maxListLimit,
       );
+      final extras = await _relationsForPage(ctx, page.records);
       final items = <Map<String, Object?>>[];
       for (final row in page.records) {
         final payload = jsonDecode(row.payloadJson) as Map<String, dynamic>;
@@ -1495,14 +1664,14 @@ final List<McpTool> mcpTools = <McpTool>[
           items.add({
             'id': row.id,
             'kind': 'event',
-            ...eventJson(row),
+            ...eventJson(row, relations: extras.events),
             'trashed_at': trashedAt,
           });
         } else {
           items.add({
             'id': row.id,
             'kind': 'task',
-            ...taskJson(row),
+            ...taskJson(row, relations: extras.todos),
             'trashed_at': trashedAt,
           });
         }
@@ -1534,6 +1703,16 @@ final List<McpTool> mcpTools = <McpTool>[
         'location': {
           'type': ['string', 'null'],
         },
+        'tags': {
+          'type': 'array',
+          'items': {'type': 'string', 'minLength': 1},
+        },
+        'calendar': {
+          'type': ['integer', 'string', 'null'],
+        },
+        'reminder': {
+          'type': ['string', 'null'],
+        },
         'recurrence': recurrenceSchema(),
         'idempotency_key': {'type': 'string', 'minLength': 1, 'maxLength': 128},
       },
@@ -1552,6 +1731,15 @@ final List<McpTool> mcpTools = <McpTool>[
       final rrule = args['recurrence'] == null
           ? null
           : parseRruleStructured(args['recurrence'], 'recurrence');
+      final reminder = args['reminder'] == null
+          ? null
+          : parseStrictUtc(args['reminder'], 'reminder');
+      final calendar = args['calendar'];
+      final calendarSyncId = await resolveCalendarSyncId(
+        ctx.db,
+        ctx.userId,
+        calendar is String ? calendar : null,
+      );
       final now = ctx.now.toUtc();
       final fields = _eventPayloadCreate(
         title: title,
@@ -1562,6 +1750,8 @@ final List<McpTool> mcpTools = <McpTool>[
         description: args['description'],
         location: args['location'],
         rrule: rrule,
+        calendarId: calendar,
+        calendarSyncId: calendarSyncId,
       );
       final result = await _writeChecked(
         ctx,
@@ -1578,8 +1768,28 @@ final List<McpTool> mcpTools = <McpTool>[
         result.serverRecord!.id,
         type: 'event',
       );
+      if (args['tags'] is List) {
+        await replaceTags(
+          ctx.db,
+          ctx.userId,
+          ctx.notifySeq,
+          parentType: 'event',
+          parentSyncId: created!.id,
+          names: (args['tags'] as List).whereType<String>(),
+        );
+      }
+      if (reminder != null) {
+        await replaceReminder(
+          ctx.db,
+          ctx.userId,
+          ctx.notifySeq,
+          parentType: 'event',
+          parentSyncId: created!.id,
+          triggerTime: reminder,
+        );
+      }
       return <String, Object?>{
-        'event': eventJson(created!),
+        'event': await _eventJsonFor(ctx, created!),
         'op': await _opJson(result),
       };
     },
@@ -1603,6 +1813,16 @@ final List<McpTool> mcpTools = <McpTool>[
           'type': ['string', 'null'],
         },
         'location': {
+          'type': ['string', 'null'],
+        },
+        'tags': {
+          'type': ['array', 'null'],
+          'items': {'type': 'string', 'minLength': 1},
+        },
+        'calendar': {
+          'type': ['integer', 'string', 'null'],
+        },
+        'reminder': {
           'type': ['string', 'null'],
         },
         'recurrence': recurrenceSchema(),
@@ -1665,11 +1885,31 @@ final List<McpTool> mcpTools = <McpTool>[
             ? null
             : parseRruleStructured(args['recurrence'], 'recurrence');
       }
-      if (fields.isEmpty) {
+      if (args.containsKey('calendar')) {
+        final calendar = args['calendar'];
+        if (calendar is String) {
+          fields['calendarSyncId'] = await resolveCalendarSyncId(
+            ctx.db,
+            ctx.userId,
+            calendar,
+          );
+          fields['calendarId'] = null;
+        } else {
+          fields['calendarId'] = calendar;
+          fields['calendarSyncId'] = null;
+        }
+      }
+      final reminderArg = args.containsKey('reminder')
+          ? (args['reminder'] == null
+                ? null
+                : parseStrictUtc(args['reminder'], 'reminder'))
+          : const _Absent();
+      final replaceTagsRequested = args.containsKey('tags');
+      if (fields.isEmpty && !replaceTagsRequested && reminderArg is _Absent) {
         throw mcpValidation(
           'no updatable fields supplied',
           hint:
-              'Pass at least one of title, start, end, description, location, recurrence, all_day.',
+              'Pass at least one of title, start, end, description, location, tags, calendar, reminder, recurrence, all_day.',
         );
       }
       fields['updatedAt'] = isoZ(now);
@@ -1681,9 +1921,31 @@ final List<McpTool> mcpTools = <McpTool>[
         requestArgs: args,
         idempotencyKey: args['idempotency_key'] as String?,
       );
+      if (replaceTagsRequested) {
+        await replaceTags(
+          ctx.db,
+          ctx.userId,
+          ctx.notifySeq,
+          parentType: 'event',
+          parentSyncId: row.id,
+          names: args['tags'] is List
+              ? (args['tags'] as List).whereType<String>()
+              : const <String>[],
+        );
+      }
+      if (reminderArg is! _Absent) {
+        await replaceReminder(
+          ctx.db,
+          ctx.userId,
+          ctx.notifySeq,
+          parentType: 'event',
+          parentSyncId: row.id,
+          triggerTime: reminderArg as DateTime?,
+        );
+      }
       final updated = await _findRow(ctx, row.id, type: 'event');
       return <String, Object?>{
-        'event': eventJson(updated!),
+        'event': await _eventJsonFor(ctx, updated!),
         'op': await _opJson(result),
       };
     },
@@ -1711,7 +1973,7 @@ final List<McpTool> mcpTools = <McpTool>[
       }
       if (_trashed(row)) {
         return <String, Object?>{
-          'event': eventJson(row),
+          'event': await _eventJsonFor(ctx, row),
           'trashed': true,
           'changed': false,
         };
@@ -1726,7 +1988,7 @@ final List<McpTool> mcpTools = <McpTool>[
       );
       final updated = await _findRow(ctx, row.id, type: 'event');
       return <String, Object?>{
-        'event': eventJson(updated!),
+        'event': await _eventJsonFor(ctx, updated!),
         'trashed': true,
         'changed': true,
         'op': await _opJson(result),
@@ -1736,9 +1998,10 @@ final List<McpTool> mcpTools = <McpTool>[
   McpTool(
     name: 'create_task',
     description:
-        'Create a task. due is ISO 8601 with explicit timezone; tags are stored on the '
-        'record (tag entities sync in a later phase). Supports startDate, calendar, '
-        'parent_id, reminder, and structured recurrence.',
+        'Create a task. due is ISO 8601 with explicit timezone. tags become tag '
+        'entities, reminder becomes a reminder record, and calendar takes a name '
+        'from list_calendars. Supports startDate, parent_id and structured '
+        'recurrence.',
     readOnly: false,
     destructive: false,
     inputSchema: _objectSchema(
@@ -1784,6 +2047,11 @@ final List<McpTool> mcpTools = <McpTool>[
           : parseRruleStructured(args['recurrence'], 'recurrence');
       final parentId = args['parent_id'] as String?;
       final calendar = args['calendar'];
+      final calendarSyncId = await resolveCalendarSyncId(
+        ctx.db,
+        ctx.userId,
+        calendar is String ? calendar : null,
+      );
 
       final now = ctx.now.toUtc();
       final fields = _taskPayloadCreate(
@@ -1793,11 +2061,10 @@ final List<McpTool> mcpTools = <McpTool>[
         startDate: startDate,
         priority: args['priority'] as int?,
         description: args['description'],
-        tags: args['tags'],
         calendarId: calendar,
+        calendarSyncId: calendarSyncId,
         parentSyncId: parentId,
         rrule: rrule,
-        reminderTriggerTime: reminder,
       );
       final result = await _writeChecked(
         ctx,
@@ -1812,8 +2079,30 @@ final List<McpTool> mcpTools = <McpTool>[
         result.serverRecord!.id,
         type: 'todo',
       );
+      // §23: tags and reminders are records in their own right. They are
+      // written after the task exists because both point at its record id.
+      if (args['tags'] is List) {
+        await replaceTags(
+          ctx.db,
+          ctx.userId,
+          ctx.notifySeq,
+          parentType: 'todo',
+          parentSyncId: created!.id,
+          names: (args['tags'] as List).whereType<String>(),
+        );
+      }
+      if (reminder != null) {
+        await replaceReminder(
+          ctx.db,
+          ctx.userId,
+          ctx.notifySeq,
+          parentType: 'todo',
+          parentSyncId: created!.id,
+          triggerTime: reminder,
+        );
+      }
       return <String, Object?>{
-        'task': taskJson(created!),
+        'task': await _taskJsonFor(ctx, created!),
         'op': await _opJson(result),
       };
     },
@@ -1888,29 +2177,39 @@ final List<McpTool> mcpTools = <McpTool>[
       if (args.containsKey('description')) {
         fields['description'] = args['description'];
       }
-      if (args.containsKey('tags')) {
-        fields['tags'] = args['tags'];
-      }
       if (args.containsKey('calendar')) {
-        fields['calendarId'] = args['calendar'];
+        final calendar = args['calendar'];
+        if (calendar is String) {
+          fields['calendarSyncId'] = await resolveCalendarSyncId(
+            ctx.db,
+            ctx.userId,
+            calendar,
+          );
+          fields['calendarId'] = null;
+        } else {
+          fields['calendarId'] = calendar;
+          fields['calendarSyncId'] = null;
+        }
       }
       if (args.containsKey('parent_id')) {
         fields['parentSyncId'] = args['parent_id'];
       }
-      if (args.containsKey('reminder')) {
-        fields['reminderTriggerTime'] = args['reminder'] == null
-            ? null
-            : isoZ(parseStrictUtc(args['reminder'], 'reminder'));
-      }
+      final reminderArg = args.containsKey('reminder')
+          ? (args['reminder'] == null
+                ? null
+                : parseStrictUtc(args['reminder'], 'reminder'))
+          : const _Absent();
+      final replaceTagsRequested = args.containsKey('tags');
       if (args.containsKey('recurrence')) {
         fields['rrule'] = args['recurrence'] == null
             ? null
             : parseRruleStructured(args['recurrence'], 'recurrence');
       }
-      if (fields.isEmpty) {
+      if (fields.isEmpty && !replaceTagsRequested && reminderArg is _Absent) {
         throw mcpValidation(
           'no updatable fields supplied',
-          hint: 'Pass at least one of title, due, start_date, priority, description, tags, calendar, parent_id, reminder, recurrence.',
+          hint:
+              'Pass at least one of title, due, start_date, priority, description, tags, calendar, parent_id, reminder, recurrence.',
         );
       }
       fields['updatedAt'] = isoZ(now);
@@ -1922,9 +2221,31 @@ final List<McpTool> mcpTools = <McpTool>[
         requestArgs: args,
         idempotencyKey: args['idempotency_key'] as String?,
       );
+      if (replaceTagsRequested) {
+        await replaceTags(
+          ctx.db,
+          ctx.userId,
+          ctx.notifySeq,
+          parentType: 'todo',
+          parentSyncId: row.id,
+          names: args['tags'] is List
+              ? (args['tags'] as List).whereType<String>()
+              : const <String>[],
+        );
+      }
+      if (reminderArg is! _Absent) {
+        await replaceReminder(
+          ctx.db,
+          ctx.userId,
+          ctx.notifySeq,
+          parentType: 'todo',
+          parentSyncId: row.id,
+          triggerTime: reminderArg as DateTime?,
+        );
+      }
       final updated = await _findRow(ctx, row.id, type: 'todo');
       return <String, Object?>{
-        'task': taskJson(updated!),
+        'task': await _taskJsonFor(ctx, updated!),
         'op': await _opJson(result),
       };
     },
@@ -2002,7 +2323,7 @@ final List<McpTool> mcpTools = <McpTool>[
       );
       final updated = await _findRow(ctx, row.id, type: 'todo');
       return <String, Object?>{
-        'task': taskJson(updated!),
+        'task': await _taskJsonFor(ctx, updated!),
         'op': await _opJson(result),
       };
     },
@@ -2074,7 +2395,7 @@ final List<McpTool> mcpTools = <McpTool>[
       );
       final updated = await _findRow(ctx, row.id, type: 'todo');
       return <String, Object?>{
-        'task': taskJson(updated!),
+        'task': await _taskJsonFor(ctx, updated!),
         'op': await _opJson(result),
       };
     },
@@ -2110,7 +2431,7 @@ final List<McpTool> mcpTools = <McpTool>[
       );
       final updated = await _findRow(ctx, row.id, type: 'todo');
       return <String, Object?>{
-        'task': taskJson(updated!),
+        'task': await _taskJsonFor(ctx, updated!),
         'op': await _opJson(result),
       };
     },
@@ -2134,7 +2455,7 @@ final List<McpTool> mcpTools = <McpTool>[
       }
       if (_trashed(row)) {
         return <String, Object?>{
-          'task': taskJson(row),
+          'task': await _taskJsonFor(ctx, row),
           'trashed': true,
           'changed': false,
         };
@@ -2149,7 +2470,7 @@ final List<McpTool> mcpTools = <McpTool>[
       );
       final updated = await _findRow(ctx, row.id, type: 'todo');
       return <String, Object?>{
-        'task': taskJson(updated!),
+        'task': await _taskJsonFor(ctx, updated!),
         'trashed': true,
         'changed': true,
         'op': await _opJson(result),
@@ -2206,6 +2527,12 @@ final List<McpTool> mcpTools = <McpTool>[
               ? null
               : parseStrictUtc(item['due'], 'tasks[$i].due');
           final now = ctx.now.toUtc();
+          final calendar = item['calendar'];
+          final calendarSyncId = await resolveCalendarSyncId(
+            ctx.db,
+            ctx.userId,
+            calendar is String ? calendar : null,
+          );
           final result = await _writeChecked(
             ctx,
             recordId: newOpId(),
@@ -2216,7 +2543,8 @@ final List<McpTool> mcpTools = <McpTool>[
               due: due,
               priority: item['priority'] as int?,
               description: item['description'],
-              tags: item['tags'],
+              calendarId: calendar,
+              calendarSyncId: calendarSyncId,
             ),
             requestArgs: item,
             idempotencyKey: item['idempotency_key'] as String?,
@@ -2226,11 +2554,21 @@ final List<McpTool> mcpTools = <McpTool>[
             result.serverRecord!.id,
             type: 'todo',
           );
+          if (item['tags'] is List) {
+            await replaceTags(
+              ctx.db,
+              ctx.userId,
+              ctx.notifySeq,
+              parentType: 'todo',
+              parentSyncId: row!.id,
+              names: (item['tags'] as List).whereType<String>(),
+            );
+          }
           created++;
           results.add(<String, Object?>{
             'index': i,
             'status': result.status.name,
-            'task': taskJson(row!),
+            'task': await _taskJsonFor(ctx, row!),
           });
         } on McpToolException catch (e) {
           failed++;
