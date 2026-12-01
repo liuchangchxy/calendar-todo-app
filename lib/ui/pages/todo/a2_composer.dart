@@ -3,7 +3,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import 'package:dayspark/core/theme/app_colors.dart';
@@ -20,11 +19,20 @@ import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/domain/utils/default_calendar.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
+import 'package:dayspark/domain/providers/tags_provider.dart';
+import 'package:dayspark/domain/providers/attachments_provider.dart';
+import 'package:dayspark/domain/records/todo_recurrence.dart';
+import 'package:dayspark/ui/widgets/attachment_list.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
+import 'package:dayspark/ui/widgets/tag_chips.dart';
 import 'package:dayspark/ui/widgets/todo/todo_occurrence_picker_sheet.dart';
+import 'package:dayspark/ui/widgets/schedule/repeat_editor.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_pickers.dart';
+import 'package:dayspark_recurrence/dayspark_recurrence.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 /// The A″ composer: one sheet that writes exactly what the user expressed.
 ///
@@ -79,6 +87,7 @@ Future<void> showA2Composer(
 /// carries all of it.
 String composerCreateRoute({
   DateTime? due,
+  bool? dueHasTime,
   DateTime? start,
   DateTime? end,
   String? summary,
@@ -86,6 +95,7 @@ String composerCreateRoute({
   final text = summary?.trim() ?? '';
   final query = <String, String>{
     if (due != null) 'due': '${due.millisecondsSinceEpoch}',
+    if (due != null) 'dueHasTime': '$dueHasTime',
     if (start != null) 'start': '${start.millisecondsSinceEpoch}',
     if (end != null) 'end': '${end.millisecondsSinceEpoch}',
     if (text.isNotEmpty) 'summary': text,
@@ -131,11 +141,17 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
   late final TextEditingController _title;
   late final TextEditingController _location;
   DateTime? _due;
+  /// §5.5: whether [_due] carries a clock. Null means no deadline at all.
+  bool? _dueHasTime;
   DateTime? _start;
   DateTime? _end;
   int? _calendarId;
   int _priority = 0;
-  Duration? _reminderOffset;
+  // §6.5: Reminders are a list in the formal Domain, and the same draft is
+  // shared by both kinds. Storing the offsets per kind is what keeps an event
+  // alarm from becoming a todo alarm when the user flips the switch.
+  List<Duration> _todoReminderOffsets = const [];
+  List<Duration> _eventReminderOffsets = const [];
   bool _planOpen = false;
   bool _saving = false;
   bool _writeFailed = false;
@@ -147,12 +163,81 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
   late DateTime _eventStart;
   late DateTime _eventEnd;
   bool _allDay = false;
+  String? _eventRrule;
+
+  // ---- §6.5 expanded fields: one draft, not a second form ----
+  // Notes, tags, attachments and Repeat are part of the same Composer Draft.
+  // They used to live behind "…", which jumped to /todo/new or /event/new —
+  // the spec forbids a second full form. They now expand in place.
+  late final TextEditingController _notes;
+  bool _moreOpen = false;
+  Set<int> _todoTagIds = {};
+  Set<int> _eventTagIds = {};
+  List<DraftAttachment> _todoAttachments = const [];
+  List<DraftAttachment> _eventAttachments = const [];
+  String? _todoRrule;
+  DateTime? _todoStartDate;
 
   // The mode is the binding, not a separate flag: switching to "create" drops
   // the todo so nothing can be written against it by accident.
   bool get _scheduling => _boundTodo != null;
 
   bool get _creatingEvent => !_scheduling && _kind == ComposerKind.event;
+
+  /// The reminder set of the draft being edited. Each kind keeps its own, so
+  /// a reminder picked for an event never silently becomes a todo reminder.
+  List<Duration> get _reminderOffsets =>
+      _creatingEvent ? _eventReminderOffsets : _todoReminderOffsets;
+
+  void _setReminderOffsets(List<Duration> value) => setState(() {
+    if (_creatingEvent) {
+      _eventReminderOffsets = value;
+    } else {
+      _todoReminderOffsets = value;
+    }
+  });
+
+  /// The object a reminder counts back from, per kind (§6.5): an event from
+  /// its start, a todo from its plan or its deadline. Null means "no anchor
+  /// yet", which is what the picker reports rather than inventing one.
+  DateTime? get _reminderAnchor =>
+      _creatingEvent ? _eventStart : (_start ?? _due);
+
+  Set<int> get _tagIds => _creatingEvent ? _eventTagIds : _todoTagIds;
+
+  void _setTagIds(Set<int> value) => setState(() {
+    if (_creatingEvent) {
+      _eventTagIds = value;
+    } else {
+      _todoTagIds = value;
+    }
+  });
+
+  List<DraftAttachment> get _attachments =>
+      _creatingEvent ? _eventAttachments : _todoAttachments;
+
+  void _setAttachments(List<DraftAttachment> value) => setState(() {
+    if (_creatingEvent) {
+      _eventAttachments = value;
+    } else {
+      _todoAttachments = value;
+    }
+  });
+
+  /// The repeat rule of the draft being edited; each kind owns its own.
+  String? get _rrule => _creatingEvent ? _eventRrule : _todoRrule;
+
+  void _setRrule(String? value) => setState(() {
+    if (_creatingEvent) {
+      _eventRrule = value;
+    } else {
+      _todoRrule = value;
+    }
+  });
+
+  /// The date a repeat rule counts from — the only date each kind has.
+  DateTime? get _repeatAnchor =>
+      _creatingEvent ? _eventStart : (_todoStartDate ?? _due);
 
   bool get _dueChanged => _due != _boundTodo?.dueDate;
 
@@ -182,8 +267,15 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       text: widget.todo?.summary ?? widget.initialSummary ?? '',
     );
     _location = TextEditingController();
+    _notes = TextEditingController();
     _boundTodo = widget.todo;
     _due = widget.todo?.dueDate;
+    _dueHasTime = widget.todo == null
+        ? null
+        : dueHasClock(
+            widget.todo!.dueDate,
+            explicit: widget.todo!.dueHasTime,
+          );
     _start = widget.initialStart;
     _end = widget.initialEnd;
     _priority = widget.todo?.priority ?? 0;
@@ -265,9 +357,10 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       initial: _due ?? widget.contextDate,
     );
     if (picked == null || !mounted) return;
-    setState(() => _due = picked);
-    if (!mounted) return;
-    final addTime = await showDsSheet<bool>(
+    // §5.5: a date first, then the explicit choice of kind. The kind is what
+    // the row stores beside the deadline; no reader has to infer it from a
+    // 00:00 hour.
+    final withTime = await showDsSheet<bool>(
       context: context,
       title: l.deadline,
       body: Column(
@@ -283,14 +376,32 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
         ],
       ),
     );
-    if (addTime != true || !mounted) return;
-    final withTime = await pickDeadline(
+    if (!mounted || withTime == null) return;
+    if (!withTime) {
+      setState(() {
+        _due = DateTime(picked.year, picked.month, picked.day);
+        _dueHasTime = false;
+      });
+      return;
+    }
+    final timed = await pickDeadline(
       context,
       initial: DateTime(picked.year, picked.month, picked.day, 18),
       withTime: true,
     );
-    if (withTime != null && mounted) setState(() => _due = withTime);
+    if (!mounted || timed == null) return;
+    setState(() {
+      _due = timed;
+      _dueHasTime = true;
+    });
   }
+
+  /// Clears the deadline and its kind together — a kind without a date is
+  /// the exact ambiguity this model exists to remove.
+  void _clearDue() => setState(() {
+    _due = null;
+    _dueHasTime = null;
+  });
 
   Future<void> _pickCustomSlot() async {
     final l = AppLocalizations.of(context)!;
@@ -344,6 +455,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     ];
     // `null` is the sheet being dismissed; choosing "No reminder" has to be a
     // value that survives the trip back, or the two are indistinguishable.
+    final current = _reminderOffsets;
     final picked = await showDsSheet<_ReminderSelection>(
       context: context,
       title: l.reminder,
@@ -352,8 +464,8 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           for (final option in options)
             DsSettingRow(
               label: option.$2,
-              selected: _reminderOffset == option.$1,
-              trailing: _reminderOffset == option.$1
+              selected: option.$1 != null && current.contains(option.$1),
+              trailing: option.$1 != null && current.contains(option.$1)
                   ? Icon(
                       CupertinoIcons.checkmark,
                       size: 17,
@@ -369,18 +481,19 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     );
     if (picked == null || !mounted) return;
     if (picked.offset == null) {
-      setState(() => _reminderOffset = null);
+      _setReminderOffsets(const []);
       return;
     }
     // The reminder is stored as an offset, but it can only exist if *this*
     // kind of draft has something to count from: an event counts from its
     // start, a todo from its plan or its deadline.
-    final anchor = _creatingEvent ? _eventStart : (_start ?? _due);
-    if (anchor == null) {
+    if (_reminderAnchor == null) {
       _toast(l.reminderNeedsAnchor);
       return;
     }
-    setState(() => _reminderOffset = picked.offset);
+    // One row picks one reminder: it replaces the set rather than stacking a
+    // second alarm on a task the user believes has one.
+    _setReminderOffsets([picked.offset!]);
   }
 
   Future<void> _pickCalendar() async {
@@ -443,16 +556,12 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       final picked = await pickDeadline(context, initial: inclusiveEnd);
       if (picked == null || !mounted) return;
       final day = DateTime(picked.year, picked.month, picked.day);
-      final startDay = DateTime(
-        _eventStart.year,
-        _eventStart.month,
-        _eventStart.day,
-      );
       // Stored as an exclusive boundary, exactly like every other event row.
+      // The picker never opens on a day *before* the start, so the result is
+      // always the day the user chose plus one — no silent clamp that would
+      // display a different last day than the one that was picked.
       setState(() {
-        _eventEnd = (day.isBefore(startDay) ? startDay : day).add(
-          const Duration(days: 1),
-        );
+        _eventEnd = day.add(const Duration(days: 1));
       });
       return;
     }
@@ -509,42 +618,24 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     return _range(_eventStart, _eventEnd, includeDate: true);
   }
 
-  Future<void> _openFullForm() async {
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final router = GoRouter.maybeOf(context);
-    final title = _title.text.trim();
-    final location = _location.text.trim();
-    navigator.pop();
-    if (router == null) return;
-    // The full form must be the *same kind* of object the sheet is drafting.
-    // Sending an event draft to /todo/new created a todo behind the user's
-    // back; each kind hands off only its own fields.
-    if (_creatingEvent) {
-      final start = _eventStart;
-      final end = _eventEnd.isAfter(_eventStart)
-          ? _eventEnd
-          : _eventStart.add(const Duration(hours: 1));
-      router.push(
-        Uri(
-          path: '/event/new',
-          queryParameters: {
-            'start': '${start.millisecondsSinceEpoch}',
-            'end': '${end.millisecondsSinceEpoch}',
-            'allDay': '$_allDay',
-            if (title.isNotEmpty) 'summary': title,
-            if (location.isNotEmpty) 'location': location,
-          },
-        ).toString(),
-      );
-      return;
-    }
-    // Everything the sheet has already taken from the user travels with it:
-    // dropping the picked block here made the full form silently forget a
-    // slot the user had expressed. Scheduling mode never reaches this: its "…"
-    // is disabled because that form cannot carry the slot for an existing todo.
-    router.push(
-      composerCreateRoute(due: _due, start: _start, end: _end, summary: title),
-    );
+  /// §5.6: planning a *new* task may cross midnight, but that block would be
+  /// a single record spanning two days, which the Calendar treats as one
+  /// entry. Planning an existing task is limited to its own day so the
+  /// occurrence picker and the calendar agree on which day was asked for.
+  ///
+  /// §6.5: the Composer *is* the full draft. "More" expands the same draft in
+  /// place — notes, tags, attachments, repeat — it never hops to a second
+  /// form. Jumping to /todo/new or /event/new lost the sheet's other fields,
+  /// and the spec forbids a second Full Form outright.
+  void _toggleMore() => setState(() => _moreOpen = !_moreOpen);
+
+  /// The reminder row's value: one row, one alarm (§6.5). The list is kept so
+  /// the domain's multi-reminder shape can grow without a second control.
+  String _reminderValue(AppLocalizations l) {
+    final first = _reminderOffsets.isEmpty ? null : _reminderOffsets.first;
+    if (first == null) return l.remindNone;
+    if (first == Duration.zero) return l.remindOnTime;
+    return l.remindMinutesBefore(first.inMinutes);
   }
 
   void _toast(String message) {
@@ -624,8 +715,13 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       final due = _due;
       final start = _start;
       final end = _end;
-      final reminderOffset = _reminderOffset;
       final priority = _priority;
+      final description = _notes.text.trim();
+      final reminders = _todoReminderOffsets;
+      final tags = _todoTagIds;
+      final attachments = _todoAttachments;
+      final bytes = await _resolveStagedBytes(attachments);
+      if (!mounted) return;
       await RecordScope.run(ref.read(databaseProvider), (tx) async {
         final todoId = await ref.read(createTodoProvider)(
           calendarId: calendarId,
@@ -633,6 +729,12 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           priority: priority,
           status: 'NEEDS-ACTION',
           dueDate: due,
+          // The deadline picker says whether it carries a clock (§5.5); the
+          // kind must not be inferred from a 00:00 hour.
+          dueHasTime: due == null ? null : (_dueHasTime ?? false),
+          description: description.isEmpty ? null : description,
+          rrule: _todoRrule,
+          recurrenceSpec: _todoRecurrenceSpec(),
         );
         if (start != null && end != null) {
           await ref.read(createTaskAllocationProvider)(
@@ -641,14 +743,16 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
             endAt: end,
           );
         }
-        final anchor = start ?? due;
-        if (reminderOffset != null && anchor != null) {
-          await ref.read(createReminderProvider)(
-            parentType: 'todo',
-            parentId: todoId,
-            triggerTime: anchor.subtract(reminderOffset),
-          );
-        }
+        await _writeAssociations(
+          tx,
+          parentType: 'todo',
+          parentId: todoId,
+          reminderAnchor: start ?? due,
+          reminderOffsets: reminders,
+          tagIds: tags,
+          attachments: attachments,
+          bytes: bytes,
+        );
       });
       if (!mounted) return;
       if (start != null) {
@@ -672,6 +776,112 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     }
   }
 
+  // ------------------------------------------------------- §6.5 draft writes
+
+  /// Resolves the bytes of every staged attachment before the write starts.
+  ///
+  /// A source file that disappeared has to fail the save before anything is
+  /// inserted, otherwise the sheet reports success over a row whose bytes were
+  /// never captured. Mirrors what the full form does for its own draft.
+  Future<List<List<int>?>> _resolveStagedBytes(
+    List<DraftAttachment> items,
+  ) async {
+    final out = <List<int>?>[];
+    for (final item in items) {
+      if (item.id != null) {
+        out.add(item.bytes);
+        continue;
+      }
+      out.add(
+        await ref.read(stageAttachmentProvider)(
+          bytes: item.bytes,
+          sourcePath: item.sourcePath,
+          fileName: item.fileName,
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Writes the reminder set and attachments of a just-created object.
+  Future<void> _writeAssociations(
+    RecordScope tx, {
+    required String parentType,
+    required int parentId,
+    required DateTime? reminderAnchor,
+    required List<Duration> reminderOffsets,
+    required Set<int> tagIds,
+    required List<DraftAttachment> attachments,
+    required List<List<int>?> bytes,
+  }) async {
+    if (reminderAnchor != null) {
+      for (final offset in reminderOffsets) {
+        await ref.read(createReminderProvider)(
+          parentType: parentType,
+          parentId: parentId,
+          triggerTime: reminderAnchor.subtract(offset),
+        );
+      }
+    }
+    for (final tagId in tagIds) {
+      if (parentType == 'event') {
+        await ref.read(addTagToEventProvider)(
+          eventId: parentId,
+          tagId: tagId,
+        );
+      } else {
+        await ref.read(addTagToTodoProvider)(todoId: parentId, tagId: tagId);
+      }
+    }
+    final stagedFiles = <String?>[];
+    for (var i = 0; i < attachments.length; i++) {
+      final item = attachments[i];
+      final data = bytes[i];
+      if (data == null) continue;
+      await ref.read(insertAttachmentRowProvider)(
+        tx,
+        parentType: parentType,
+        parentId: parentId,
+        fileName: item.fileName,
+        mimeType: item.mimeType,
+        data: data,
+        onFileWritten: stagedFiles.add,
+      );
+    }
+  }
+
+  RecurrenceSpec? _todoRecurrenceSpec() {
+    final rule = _todoRrule;
+    if (rule == null) return null;
+    final date = _repeatAnchor;
+    if (date == null) {
+      throw StateError('Recurring Todo requires an anchor date.');
+    }
+    final local = date.toLocal();
+    final asDate = date.hour == 0 && date.minute == 0;
+    ensureTodoRecurrenceTimeZonesInitialized();
+    return RecurrenceSpec.parse(
+      anchor: RecurrenceAnchor(
+        source: _todoStartDate != null
+            ? RecurrenceAnchorSource.start
+            : RecurrenceAnchorSource.due,
+        value: asDate
+            ? LocalDate(local.year, local.month, local.day)
+            : LocalDateTime(
+                local.year,
+                local.month,
+                local.day,
+                local.hour,
+                local.minute,
+                local.second,
+              ),
+      ),
+      // The zone is the device's; the user is never asked for one.
+      timeZone: tz.local.name,
+      rrule: rule.startsWith('RRULE:') ? rule.substring(6) : rule,
+    );
+  }
+
   Future<void> _saveEvent(String title) async {
     final l = AppLocalizations.of(context)!;
     setState(() {
@@ -692,7 +902,12 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           ? _eventEnd
           : _eventStart.add(const Duration(hours: 1));
       final location = _location.text.trim();
-      final reminderOffset = _reminderOffset;
+      final description = _notes.text.trim();
+      final reminders = _eventReminderOffsets;
+      final tags = _eventTagIds;
+      final attachments = _eventAttachments;
+      final bytes = await _resolveStagedBytes(attachments);
+      if (!mounted) return;
       await RecordScope.run(ref.read(databaseProvider), (tx) async {
         final eventId = await ref.read(createEventProvider)(
           calendarId: calendarId,
@@ -700,15 +915,20 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           startDt: start,
           endDt: end,
           isAllDay: _allDay,
+          description: description.isEmpty ? null : description,
           location: location.isEmpty ? null : location,
+          rrule: _eventRrule,
         );
-        if (reminderOffset != null) {
-          await ref.read(createReminderProvider)(
-            parentType: 'event',
-            parentId: eventId,
-            triggerTime: start.subtract(reminderOffset),
-          );
-        }
+        await _writeAssociations(
+          tx,
+          parentType: 'event',
+          parentId: eventId,
+          reminderAnchor: start,
+          reminderOffsets: reminders,
+          tagIds: tags,
+          attachments: attachments,
+          bytes: bytes,
+        );
       });
       if (!mounted) return;
       _landOn(start);
@@ -845,11 +1065,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           _subRow(
             ds,
             l.reminder,
-            _reminderOffset == null
-                ? l.remindNone
-                : _reminderOffset == Duration.zero
-                ? l.remindOnTime
-                : l.remindMinutesBefore(_reminderOffset!.inMinutes),
+            _reminderValue(l),
             key: const ValueKey('a2-composer-reminder'),
             onTap: _pickReminder,
           ),
@@ -877,17 +1093,15 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
               key: const ValueKey('a2-composer-priority'),
               onTap: _pickPriority,
             ),
-          // Notes live in the full form only; this row is the way there, and
-          // it carries the title so the trip does not lose what was typed.
-          if (!_creatingEvent)
-            _subRow(
-              ds,
-              l.notes,
-              l.composerOptional,
-              key: const ValueKey('a2-composer-notes'),
-              last: true,
-              onTap: _openFullForm,
-            ),
+          _subRow(
+            ds,
+            _moreOpen ? l.composerDetails : l.composerMore,
+            _moreOpen ? l.notes : l.composerOptional,
+            key: const ValueKey('a2-composer-more'),
+            last: !_moreOpen,
+            onTap: _toggleMore,
+          ),
+          if (_moreOpen) _moreFields(ds, l, calendars),
         ],
         if (_creatingEvent) ...[const SizedBox(height: 8), _locationField(ds, l)],
         const SizedBox(height: 12),
@@ -1038,13 +1252,14 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     return l.planToDate('$dateText · $weekday');
   }
 
+  /// §6.5: "…" expands the rest of the same draft; it never leaves the sheet.
   Widget _ellipsisButton(DsColors ds, AppLocalizations l) {
     return Tooltip(
-      message: _scheduling ? l.scheduleTodoDesc : l.openFullForm,
+      message: _scheduling ? l.scheduleTodoDesc : l.composerMore,
       child: SizedBox(
         height: 44,
         child: TextButton(
-          onPressed: _scheduling ? null : _openFullForm,
+          onPressed: _scheduling ? null : _toggleMore,
           style: TextButton.styleFrom(
             foregroundColor: ds.primary,
             disabledForegroundColor: ds.faint,
@@ -1321,9 +1536,9 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           icon: CupertinoIcons.flag,
           label: l.deadline,
           value: dueOn
-              ? (_due!.hour == 0 && _due!.minute == 0
-                    ? _md(_due!)
-                    : _mdhm(_due!))
+              ? (dueHasClock(_due, explicit: _dueHasTime)
+                    ? _mdhm(_due!)
+                    : _md(_due!))
               : l.composerUnset,
           tone: dueOn ? ds.warn : null,
           filled: dueOn,
@@ -1331,6 +1546,10 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           // A series keeps its deadline inside the recurrence spec, so the
           // row stays read-only there instead of promising a write it refuses.
           onTap: _scheduling && _isRecurring(_boundTodo) ? null : _pickDue,
+          onClear: _due == null || (_scheduling && _isRecurring(_boundTodo))
+              ? null
+              : _clearDue,
+          clearTooltip: l.clearDeadline,
         ),
         _FieldRow(
           key: const ValueKey('a2-composer-plan'),
@@ -1386,6 +1605,110 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
               _pickCustomSlot();
             }
           },
+        ),
+      ],
+    );
+  }
+
+  // ------------------------------------------------- §6.5 inline expansion
+
+  /// The rest of the same draft: notes, tags, attachments and the repeat rule
+  /// of whichever kind is being drafted. Everything here is still a draft —
+  /// nothing is written until the primary button is pressed.
+  Widget _moreFields(
+    DsColors ds,
+    AppLocalizations l,
+    List<Calendar> calendars,
+  ) {
+    final label = TextStyle(
+      fontSize: 12,
+      height: 1.4,
+      fontWeight: FontWeight.w600,
+      color: ds.ink3,
+      fontFamilyFallback: AppTypography.fallback,
+    );
+    // An event draft may repeat, but the event form rejects a repeating
+    // series that names no calendar: offer only live calendars here and fall
+    // back to the Default Calendar exactly like the event save does.
+    final liveCalendars = [
+      for (final calendar in calendars)
+        if (calendar.isActive) calendar,
+    ];
+    final repeatCalendarId =
+        _calendarId ?? defaultCalendarIdOf(liveCalendars);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 10),
+        Text(l.notes, style: label),
+        const SizedBox(height: 6),
+        Container(
+          constraints: const BoxConstraints(minHeight: 64),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: ds.surface,
+            border: Border.all(color: ds.line),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: TextField(
+            key: const ValueKey('a2-composer-notes-field'),
+            controller: _notes,
+            minLines: 2,
+            maxLines: 5,
+            cursorColor: ds.primary,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.5,
+              color: ds.ink,
+              fontFamilyFallback: AppTypography.fallback,
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: EdgeInsets.zero,
+              hintText: l.notesHint,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(l.tags, style: label),
+        const SizedBox(height: 4),
+        TagChips(
+          parentType: _creatingEvent ? 'event' : 'todo',
+          selectedIds: _tagIds,
+          onSelectedIdsChanged: _setTagIds,
+        ),
+        const SizedBox(height: 10),
+        RepeatRow(
+          rrule: _rrule,
+          anchorDate: _repeatAnchor,
+          anchorLabel: null,
+          needsDate: _repeatAnchor == null,
+          onChanged: _setRrule,
+          startDate: _creatingEvent ? null : _todoStartDate,
+          onStartDateChanged: _creatingEvent
+              ? null
+              : (value) => setState(() {
+                  _todoStartDate = value;
+                  if (value == null) _todoRrule = null;
+                }),
+        ),
+        if (_creatingEvent && repeatCalendarId != null)
+          DsSettingRow(
+            label: l.calendarField,
+            value: (liveCalendars
+                        .where((calendar) => calendar.id == repeatCalendarId)
+                        .firstOrNull)
+                    ?.name ??
+                '',
+            onTap: _pickCalendar,
+          ),
+        AttachmentList(
+          parentType: _creatingEvent ? 'event' : 'todo',
+          draft: _attachments,
+          onDraftChanged: _setAttachments,
         ),
       ],
     );
@@ -1518,6 +1841,8 @@ class _FieldRow extends StatelessWidget {
     this.filled = false,
     this.fillColor,
     this.onTap,
+    this.onClear,
+    this.clearTooltip,
   });
 
   final IconData icon;
@@ -1527,6 +1852,11 @@ class _FieldRow extends StatelessWidget {
   final bool filled;
   final Color? fillColor;
   final VoidCallback? onTap;
+
+  /// Shown only when the field has a value: the way back to "unset" has to
+  /// exist or the only way to remove a deadline is to close the sheet.
+  final VoidCallback? onClear;
+  final String? clearTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -1567,6 +1897,26 @@ class _FieldRow extends StatelessWidget {
               ),
             ),
           ),
+          if (onClear != null) ...[
+            const SizedBox(width: 2),
+            Semantics(
+              button: true,
+              label: clearTooltip ?? label,
+              child: InkWell(
+                key: ValueKey('a2-composer-clear-field'),
+                onTap: onClear,
+                borderRadius: BorderRadius.circular(4),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    CupertinoIcons.xmark_circle_fill,
+                    size: 14,
+                    color: color,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

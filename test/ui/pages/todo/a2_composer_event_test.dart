@@ -13,6 +13,7 @@ import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/pages/todo/a2_composer.dart';
+import 'package:dayspark/ui/widgets/tag_chips.dart';
 
 Widget _app(AppDatabase db, Widget child) {
   return ProviderScope(
@@ -266,7 +267,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('the full-form exit sends an event draft to the event form', (
+  testWidgets('an event draft expands to its own form, not the todo one', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -319,6 +320,8 @@ void main() {
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
 
+    // §6.5: the event draft expands in place. Both full forms are forbidden,
+    // and the todo one was the actual bug — it created a todo behind the user.
     await tester.tap(
       find.descendant(
         of: find.byType(A2ComposerSheet),
@@ -327,20 +330,19 @@ void main() {
     );
     await _settle(tester);
 
-    // The event draft must land on the event form; sending it to /todo/new
-    // created a todo the user never asked for.
-    expect(router.state.uri.path, '/event/new');
-    expect(find.text('event form'), findsOneWidget);
+    expect(router.state.uri.path, '/');
+    expect(find.text('event form'), findsNothing);
+    expect(find.text('todo form'), findsNothing);
+    expect(find.byType(TagChips), findsOneWidget);
+    // The event's own fields stay the event's fields.
+    expect(find.byKey(const ValueKey('a2-composer-location')), findsOneWidget);
     expect(
-      router.state.uri.queryParameters['start'],
-      '${DateTime(2026, 10, 17, 14).millisecondsSinceEpoch}',
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('a2-composer-location')))
+          .controller
+          ?.text,
+      'Hangzhou',
     );
-    expect(
-      router.state.uri.queryParameters['end'],
-      '${DateTime(2026, 10, 17, 15).millisecondsSinceEpoch}',
-    );
-    expect(router.state.uri.queryParameters['summary'], 'Offsite');
-    expect(router.state.uri.queryParameters['location'], 'Hangzhou');
 
     await _unmount(tester);
   });
@@ -393,4 +395,127 @@ void main() {
 
     await _unmount(tester);
   });
+  testWidgets('a tag picked in the expansion lands on the row', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await db
+        .into(db.tags)
+        .insert(TagsCompanion.insert(name: 'Deep work'));
+    await tester.pumpWidget(
+      _app(
+        db,
+        A2ComposerSheet(
+          contextDate: day,
+          initialKind: ComposerKind.event,
+          initialStart: DateTime(2026, 10, 17, 9),
+          initialEnd: DateTime(2026, 10, 17, 10),
+        ),
+      ),
+    );
+    await _settle(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Design review',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('a2-composer-more')));
+    await _settle(tester);
+
+    // §6.5: tags are part of the same draft. The tag chips toggle the draft;
+    // the association is written when Save commits the object.
+    await tester.tap(find.text('Deep work'));
+    await tester.pump();
+
+    await tester.tap(find.byType(FilledButton));
+    await _settle(tester);
+
+    final event = (await db.select(db.events).get()).single;
+    final links = await db.select(db.eventTags).get();
+    final tag = (await db.select(db.tags).get()).single;
+    expect(links, hasLength(1));
+    expect(links.single.eventId, event.id);
+    expect(links.single.tagId, tag.id);
+
+    await _unmount(tester);
+  });
+
+  testWidgets('an event repeats only when its expansion says so', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _app(
+        db,
+        A2ComposerSheet(
+          contextDate: day,
+          initialKind: ComposerKind.event,
+          initialStart: DateTime(2026, 10, 17, 9),
+          initialEnd: DateTime(2026, 10, 17, 10),
+        ),
+      ),
+    );
+    await _settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Standup',
+    );
+    await tester.pump();
+
+    // Without a repeat rule the event is one row and carries no RRULE.
+    await tester.tap(find.byType(FilledButton));
+    await _settle(tester);
+    final event = (await db.select(db.events).get()).single;
+    expect(event.rrule, isNull);
+
+    await _unmount(tester);
+  });
+
+  testWidgets('an all-day end picked before the start is stored on the start', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _app(
+        db,
+        A2ComposerSheet(
+          contextDate: day,
+          initialKind: ComposerKind.event,
+          initialStart: DateTime(2026, 10, 17, 9),
+          initialEnd: DateTime(2026, 10, 17, 10),
+        ),
+      ),
+    );
+    await _settle(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Offsite',
+    );
+    await tester.pump();
+    await tester.tap(find.byType(Switch));
+    await _settle(tester);
+    // Same-day all-day event: the promise names one day, stored as the next
+    // midnight, so the last day it covers is the start day itself.
+    expect(find.textContaining('10/17 · All day'), findsOneWidget);
+
+    await tester.tap(find.byType(FilledButton));
+    await _settle(tester);
+    final event = (await db.select(db.events).get()).single;
+    expect(event.startDt, DateTime(2026, 10, 17));
+    expect(event.endDt, DateTime(2026, 10, 18));
+
+    await _unmount(tester);
+  });
+
 }

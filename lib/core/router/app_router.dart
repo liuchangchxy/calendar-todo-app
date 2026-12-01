@@ -432,6 +432,10 @@ abstract final class AppRouter {
               final start = state.uri.queryParameters['start'];
               final end = state.uri.queryParameters['end'];
               final due = state.uri.queryParameters['due'];
+              // §5.5: the deadline kind is explicit, never inferred from a
+              // 00:00 clock. ``due`` alone means a date-only deadline.
+              final dueWithTime =
+                  state.uri.queryParameters['dueHasTime'] == 'true';
               // A malformed link yields nothing, not 1970: an empty field is
               // honest, a fabricated date is not.
               DateTime? parse(String? value) {
@@ -448,6 +452,7 @@ abstract final class AppRouter {
                   parentId: parentId,
                   source: state.uri.queryParameters['source'],
                   initialDueDate: parse(due),
+                  initialDueHasTime: due == null ? null : dueWithTime,
                   initialExecutionStart: parse(start),
                   initialExecutionEnd: parse(end),
                   initialSummary: state.uri.queryParameters['summary'],

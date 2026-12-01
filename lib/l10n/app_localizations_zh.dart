@@ -148,6 +148,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get calendar => '日历';
 
   @override
+  String get calendarsShown => '显示哪些日历';
+
+  @override
+  String get allCalendarsShown => '全部日历';
+
+  @override
   String get todos => '待办';
 
   @override
@@ -2336,6 +2342,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get composerOptional => '可选';
+
+  @override
+  String get composerMore => '更多';
+
+  @override
+  String get composerDetails => '更多信息';
 
   @override
   String get previousDay => '前一天';

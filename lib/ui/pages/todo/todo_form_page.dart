@@ -159,6 +159,7 @@ class TodoFormPage extends ConsumerStatefulWidget {
     this.parentId,
     this.source,
     this.initialDueDate,
+    this.initialDueHasTime,
     this.initialExecutionStart,
     this.initialExecutionEnd,
     this.initialSummary,
@@ -171,6 +172,10 @@ class TodoFormPage extends ConsumerStatefulWidget {
   /// Visible prefill from a context that explicitly carries a date. It is
   /// shown as an editable deadline row, never written silently.
   final DateTime? initialDueDate;
+
+  /// Whether [initialDueDate] carries a clock (§5.5). Null falls back to the
+  /// legacy midnight test for callers that only have a bare DateTime.
+  final bool? initialDueHasTime;
 
   /// Set when the form was opened from a calendar slot: the new todo arrives
   /// already scheduled there, in one save instead of create-then-schedule.
@@ -246,7 +251,10 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
         _executions = [DraftExecution(start: start, end: end)];
       }
       _deadline = widget.initialDueDate;
-      _deadlineHasTime = dueHasClock(widget.initialDueDate);
+      _deadlineHasTime = dueHasClock(
+        widget.initialDueDate,
+        explicit: widget.initialDueHasTime,
+      );
       final summary = widget.initialSummary;
       if (summary != null && summary.isNotEmpty) {
         _summaryController.text = summary;

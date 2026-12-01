@@ -418,7 +418,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
         ? formatDeadline(context, start)
         : DateFormatters.formatTime(start);
     final right = live.isAllDay
-        ? formatDeadline(context, end)
+        ? formatDeadline(context, end.subtract(const Duration(days: 1)))
         : DateFormatters.formatTime(end);
     final timeStyle = AppTypography.small.copyWith(
       color: ds.faint,
@@ -508,8 +508,10 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
         _PaneFieldRow(
           label: l.endTime,
           height: rowHeight,
+          // The row shows the last day the all-day event covers, not the
+          // exclusive midnight it is stored as.
           value: live.isAllDay
-              ? formatDeadline(context, endValue)
+              ? formatDeadline(context, endValue.subtract(const Duration(days: 1)))
               : formatMoment(context, endValue),
           onTap: readOnly ? null : () => _pickBoundary(live, isStart: false),
           showChevron: !readOnly,
@@ -1191,8 +1193,15 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
     required bool isStart,
   }) async {
     final current = isStart ? live.seriesStart : live.seriesEnd;
+    // An all-day end is displayed as its last covered day, so the picker opens
+    // on that day; the pick is stored as the exclusive next midnight. Storing
+    // the picked midnight verbatim would show a last day one earlier than the
+    // one the user chose.
+    final pickerInitial = live.isAllDay && !isStart
+        ? current.subtract(const Duration(days: 1))
+        : current;
     final picked = live.isAllDay
-        ? await pickDeadline(context, initial: current)
+        ? await pickDeadline(context, initial: pickerInitial)
         : await pickDateTime(context, initial: current);
     if (picked == null || !mounted) return;
     if (isStart) {
@@ -1201,6 +1210,12 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
           ? const Duration(hours: 1)
           : length;
       await _saveSchedule(live, start: picked, end: picked.add(span));
+    } else if (live.isAllDay) {
+      await _saveSchedule(
+        live,
+        end: DateTime(picked.year, picked.month, picked.day)
+            .add(const Duration(days: 1)),
+      );
     } else {
       await _saveSchedule(live, end: picked);
     }

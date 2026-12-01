@@ -20,6 +20,7 @@ import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark/domain/records/writers/todo_writer.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/pages/todo/a2_composer.dart';
+import 'package:dayspark/ui/widgets/tag_chips.dart';
 
 Widget _app(
   AppDatabase db,
@@ -385,7 +386,7 @@ void main() {
     },
   );
 
-  testWidgets('create mode "…" still carries the chosen slot to the form', (
+  testWidgets('"…" expands the same draft in place, never a second form', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -428,6 +429,8 @@ void main() {
     await tester.tap(find.text('14:00–15:00'));
     await tester.pump();
 
+    // §6.5: "More" only expands the one draft. Pushing a second Full Form is
+    // forbidden, and it also dropped the slot the user had already picked.
     await tester.tap(
       find.descendant(
         of: find.byType(A2ComposerSheet),
@@ -436,16 +439,23 @@ void main() {
     );
     await _settle(tester);
 
-    expect(router.state.uri.path, '/todo/new');
+    expect(router.state.uri.path, '/');
+    expect(find.text('full form'), findsNothing);
     expect(
-      router.state.uri.queryParameters['start'],
-      '${DateTime(2026, 10, 17, 14).millisecondsSinceEpoch}',
+      find.byKey(const ValueKey('a2-composer-notes-field')),
+      findsOneWidget,
     );
+    expect(find.byType(TagChips), findsOneWidget);
     expect(
-      router.state.uri.queryParameters['end'],
-      '${DateTime(2026, 10, 17, 15).millisecondsSinceEpoch}',
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('a2-composer-title')))
+          .controller
+          ?.text,
+      'Weekly review',
     );
-    expect(router.state.uri.queryParameters['summary'], 'Weekly review');
+    await tester.tap(find.byKey(const ValueKey('a2-composer-more')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('a2-composer-notes-field')), findsNothing);
 
     await _unmount(tester);
   });
@@ -821,7 +831,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('the notes row opens the full form with the typed title', (
+  testWidgets('notes typed in the expansion are saved with the todo', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -830,13 +840,7 @@ void main() {
 
     final router = GoRouter(
       initialLocation: '/',
-      routes: [
-        _openComposerRoute(),
-        GoRoute(
-          path: '/todo/new',
-          builder: (_, __) => const Scaffold(body: Text('full form')),
-        ),
-      ],
+      routes: [_openComposerRoute()],
     );
     await tester.pumpWidget(_routerApp(db, router));
     await _settle(tester);
@@ -849,12 +853,22 @@ void main() {
     );
     await tester.pump();
 
-    // The row used to be a dead cell: it painted like a field but did nothing.
-    await tester.tap(find.byKey(const ValueKey('a2-composer-notes')));
+    // The notes row used to be a dead cell, then a jump to a second form.
+    // §6.5 says it expands the same draft, and the text has to reach the row.
+    await tester.tap(find.byKey(const ValueKey('a2-composer-more')));
+    await _settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-notes-field')),
+      'Bring the slides',
+    );
+    await tester.pump();
+
+    await tester.tap(find.byType(FilledButton));
     await _settle(tester);
 
-    expect(router.state.uri.path, '/todo/new');
-    expect(router.state.uri.queryParameters['summary'], 'Weekly review');
+    final todo = (await db.select(db.todos).get()).single;
+    expect(todo.summary, 'Weekly review');
+    expect(todo.description, 'Bring the slides');
 
     await _unmount(tester);
   });
@@ -1285,6 +1299,173 @@ void main() {
     expect(find.byType(A2ComposerSheet), findsNothing);
     expect(container.read(viewedDateProvider), DateTime(2026, 10, 17));
     expect(find.text('Plan to 10/17'), findsOneWidget);
+
+    await _unmount(tester);
+  });
+
+  testWidgets('a date-only deadline stores its kind, not a midnight guess', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_app(db, A2ComposerSheet(contextDate: day)));
+    await _settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Renew the licence',
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
+    await _settle(tester);
+    await tester.tap(find.text('17'));
+    await tester.pump();
+    await tester.tap(find.text('OK'));
+    await _settle(tester);
+    await tester.tap(find.text('Date only'));
+    await _settle(tester);
+
+    await tester.tap(find.byType(FilledButton));
+    await _settle(tester);
+
+    final todo = (await db.select(db.todos).get()).single;
+    expect(todo.dueDate, DateTime(2026, 10, 17));
+    expect(
+      todo.dueHasTime,
+      isFalse,
+      reason: '§5.5: the picker said date-only; the row must record that',
+    );
+
+    await _unmount(tester);
+  });
+
+  testWidgets('a deadline with a clock records the date-time kind', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_app(db, A2ComposerSheet(contextDate: day)));
+    await _settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Call the bank',
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
+    await _settle(tester);
+    await tester.tap(find.text('17'));
+    await tester.pump();
+    await tester.tap(find.text('OK'));
+    await _settle(tester);
+    // "Add time" opens a date+time sheet that itself asks for a date first;
+    // stepping the time wheel is not required to prove the kind, confirming
+    // the proposed 18:00 is.
+    await tester.tap(find.text('Add time'));
+    await _settle(tester);
+    await tester.tap(find.text('17'));
+    await tester.pump();
+    await tester.tap(find.text('OK'));
+    await _settle(tester);
+    await tester.tap(find.text('OK').last);
+    await _settle(tester);
+
+    await tester.tap(find.byType(FilledButton));
+    await _settle(tester);
+
+    final todo = (await db.select(db.todos).get()).single;
+    expect(todo.dueHasTime, isTrue);
+    expect(todo.dueDate!.hour, 18);
+
+    await _unmount(tester);
+  });
+
+  testWidgets('the deadline can be cleared, along with its kind', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_app(db, A2ComposerSheet(contextDate: day)));
+    await _settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Read the report',
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
+    await _settle(tester);
+    await tester.tap(find.text('17'));
+    await tester.pump();
+    await tester.tap(find.text('OK'));
+    await _settle(tester);
+    await tester.tap(find.text('Date only'));
+    await _settle(tester);
+
+    // The value is there; the clear control is the way back to "unset". It
+    // sits inside the row's own hit target, so press it by its position in
+    // the row rather than by relying on Tooltip building in a test.
+    await tester.tap(
+      find.byIcon(CupertinoIcons.xmark_circle_fill).first,
+    );
+    await _settle(tester);
+    expect(find.text('Not set'), findsOneWidget);
+
+    await tester.tap(find.byType(FilledButton));
+    await _settle(tester);
+
+    final todo = (await db.select(db.todos).get()).single;
+    expect(todo.dueDate, isNull);
+    expect(todo.dueHasTime, isNull);
+
+    await _unmount(tester);
+  });
+
+  testWidgets('a todo reminder is kept apart from the event draft', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_app(db, A2ComposerSheet(contextDate: day)));
+    await _settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Pack the bag',
+    );
+    await tester.pump();
+
+    // A todo reminder needs an anchor; the slot provides one.
+    await tester.tap(find.byKey(const ValueKey('a2-composer-plan')));
+    await tester.pump();
+    await tester.tap(find.text('09:00–10:00'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('a2-composer-reminder')));
+    await _settle(tester);
+    await tester.tap(find.text('30 min before').last);
+    await _settle(tester);
+
+    // Switch to an event draft and give that one a different reminder.
+    await tester.tap(find.text('Events').last);
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('a2-composer-reminder')));
+    await _settle(tester);
+    await tester.tap(find.text('On time').last);
+    await _settle(tester);
+    expect(find.text('On time'), findsOneWidget);
+
+    // Back to the todo: its own reminder is still the one it had.
+    await tester.tap(find.text('Tasks').last);
+    await _settle(tester);
+    expect(find.text('30 min before'), findsOneWidget);
+    expect(find.text('On time'), findsNothing);
 
     await _unmount(tester);
   });

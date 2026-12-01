@@ -365,6 +365,18 @@ abstract class AppLocalizations {
   /// **'Calendar'**
   String get calendar;
 
+  /// No description provided for @calendarsShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Calendars shown'**
+  String get calendarsShown;
+
+  /// No description provided for @allCalendarsShown.
+  ///
+  /// In en, this message translates to:
+  /// **'All calendars'**
+  String get allCalendarsShown;
+
   /// No description provided for @todos.
   ///
   /// In en, this message translates to:
@@ -4420,6 +4432,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Optional'**
   String get composerOptional;
+
+  /// No description provided for @composerMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get composerMore;
+
+  /// No description provided for @composerDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get composerDetails;
 
   /// No description provided for @previousDay.
   ///

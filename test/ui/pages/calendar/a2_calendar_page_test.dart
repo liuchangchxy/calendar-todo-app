@@ -812,4 +812,65 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
+  testWidgets('the calendar filter hides a calendar without changing the object', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final page = A2CalendarPage(
+      events: [
+        CalendaEventAdapter(
+          drifId: 1,
+          calendarId: 1,
+          title: 'Personal errand',
+          start: DateTime(2026, 11, 15, 10),
+          end: DateTime(2026, 11, 15, 11),
+        ),
+        CalendaEventAdapter(
+          drifId: 2,
+          calendarId: 2,
+          title: 'Work review',
+          start: DateTime(2026, 11, 15, 14),
+          end: DateTime(2026, 11, 15, 15),
+        ),
+      ],
+      allocations: const [],
+      deadlines: const [],
+    );
+    await tester.pumpWidget(_app(page, db: db));
+    await _settle(tester);
+
+    // The page needs the calendars for the filter rows; the database seeded
+    // the default one and the extra "Work" row in setUp.
+    final workId = (await (db.select(
+      db.calendars,
+    )..where((row) => row.name.equals('Work'))).getSingle()).id;
+    expect(find.text('Personal errand'), findsOneWidget);
+    expect(find.text('Work review'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('calendar-filter')));
+    await _settle(tester);
+
+    await tester.tap(find.byKey(ValueKey('calendar-filter-$workId')));
+    await _settle(tester);
+    await tester.tap(find.text('OK').last);
+    await _settle(tester);
+
+    // Visibility only: the Work event is no longer drawn, and the filter
+    // state says which calendar it hid — it never touched the row itself.
+    expect(find.text('Work review'), findsNothing);
+    expect(find.text('Personal errand'), findsOneWidget);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(A2CalendarPage)),
+    );
+    expect(container.read(hiddenCalendarIdsProvider), {workId});
+
+    // Unmount like every other case here: disposing the provider stops the
+    // calendar stream, and the pump after it drains the stream's close timer.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
 }

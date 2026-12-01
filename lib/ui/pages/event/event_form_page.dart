@@ -517,8 +517,15 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
     final current = isStart ? _start : _end;
     // An all-day event has no clock time, so asking for one would be a
     // question the user has already answered.
+    // An all-day end is displayed as the last day it covers; the picker must
+    // open on that day, and the chosen day is stored as the exclusive next
+    // midnight. Asking for the exclusive boundary (00:00 of the day after)
+    // and then storing it back verbatim would show a different last day than
+    // the one the user tapped.
+    final pickerInitial =
+        _isAllDay && !isStart ? current.subtract(const Duration(days: 1)) : current;
     final picked = _isAllDay
-        ? await pickDeadline(context, initial: current)
+        ? await pickDeadline(context, initial: pickerInitial)
         : await pickDateTime(context, initial: current);
     if (picked == null || !mounted) return;
     setState(() {
@@ -532,6 +539,9 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
               ? const Duration(hours: 1)
               : length,
         );
+      } else if (_isAllDay) {
+        _end = DateTime(picked.year, picked.month, picked.day)
+            .add(const Duration(days: 1));
       } else {
         _end = picked;
       }
@@ -816,8 +826,13 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
               ),
               DsSettingRow(
                 label: l.endTime,
+                // An all-day row's end is the last day it covers, so it
+                // cannot print the exclusive midnight it is stored as.
                 value: _isAllDay
-                    ? formatDeadline(context, _end)
+                    ? formatDeadline(
+                        context,
+                        _end.subtract(const Duration(days: 1)),
+                      )
                     : formatMoment(context, _end),
                 onTap: () => _pickBoundary(false),
               ),

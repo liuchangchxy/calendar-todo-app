@@ -403,6 +403,20 @@ Future<void> restoreEventGuarded(
   );
 }
 
+/// Overridable calendar probe, so a test can make the read hang or throw
+/// without a real slow database. Production uses [_checkCalendar].
+final trashCalendarCheckProvider = Provider<TrashCalendarCheck>((ref) {
+  return (db, calendarId) async {
+    final check = await _checkCalendar(db, calendarId);
+    return check.exists;
+  };
+});
+
+typedef TrashCalendarCheck = Future<bool> Function(
+  AppDatabase db,
+  int calendarId,
+);
+
 /// One guarded restore for both object kinds.
 ///
 /// The calendar check reads the database row directly instead of a stream
@@ -425,30 +439,41 @@ Future<void> _restoreOntoLiveCalendar(
   // never verified, which is the bypass this guard exists to prevent. It is
   // also not a reason to spin forever, so the read is bounded and its failure
   // is the error the row reports.
-  final _CalendarCheck check;
+  final bool exists;
   try {
-    check = await _checkCalendar(db, calendarId).timeout(
-      const Duration(seconds: 2),
-    );
+    exists = await ref
+        .read(trashCalendarCheckProvider)(db, calendarId)
+        .timeout(const Duration(seconds: 2));
   } catch (error) {
     debugPrint('restore: calendar check failed: $error');
     throw StateError('restore: calendar could not be verified');
   }
-  if (check.exists) {
+  if (exists) {
     await restore();
     return;
   }
-  final live = check.others;
+  // The target is gone; the replacement has to be a live calendar. Reading
+  // them here is the same read the check already made, so it cannot disagree.
+  final live = await _liveCalendars(db).timeout(const Duration(seconds: 2));
   if (!context.mounted) return;
   if (live.isEmpty) {
     // Nothing to move the object onto: restoring it would recreate the same
     // broken reference, so the caller's error message is the right answer.
     throw StateError('restore: no calendar exists to receive the object');
   }
+  // A lone calendar is not a choice. Opening a picker with one option states
+  // an obvious fact as a question; moving the object there directly is the
+  // same result the picker would produce, with no tap added.
+  final liveDefault = defaultCalendarOf(live);
+  if (live.length == 1) {
+    await reassign(live.single.id);
+    await restore();
+    return;
+  }
   final picked = await pickCalendar(
     context,
     ref,
-    selectedId: defaultCalendarIdOf(live) ?? live.first.id,
+    selectedId: liveDefault?.id ?? live.first.id,
   );
   if (picked == null) return;
   await reassign(picked);
@@ -472,8 +497,10 @@ Future<_CalendarCheck> _checkCalendar(
     db.calendars,
   )..where((row) => row.id.equals(calendarId))).getSingleOrNull();
   if (target != null) return const _CalendarCheck(true, <Calendar>[]);
-  final live = await (db.select(
-    db.calendars,
-  )..where((row) => row.isActive.equals(true))).get();
-  return _CalendarCheck(false, live);
+  return _CalendarCheck(false, await _liveCalendars(db));
 }
+
+/// The calendars still open to receive a restored object.
+Future<List<Calendar>> _liveCalendars(AppDatabase db) => (db.select(
+  db.calendars,
+)..where((row) => row.isActive.equals(true))).get();

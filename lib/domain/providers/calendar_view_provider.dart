@@ -16,6 +16,14 @@ final viewedDateProvider = StateProvider<DateTime>((ref) {
   return DateTime(now.year, now.month, now.day);
 });
 
+/// §9.5 — which calendars the Calendar *browse* draws.
+///
+/// Visibility only: the set changes nothing about ownership, about what a new
+/// object defaults to, or about what Search finds. An empty set means every
+/// calendar is visible (the default), so a device that has never opened the
+/// filter draws everything.
+final hiddenCalendarIdsProvider = StateProvider<Set<int>>((ref) => const {});
+
 final calendarViewModeProvider =
     StateNotifierProvider<CalendarViewModeNotifier, CalendarViewMode>(
   (ref) => CalendarViewModeNotifier(),

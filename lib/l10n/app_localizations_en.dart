@@ -148,6 +148,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calendar => 'Calendar';
 
   @override
+  String get calendarsShown => 'Calendars shown';
+
+  @override
+  String get allCalendarsShown => 'All calendars';
+
+  @override
   String get todos => 'Tasks';
 
   @override
@@ -2360,6 +2366,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get composerOptional => 'Optional';
+
+  @override
+  String get composerMore => 'More';
+
+  @override
+  String get composerDetails => 'Details';
 
   @override
   String get previousDay => 'Previous day';

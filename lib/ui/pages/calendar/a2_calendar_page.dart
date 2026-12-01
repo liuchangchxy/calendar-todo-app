@@ -11,6 +11,8 @@ import 'package:dayspark/data/local/database/app_database.dart'
     show Calendar, Todo;
 import 'package:dayspark/domain/models/calendar_event_adapter.dart';
 import 'package:dayspark/domain/providers/calendar_view_provider.dart';
+import 'package:dayspark/domain/providers/events_provider.dart'
+    show calendarsProvider;
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
@@ -65,6 +67,46 @@ class A2CalendarPage extends ConsumerStatefulWidget {
 }
 
 class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
+  /// §9.5: the filter narrows what the browse draws and nothing else. It is
+  /// applied at the point the page hands data to the views, so every mode
+  /// (month / week / day / agenda) sees the same set.
+  ({List<CalendaEventAdapter> events,
+   List<TaskAllocationCalendarItem> allocations,
+   List<CalendarDeadline> deadlines}) _visible(
+    Set<int> hidden,
+  ) {
+    if (hidden.isEmpty) {
+      return (
+        events: widget.events,
+        allocations: widget.allocations,
+        deadlines: widget.deadlines,
+      );
+    }
+    return (
+      events: [
+        for (final event in widget.events)
+          if (!hidden.contains(event.calendarId)) event,
+      ],
+      allocations: [
+        for (final item in widget.allocations)
+          if (!hidden.contains(item.todo.calendarId)) item,
+      ],
+      // A deadline is a constraint on a todo, not an object with a calendar
+      // colour; hiding its calendar must hide it too or the filter lies.
+      deadlines: [
+        for (final deadline in widget.deadlines)
+          if (!hidden.contains(_deadlineCalendar(deadline))) deadline,
+      ],
+    );
+  }
+
+  int? _deadlineCalendar(CalendarDeadline deadline) {
+    for (final item in widget.allocations) {
+      if (item.todo.id == deadline.todoId) return item.todo.calendarId;
+    }
+    return null;
+  }
+
   void _setBrowse(DateTime value) {
     final day = calDayOf(value);
     if (calSameDay(day, ref.read(viewedDateProvider))) return;
@@ -187,6 +229,94 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
     }
   }
 
+  /// §9.5: a browse-visibility filter. It never edits a calendar, never
+  /// changes which calendar a new object lands in, and never hides anything
+  /// from Search — unchecking a calendar only stops drawing it on the grid.
+  Future<void> _openCalendarFilter() async {
+    final l = AppLocalizations.of(context)!;
+    final calendars = ref.read(calendarsProvider).valueOrNull ?? const [];
+    // Toggle visibility right here: keeping the state in a provider is what
+    // makes the last sheet state stick even when the sheet is dismissed with
+    // Esc, the barrier, or the × — the row already changed what is drawn.
+    await showDsSheet<void>(
+      context: context,
+      title: l.calendarsShown,
+      actions: [
+        const Spacer(),
+        DsButton(
+          label: l.allCalendarsShown,
+          tone: DsButtonTone.ghost,
+          onPressed: () =>
+              ref.read(hiddenCalendarIdsProvider.notifier).state = const {},
+        ),
+        const SizedBox(width: 8),
+        DsButton(
+          label: l.ok,
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+      ],
+      body: Consumer(
+        builder: (ctx, r, _) {
+          final hidden = r.watch(hiddenCalendarIdsProvider);
+          // A device that has never opened the filter has not subscribed to
+          // the calendar stream yet; read it here so the sheet lists what
+          // exists instead of an empty body.
+          final live = r.watch(calendarsProvider).valueOrNull ?? calendars;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final calendar in live)
+                DsSettingRow(
+                  key: ValueKey('calendar-filter-${calendar.id}'),
+                  label: calendar.name,
+                  selected: !hidden.contains(calendar.id),
+                  trailing: !hidden.contains(calendar.id)
+                      ? Icon(
+                          CupertinoIcons.checkmark,
+                          size: 17,
+                          color: ctx.ds.primary,
+                        )
+                      : null,
+                  onTap: () {
+                    final next = {...hidden};
+                    if (!next.remove(calendar.id)) next.add(calendar.id);
+                    r.read(hiddenCalendarIdsProvider.notifier).state = next;
+                  },
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _filterAction(AppLocalizations l, {required int hiddenCount}) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        A2IconAction(
+          key: const ValueKey('calendar-filter'),
+          icon: CupertinoIcons.slider_horizontal_3,
+          tooltip: l.calendarsShown,
+          onPressed: _openCalendarFilter,
+        ),
+        if (hiddenCount > 0)
+          Positioned(
+            right: 10,
+            top: 8,
+            child: Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: context.ds.primary,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   void _setMode(CalendarViewMode mode) {
     if (ref.read(calendarViewModeProvider) == mode) return;
     ref.read(calendarViewModeProvider.notifier).setViewMode(mode);
@@ -258,13 +388,14 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
     _setMode(CalendarViewMode.day);
   }
 
-  Widget _agenda({bool showDayView = true}) {
+  Widget _agenda({bool showDayView = true, Set<int> hidden = const {}}) {
+    final shown = _visible(hidden);
     return CalendarAgenda(
       day: ref.watch(viewedDateProvider),
       now: ref.watch(calendarNowProvider)(),
-      events: widget.events,
-      allocations: widget.allocations,
-      deadlines: widget.deadlines,
+      events: shown.events,
+      allocations: shown.allocations,
+      deadlines: shown.deadlines,
       calendarNames: {
         for (final calendar
             in ref.watch(calendarsProvider).valueOrNull ?? const <Calendar>[])
@@ -381,6 +512,9 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
     final browse = ref.watch(viewedDateProvider);
     final now = ref.watch(calendarNowProvider)();
     final calendars = ref.watch(calendarsProvider).valueOrNull ?? <Calendar>[];
+    // §9.5: visibility only. The page draws the visible set; the objects and
+    // their calendars are untouched, and creation still defaults to Default.
+    final hidden = ref.watch(hiddenCalendarIdsProvider);
     final names = {
       for (final calendar in calendars) calendar.id: calendar.name,
     };
@@ -391,8 +525,14 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
         weekStart.add(Duration(days: index)),
     ];
     final page = isWorkspaceLayout(context)
-        ? _desktop(l, locale, mode, browse, now, names, weekStart, days)
-        : _phone(l, locale, mode, browse, now, names, weekStart, days);
+        ? _desktop(
+            l, locale, mode, browse, now, names, weekStart, days,
+            hidden: hidden,
+          )
+        : _phone(
+            l, locale, mode, browse, now, names, weekStart, days,
+            hidden: hidden,
+          );
     final compose = widget.onCompose;
     if (compose == null) return page;
     return Column(
@@ -416,14 +556,16 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
     DateTime now,
     Map<int, String> names,
     DateTime weekStart,
-    List<DateTime> days,
-  ) {
+    List<DateTime> days, {
+    Set<int> hidden = const {},
+  }) {
     final (title, subtitle) = _header(l, locale, mode, browse, now, weekStart);
     // Two actions, not five. Five icon buttons plus the clock left the title
     // about 100px on a 360dp phone and it ellipsised to "11月9日 …"; the mode
     // trio also had to be re-learned per view. One view menu names all three
     // modes in words, and create stays as its own button.
     final actions = <Widget>[
+      _filterAction(l, hiddenCount: ref.watch(hiddenCalendarIdsProvider).length),
       A2IconAction(
         key: const ValueKey('calendar-view-menu'),
         icon: switch (mode) {
@@ -458,16 +600,16 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
               anchor: browse,
               selected: browse,
               today: calDayOf(now),
-              events: widget.events,
-              allocations: widget.allocations,
-              deadlines: widget.deadlines,
+              events: _visible(hidden).events,
+              allocations: _visible(hidden).allocations,
+              deadlines: _visible(hidden).deadlines,
               onSelectDay: _selectDay,
             ),
           ),
           // §9.3: the click has to update something readable. The Agenda is
           // that something; Day is one explicit tap away.
           const SizedBox(height: 8),
-          Expanded(flex: 2, child: _agenda()),
+          Expanded(flex: 2, child: _agenda(hidden: hidden)),
         ],
       ),
       CalendarViewMode.week => Column(
@@ -485,6 +627,7 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
               now: now,
               names: names,
               dayMode: false,
+              hidden: hidden,
             ),
           ),
         ],
@@ -504,6 +647,7 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
               now: now,
               names: names,
               dayMode: true,
+              hidden: hidden,
             ),
           ),
         ],
@@ -542,8 +686,9 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
     DateTime now,
     Map<int, String> names,
     DateTime weekStart,
-    List<DateTime> days,
-  ) {
+    List<DateTime> days, {
+    Set<int> hidden = const {},
+  }) {
     final ds = context.ds;
     final body = switch (mode) {
       CalendarViewMode.month => Row(
@@ -555,9 +700,9 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
               selected: browse,
               today: calDayOf(now),
               now: now,
-              events: widget.events,
-              allocations: widget.allocations,
-              deadlines: widget.deadlines,
+              events: _visible(hidden).events,
+              allocations: _visible(hidden).allocations,
+              deadlines: _visible(hidden).deadlines,
               calendarNames: names,
               onSelectDay: _setBrowse,
               onSlot: widget.onTimeSlotTapped,
@@ -568,7 +713,7 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
             ),
           ),
           const SizedBox(width: 12),
-          SizedBox(width: 300, child: _agenda()),
+          SizedBox(width: 300, child: _agenda(hidden: hidden)),
         ],
       ),
       CalendarViewMode.week => _timeGrid(
@@ -577,6 +722,7 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
         now: now,
         names: names,
         dayMode: false,
+        hidden: hidden,
       ),
       CalendarViewMode.day => _timeGrid(
         days: [calDayOf(browse)],
@@ -584,6 +730,7 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
         now: now,
         names: names,
         dayMode: true,
+        hidden: hidden,
       ),
     };
     return LayoutBuilder(
@@ -673,6 +820,13 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
             onPressed: () => _shift(1),
           ),
           const Spacer(),
+          _A2HeadIcon(
+            key: const ValueKey('calendar-filter'),
+            icon: CupertinoIcons.slider_horizontal_3,
+            tooltip: l.calendarsShown,
+            onPressed: _openCalendarFilter,
+          ),
+          const SizedBox(width: 6),
           if (planningButton) ...[
             _A2HeadIcon(
               key: const ValueKey('calendar-planning-open'),
@@ -699,14 +853,16 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
     required DateTime now,
     required Map<int, String> names,
     required bool dayMode,
+    Set<int> hidden = const {},
   }) {
+    final shown = _visible(hidden);
     return A2TimeGridView(
       days: days,
       selected: selected,
       now: now,
-      events: widget.events,
-      allocations: widget.allocations,
-      deadlines: widget.deadlines,
+      events: shown.events,
+      allocations: shown.allocations,
+      deadlines: shown.deadlines,
       calendarNames: names,
       dayMode: dayMode,
       onSelectDay: _setBrowse,
