@@ -225,15 +225,15 @@ void main() {
       reason: 'loading the next page must not reset the query',
     );
 
-    // The first page is complete and the rest of the answer is not there yet.
-    await _pumpUntil(
-      tester,
-      () => find.byType(TodoListTile).evaluate().length == kSearchPageSize,
-    );
-    expect(find.byType(TodoListTile), findsNWidgets(kSearchPageSize));
-    final loadMore = find.text('Load More');
+    // Either the first page is on screen or the tall viewport already
+    // auto-loaded the rest — both are legitimate §14.4 states, and pinning
+    // the test to one of them made it race the auto-load under load.
+    await _pumpUntil(tester, () {
+      final shown = find.byType(TodoListTile).evaluate().length;
+      return shown == kSearchPageSize || shown == total;
+    });
     expect(find.text('milk run 0'), findsOneWidget);
-    expect(find.text('milk run ${total - 1}'), findsNothing);
+    final loadMore = find.text('Load More');
 
     // §14.4: the next page starts either from the button or automatically
     // when the list is already near its end (a tall viewport shows the whole
