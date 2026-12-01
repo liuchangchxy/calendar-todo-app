@@ -617,6 +617,47 @@ class AppLocalizationsEn extends AppLocalizations {
   String get restore => 'Restore';
 
   @override
+  String get dataTaskImportDesc => 'Bring events and tasks in from another calendar app.';
+
+  @override
+  String get dataTaskExportDesc => 'Write every calendar to one .ics file for other apps.';
+
+  @override
+  String get dataTaskBackupDesc => 'One file with all data and attachment files, for migration or safekeeping.';
+
+  @override
+  String get dataTaskRestoreDesc => 'Validate a DaySpark backup, review its summary, then restore it here.';
+
+  @override
+  String get restoreBackup => 'Restore DaySpark backup';
+
+  @override
+  String get restoreInvalidFile => 'That file isn\'t a valid DaySpark backup';
+
+  @override
+  String backupExportedAt(String date) {
+    return 'Exported $date';
+  }
+
+  @override
+  String get restoreOlderPackageNote => 'This package predates planning and occurrence state: its scheduled blocks and per-occurrence completions will not be restored.';
+
+  @override
+  String get duplicates => 'Duplicates';
+
+  @override
+  String get failedRows => 'Failed';
+
+  @override
+  String get importDuplicatesNote => 'Duplicates already on this device are skipped, not imported twice.';
+
+  @override
+  String get importedRows => 'Imported';
+
+  @override
+  String get recurringInstances => 'Recurring instances';
+
+  @override
   String get backupRestored => 'Backup merged';
 
   @override
@@ -1765,12 +1806,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get exportAllCalendars => 'Export all calendars';
-
-  @override
-  String get mergeBackup => 'Merge backup';
-
-  @override
-  String get mergeBackupDesc => 'Adds everything from the backup. Items already on this device are updated; nothing is removed.';
 
   @override
   String get accountLoadFailed => 'Couldn\'t load your account.';

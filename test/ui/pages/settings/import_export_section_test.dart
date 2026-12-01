@@ -77,8 +77,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Export is its own row now: no dialog, one tap.
-        await tester.tap(find.text('Export all calendars'));
+        // Export is its own task card now: no dialog, one tap.
+        await tester.tap(find.byKey(const ValueKey('data-task-export-ics')));
         await tester.pumpAndSettle();
 
         // Verify that the web downloader seam was invoked exactly once
@@ -137,7 +137,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Export all calendars'));
+      await tester.tap(find.byKey(const ValueKey('data-task-export-ics')));
       await tester.pumpAndSettle();
 
       expect(recordedDownloads, isEmpty);

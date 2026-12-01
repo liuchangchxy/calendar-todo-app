@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -424,5 +425,121 @@ void main() {
         throwsA(isA<Exception>()),
       );
     });
+  });
+
+  test('planning and per-occurrence completion survive a round trip', () async {
+    final calId = await db.into(db.calendars).insert(
+      CalendarsCompanion.insert(
+        name: 'Personal',
+        syncId: const Value('cal-planning'),
+        isDefault: const Value(true),
+      ),
+    );
+    final todoId = await db.into(db.todos).insert(
+      TodosCompanion.insert(
+        calendarId: calId,
+        summary: 'Weekly review',
+        dueDate: Value(DateTime.utc(2026, 12, 12)),
+        dueHasTime: const Value(false),
+        syncId: const Value('todo-planning'),
+      ),
+    );
+    final allocationId = await db.into(db.taskAllocations).insert(
+      TaskAllocationsCompanion.insert(
+        todoId: Value(todoId),
+        todoSyncId: const Value('todo-planning'),
+        startAt: DateTime.utc(2026, 12, 12, 9),
+        endAt: DateTime.utc(2026, 12, 12, 10),
+        syncId: const Value('allocation-1'),
+      ),
+    );
+    final instanceId = await db.into(db.taskInstanceStates).insert(
+      TaskInstanceStatesCompanion.insert(
+        syncId: 'inst-1',
+        todoSyncId: 'todo-planning',
+        todoId: Value(todoId),
+        occurrenceId: 'v2:DATE:2026-12-12',
+        completedAt: Value(DateTime.utc(2026, 12, 12, 8)),
+      ),
+    );
+
+    final bytes = await service.exportZip();
+    await db.close();
+    db = AppDatabase(NativeDatabase.memory());
+    service = BackupService(db);
+    await service.restoreZip(bytes);
+
+    final restoredTodo = (await db.select(db.todos).get()).single;
+    expect(restoredTodo.dueHasTime, isFalse);
+    // The Default Calendar is configuration, not decoration: losing it
+    // silently re-points every default write after the restore.
+    final restoredCalendar = await (db.select(
+      db.calendars,
+    )..where((c) => c.id.equals(calId))).getSingle();
+    expect(restoredCalendar.isDefault, isTrue);
+
+    final allocations = await db.select(db.taskAllocations).get();
+    expect(allocations, hasLength(1));
+    expect(allocations.single.id, allocationId);
+    expect(allocations.single.startAt, DateTime.utc(2026, 12, 12, 9));
+    expect(allocations.single.endAt, DateTime.utc(2026, 12, 12, 10));
+    expect(allocations.single.syncId, 'allocation-1');
+
+    final instances = await db.select(db.taskInstanceStates).get();
+    expect(instances, hasLength(1));
+    expect(instances.single.id, instanceId);
+    expect(instances.single.occurrenceId, 'v2:DATE:2026-12-12');
+    // Instance timestamps are read back as local DateTime; compare instants.
+    expect(
+      instances.single.completedAt!.toUtc(),
+      DateTime.utc(2026, 12, 12, 8),
+    );
+  });
+
+  test('a summary distinguishes a package that carries planning from one that does not',
+      () async {
+    final calId = await db.into(db.calendars).insert(
+      CalendarsCompanion.insert(name: 'Work'),
+    );
+    await db.into(db.todos).insert(
+      TodosCompanion.insert(calendarId: calId, summary: 'Open item'),
+    );
+    await db.into(db.todos).insert(
+      TodosCompanion.insert(
+        calendarId: calId,
+        summary: 'Done item',
+        status: const Value('COMPLETED'),
+      ),
+    );
+    final bytes = await service.exportZip();
+    final inspected = await service.inspectZip(bytes);
+    expect(inspected.summary.events, 0);
+    expect(inspected.summary.todos, 2);
+    expect(inspected.summary.unfinishedTodos, 1);
+    expect(inspected.summary.coversPlanning, isTrue);
+
+    // A package from before planning existed must be reported as such, not as
+    // a complete backup with zero blocks.
+    final legacy = <String, dynamic>{
+      'version': 1,
+      'exportedAt': DateTime.utc(2026, 1, 1).toIso8601String(),
+      'calendars': [],
+      'events': [],
+      'todos': [],
+    };
+    final summary = BackupService.inspect(legacy);
+    expect(summary.coversPlanning, isFalse);
+  });
+
+  test('an unreadable package is refused before anything is written', () async {
+    await db.into(db.calendars).insert(
+      CalendarsCompanion.insert(name: 'Keep me'),
+    );
+    final bytes = utf8.encode('not a zip');
+    await expectLater(service.restoreZip(bytes), throwsA(anything));
+    final calendars = await (db.select(
+      db.calendars,
+    )..where((c) => c.name.equals('Keep me'))).get();
+    expect(calendars, hasLength(1));
   });
 }

@@ -649,7 +649,11 @@ void main() {
 
       final result = await IcsService(db).importIcs(ics, calId);
 
-      expect(result, (events: 2, todos: 0));
+      // §19.2: an unreadable row is named in the result, not only counted.
+      expect(result.events, 2);
+      expect(result.todos, 0);
+      expect(result.failed, 1);
+      expect(result.failures.single.label, 'Malformed row');
       final rows = await db.select(db.events).get();
       expect(rows.map((e) => e.summary), ['Imported one', 'Imported two']);
 

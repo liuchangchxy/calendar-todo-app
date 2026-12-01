@@ -1223,6 +1223,84 @@ abstract class AppLocalizations {
   /// **'Restore'**
   String get restore;
 
+  /// No description provided for @dataTaskImportDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Bring events and tasks in from another calendar app.'**
+  String get dataTaskImportDesc;
+
+  /// No description provided for @dataTaskExportDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Write every calendar to one .ics file for other apps.'**
+  String get dataTaskExportDesc;
+
+  /// No description provided for @dataTaskBackupDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'One file with all data and attachment files, for migration or safekeeping.'**
+  String get dataTaskBackupDesc;
+
+  /// No description provided for @dataTaskRestoreDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Validate a DaySpark backup, review its summary, then restore it here.'**
+  String get dataTaskRestoreDesc;
+
+  /// No description provided for @restoreBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore DaySpark backup'**
+  String get restoreBackup;
+
+  /// No description provided for @restoreInvalidFile.
+  ///
+  /// In en, this message translates to:
+  /// **'That file isn\'t a valid DaySpark backup'**
+  String get restoreInvalidFile;
+
+  /// No description provided for @backupExportedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Exported {date}'**
+  String backupExportedAt(String date);
+
+  /// No description provided for @restoreOlderPackageNote.
+  ///
+  /// In en, this message translates to:
+  /// **'This package predates planning and occurrence state: its scheduled blocks and per-occurrence completions will not be restored.'**
+  String get restoreOlderPackageNote;
+
+  /// No description provided for @duplicates.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicates'**
+  String get duplicates;
+
+  /// No description provided for @failedRows.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get failedRows;
+
+  /// No description provided for @importDuplicatesNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicates already on this device are skipped, not imported twice.'**
+  String get importDuplicatesNote;
+
+  /// No description provided for @importedRows.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported'**
+  String get importedRows;
+
+  /// No description provided for @recurringInstances.
+  ///
+  /// In en, this message translates to:
+  /// **'Recurring instances'**
+  String get recurringInstances;
+
   /// No description provided for @backupRestored.
   ///
   /// In en, this message translates to:
@@ -3346,18 +3424,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Export all calendars'**
   String get exportAllCalendars;
-
-  /// No description provided for @mergeBackup.
-  ///
-  /// In en, this message translates to:
-  /// **'Merge backup'**
-  String get mergeBackup;
-
-  /// No description provided for @mergeBackupDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Adds everything from the backup. Items already on this device are updated; nothing is removed.'**
-  String get mergeBackupDesc;
 
   /// No description provided for @accountLoadFailed.
   ///

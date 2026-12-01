@@ -49,9 +49,11 @@ class BackupService {
     final eventTags = await _db.select(_db.eventTags).get();
     final todoTags = await _db.select(_db.todoTags).get();
     final attachments = await _db.select(_db.attachments).get();
+    final allocations = await _db.select(_db.taskAllocations).get();
+    final instances = await _db.select(_db.taskInstanceStates).get();
 
     return {
-      'version': 1,
+      'version': 2,
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
       'calendars': calendars
           .map((c) => {
@@ -61,6 +63,9 @@ class BackupService {
                 'timezone': c.timezone,
                 'isActive': c.isActive,
                 'sortOrder': c.sortOrder,
+                // The Default Calendar is user configuration; losing it on
+                // restore silently re-points every default write.
+                'isDefault': c.isDefault,
                 'syncId': c.syncId,
               })
           .toList(),
@@ -107,6 +112,9 @@ class BackupService {
                 'recurrenceEvidence': t.recurrenceEvidence,
                 'recurrenceRevision': t.recurrenceRevision,
                 'percentComplete': t.percentComplete,
+                'dueHasTime': t.dueHasTime,
+                'completionReversibleUntil':
+                    t.completionReversibleUntil?.toUtc().toIso8601String(),
                 'sortOrder': t.sortOrder,
                 'deletedAt': t.deletedAt?.toUtc().toIso8601String(),
                 'syncId': t.syncId,
@@ -160,7 +168,92 @@ class BackupService {
                 'serverFileRef': a.serverFileRef,
               })
           .toList(),
+      // §19.3: planning is user data, not a projection. A backup without the
+      // allocations and per-occurrence completions restores a calendar whose
+      // time blocks have vanished and a series whose instances read as open.
+      'taskAllocations': allocations
+          .map((a) => {
+                'id': a.id,
+                'todoId': a.todoId,
+                'todoSyncId': a.todoSyncId,
+                'occurrenceId': a.occurrenceId,
+                'startAt': a.startAt.toUtc().toIso8601String(),
+                'endAt': a.endAt.toUtc().toIso8601String(),
+                'state': a.state,
+                'syncId': a.syncId,
+              })
+          .toList(),
+      'taskInstanceStates': instances
+          .map((i) => {
+                'id': i.id,
+                'syncId': i.syncId,
+                'todoSyncId': i.todoSyncId,
+                'todoId': i.todoId,
+                'occurrenceId': i.occurrenceId,
+                'status': i.status,
+                'completedAt': i.completedAt?.toUtc().toIso8601String(),
+                'updatedAt': i.updatedAt.toUtc().toIso8601String(),
+              })
+          .toList(),
     };
+  }
+
+  /// A human summary of what a package holds, read without writing anything.
+  ///
+  /// §19.3: restoring is validate → summary → confirm → restore → result. The
+  /// summary is why the confirm can be an informed question, and why the UI
+  /// cannot call a package "complete" when it was written before planning and
+  /// instance state existed.
+  static BackupSummary inspect(Map<String, dynamic> data) {
+    int count(String key) => (data[key] as List<dynamic>? ?? []).length;
+    final version = data['version'] as int? ?? 1;
+    return BackupSummary(
+      version: version,
+      exportedAt: DateTime.tryParse(
+        data['exportedAt'] as String? ?? '',
+      )?.toLocal(),
+      calendars: count('calendars'),
+      events: count('events'),
+      todos: count('todos'),
+      tags: count('tags'),
+      reminders: count('reminders'),
+      attachments: count('attachments'),
+      allocations: count('taskAllocations'),
+      instanceStates: count('taskInstanceStates'),
+      unfinishedTodos: (data['todos'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>()
+          .where(
+            (t) =>
+                t['status'] != 'COMPLETED' && t['status'] != 'CANCELLED',
+          )
+          .length,
+      trashItems: (data['todos'] as List<dynamic>? ?? [])
+              .cast<Map<String, dynamic>>()
+              .where((t) => t['deletedAt'] != null)
+              .length +
+          (data['events'] as List<dynamic>? ?? [])
+              .cast<Map<String, dynamic>>()
+              .where((e) => e['deletedAt'] != null)
+              .length,
+    );
+  }
+
+  /// Reads and validates a package: the zip and its JSON must be readable,
+  /// and the payload must be a backup object.
+  Future<({BackupSummary summary, List<int> bytes})> inspectZip(
+    List<int> bytes,
+  ) async {
+    final archive = ZipDecoder().decodeBytes(bytes);
+    final entry = archive.findFile(dbEntryName);
+    final raw = entry?.readBytes();
+    if (raw == null) {
+      throw const FormatException('backup is missing $dbEntryName');
+    }
+    final dynamic decoded = jsonDecode(utf8.decode(raw));
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid backup JSON payload');
+    }
+    return (summary: inspect(decoded), bytes: bytes);
   }
 
   /// Exports all data directly to a formatted JSON string.
@@ -241,6 +334,7 @@ class BackupService {
             timezone: Value(c['timezone'] as String? ?? 'UTC'),
             isActive: Value(c['isActive'] as bool? ?? true),
             sortOrder: Value(c['sortOrder'] as int? ?? 0),
+            isDefault: Value(c['isDefault'] as bool? ?? false),
             syncId: Value(c['syncId'] as String?),
           ),
         );
@@ -305,6 +399,14 @@ class BackupService {
             recurrenceEvidence: Value(t['recurrenceEvidence'] as String?),
             recurrenceRevision: Value(t['recurrenceRevision'] as int? ?? 0),
             percentComplete: Value(t['percentComplete'] as int? ?? 0),
+            dueHasTime: Value(t['dueHasTime'] as bool?),
+            completionReversibleUntil: Value(
+              t['completionReversibleUntil'] == null
+                  ? null
+                  : DateTime.parse(
+                      t['completionReversibleUntil'] as String,
+                    ).toUtc(),
+            ),
             sortOrder: Value(t['sortOrder'] as int? ?? 0),
             deletedAt: Value(t['deletedAt'] == null ? null : DateTime.parse(t['deletedAt'] as String).toUtc()),
             syncId: Value(t['syncId'] as String?),
@@ -346,6 +448,46 @@ class BackupService {
             todoId: Value(tt['todoId'] as int),
             tagId: Value(tt['tagId'] as int),
             syncId: Value(tt['syncId'] as String?),
+          ),
+        );
+      }
+
+      final allocations = (data['taskAllocations'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>();
+      for (final a in allocations) {
+        await _db.into(_db.taskAllocations).insertOnConflictUpdate(
+          TaskAllocationsCompanion(
+            id: Value(a['id'] as int),
+            todoId: Value(a['todoId'] as int?),
+            todoSyncId: Value(a['todoSyncId'] as String?),
+            occurrenceId: Value(a['occurrenceId'] as String?),
+            startAt: Value(DateTime.parse(a['startAt'] as String).toUtc()),
+            endAt: Value(DateTime.parse(a['endAt'] as String).toUtc()),
+            state: Value(a['state'] as String? ?? 'active'),
+            syncId: Value(a['syncId'] as String?),
+          ),
+        );
+      }
+
+      final instances = (data['taskInstanceStates'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>();
+      for (final i in instances) {
+        await _db.into(_db.taskInstanceStates).insertOnConflictUpdate(
+          TaskInstanceStatesCompanion(
+            id: Value(i['id'] as int),
+            syncId: Value(i['syncId'] as String),
+            todoSyncId: Value(i['todoSyncId'] as String),
+            todoId: Value(i['todoId'] as int?),
+            occurrenceId: Value(i['occurrenceId'] as String),
+            status: Value(i['status'] as String? ?? 'completed'),
+            completedAt: Value(
+              i['completedAt'] == null
+                  ? null
+                  : DateTime.parse(i['completedAt'] as String).toUtc(),
+            ),
+            updatedAt: Value(
+              DateTime.parse(i['updatedAt'] as String).toUtc(),
+            ),
           ),
         );
       }
@@ -409,4 +551,50 @@ class BackupService {
     if (local == null) return null;
     return (path: recordedPath, size: local.length);
   }
+}
+
+/// §19.3: what a package contains, as shown before a restore is confirmed.
+///
+/// [allocations] and [instanceStates] are listed explicitly rather than folded
+/// into a single total: a package from before §23 reports zero of them, and
+/// that is exactly the fact the confirm needs to surface.
+class BackupSummary {
+  const BackupSummary({
+    required this.version,
+    required this.exportedAt,
+    required this.calendars,
+    required this.events,
+    required this.todos,
+    required this.tags,
+    required this.reminders,
+    required this.attachments,
+    required this.allocations,
+    required this.instanceStates,
+    required this.unfinishedTodos,
+    required this.trashItems,
+  });
+
+  final int version;
+  final DateTime? exportedAt;
+  final int calendars;
+  final int events;
+  final int todos;
+  final int tags;
+  final int reminders;
+  final int attachments;
+  final int allocations;
+  final int instanceStates;
+  final int unfinishedTodos;
+  final int trashItems;
+
+  /// True when the package carries the planning/instance tables at all.
+  bool get coversPlanning => version >= 2;
+
+  bool get isEmpty =>
+      calendars == 0 &&
+      events == 0 &&
+      todos == 0 &&
+      tags == 0 &&
+      attachments == 0 &&
+      allocations == 0;
 }

@@ -249,6 +249,24 @@
   "fullBackup": "DaySpark full backup",
   "fullBackupDesc": "Includes all data and attachment files",
   "restore": "Restore",
+  "dataTaskImportDesc": "Bring events and tasks in from another calendar app.",
+  "dataTaskExportDesc": "Write every calendar to one .ics file for other apps.",
+  "dataTaskBackupDesc": "One file with all data and attachment files, for migration or safekeeping.",
+  "dataTaskRestoreDesc": "Validate a DaySpark backup, review its summary, then restore it here.",
+  "restoreBackup": "Restore DaySpark backup",
+  "restoreInvalidFile": "That file isn't a valid DaySpark backup",
+  "backupExportedAt": "Exported {date}",
+  "restoreOlderPackageNote": "This package predates planning and occurrence state: its scheduled blocks and per-occurrence completions will not be restored.",
+  "duplicates": "Duplicates",
+  "failedRows": "Failed",
+  "importDuplicatesNote": "Duplicates already on this device are skipped, not imported twice.",
+  "importedRows": "Imported",
+  "recurringInstances": "Recurring instances",
+  "@backupExportedAt": {
+    "placeholders": {
+      "date": { "type": "String" }
+    }
+  },
   "backupRestored": "Backup merged",
   "restoreFailed": "Merge failed",
   "import": "Import",
@@ -871,8 +889,6 @@
   "importTo": "Import into",
   "nothingToExport": "Nothing to export yet",
   "exportAllCalendars": "Export all calendars",
-  "mergeBackup": "Merge backup",
-  "mergeBackupDesc": "Adds everything from the backup. Items already on this device are updated; nothing is removed.",
   "accountLoadFailed": "Couldn't load your account.",
   "copyFeedback": "Copy feedback",
   "submitOnGitHub": "Submit on GitHub",

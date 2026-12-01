@@ -605,6 +605,47 @@ class AppLocalizationsZh extends AppLocalizations {
   String get restore => '恢复';
 
   @override
+  String get dataTaskImportDesc => '从其他日历应用导入日程与待办。';
+
+  @override
+  String get dataTaskExportDesc => '把所有日历导出为一个 .ics 文件，供其他应用使用。';
+
+  @override
+  String get dataTaskBackupDesc => '一个包含全部数据与附件文件的文件，用于迁移或留档。';
+
+  @override
+  String get dataTaskRestoreDesc => '先验证 DaySpark 备份、查看摘要，再恢复到本机。';
+
+  @override
+  String get restoreBackup => '从 DaySpark 备份恢复';
+
+  @override
+  String get restoreInvalidFile => '这个文件不是有效的 DaySpark 备份';
+
+  @override
+  String backupExportedAt(String date) {
+    return '导出于 $date';
+  }
+
+  @override
+  String get restoreOlderPackageNote => '这份备份早于计划与实例状态：其中的时间安排与单次完成状态不会被恢复。';
+
+  @override
+  String get duplicates => '重复';
+
+  @override
+  String get failedRows => '失败';
+
+  @override
+  String get importDuplicatesNote => '本机已有的重复条目会被跳过，不会导入第二份。';
+
+  @override
+  String get importedRows => '已导入';
+
+  @override
+  String get recurringInstances => '重复实例';
+
+  @override
   String get backupRestored => '备份已合并';
 
   @override
@@ -1747,12 +1788,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get exportAllCalendars => '导出全部日历';
-
-  @override
-  String get mergeBackup => '合并备份';
-
-  @override
-  String get mergeBackupDesc => '把备份里的内容加入本机：已有条目会被更新，不会删除任何内容。';
 
   @override
   String get accountLoadFailed => '账户信息加载失败。';
