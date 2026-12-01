@@ -28,6 +28,7 @@ import 'package:dayspark/domain/providers/tags_provider.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/domain/providers/theme_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/providers/todos_ui_prefs_provider.dart';
 import 'package:dayspark/domain/utils/recurring_event_helper.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
@@ -631,6 +632,7 @@ class _HomePageState extends ConsumerState<HomePage>
             todoId: todo.id,
             title: todo.summary,
             due: todo.dueDate!,
+            hasClock: dueHasClock(todo.dueDate, explicit: todo.dueHasTime),
           ),
       ],
       onEventTapped: _openEvent,

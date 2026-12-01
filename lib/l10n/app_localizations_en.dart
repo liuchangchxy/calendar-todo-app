@@ -286,6 +286,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noTags => 'No tags yet';
 
   @override
+  String get dayView => 'Day view';
+
+  @override
+  String get agendaEmptyHint => 'Nothing planned for this day. Clicking a date only updates this summary; open Day view or double-click a cell for the time grid.';
+
+  @override
+  String get plannedExecution => 'Planned';
+
+  @override
+  String get dueMarkerMeta => 'Deadline · does not occupy the timeline';
+
+  @override
+  String get planningTitle => 'Plan';
+
+  @override
+  String get planningEmptyTitle => 'Everything is scheduled';
+
+  @override
+  String get planningEmptyHint => 'Unscheduled tasks land here; drag one onto a time slot.';
+
+  @override
+  String get planningOpen => 'Show planning';
+
+  @override
+  String get modeAll => 'All';
+
+  @override
+  String get modeDue => 'Due';
+
+  @override
   String get addTag => 'Add tag';
 
   @override
@@ -1385,9 +1415,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String scheduledTodoSuccess(String summary) {
     return 'Scheduled: $summary';
   }
-
-  @override
-  String get plannedExecution => 'Planned';
 
   @override
   String deadlinePrefix(String date) {

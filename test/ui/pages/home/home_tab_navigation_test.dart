@@ -259,7 +259,7 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('Tasks').last);
     await _settle(tester);
-    await tester.tap(find.text('By date'));
+    await tester.tap(find.text('Due'));
     await _settle(tester);
     await tester.tap(find.text('Unplanned').last);
     await _settle(tester);
@@ -435,7 +435,7 @@ void main() {
 
     // Tasks opens on 按日期, which does not carry bare todos; switch to
     // 未安排 through the header's mode sheet.
-    await tester.tap(find.text('By date'));
+    await tester.tap(find.text('Due'));
     await _settle(tester, 10);
     await tester.tap(find.text('Unplanned').last);
     await _settle(tester, 10);
@@ -454,7 +454,7 @@ void main() {
     await tester.pumpWidget(_app(db));
     await _settle(tester);
 
-    expect(find.text('By date'), findsOneWidget);
+    expect(find.text('Due'), findsOneWidget);
     // R9.1 §6.1 replaced the per-mode "plan this day" bar with the composer
     // every workspace shares.
     expect(find.byType(A2ComposerBar), findsOneWidget);
@@ -470,7 +470,7 @@ void main() {
     await tester.pumpWidget(_app(db));
     await _settle(tester);
 
-    expect(find.text('By date'), findsOneWidget);
+    expect(find.text('Due'), findsOneWidget);
     // Browsing today: the calendar button at the end of the window opens the
     // month/year picker.
     await tester.tap(find.byKey(const ValueKey('todos-date-strip-picker')));

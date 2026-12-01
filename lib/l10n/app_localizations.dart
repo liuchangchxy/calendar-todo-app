@@ -605,6 +605,66 @@ abstract class AppLocalizations {
   /// **'No tags yet'**
   String get noTags;
 
+  /// No description provided for @dayView.
+  ///
+  /// In en, this message translates to:
+  /// **'Day view'**
+  String get dayView;
+
+  /// No description provided for @agendaEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing planned for this day. Clicking a date only updates this summary; open Day view or double-click a cell for the time grid.'**
+  String get agendaEmptyHint;
+
+  /// No description provided for @plannedExecution.
+  ///
+  /// In en, this message translates to:
+  /// **'Planned'**
+  String get plannedExecution;
+
+  /// No description provided for @dueMarkerMeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Deadline · does not occupy the timeline'**
+  String get dueMarkerMeta;
+
+  /// No description provided for @planningTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan'**
+  String get planningTitle;
+
+  /// No description provided for @planningEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Everything is scheduled'**
+  String get planningEmptyTitle;
+
+  /// No description provided for @planningEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Unscheduled tasks land here; drag one onto a time slot.'**
+  String get planningEmptyHint;
+
+  /// No description provided for @planningOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Show planning'**
+  String get planningOpen;
+
+  /// No description provided for @modeAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get modeAll;
+
+  /// No description provided for @modeDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Due'**
+  String get modeDue;
+
   /// No description provided for @addTag.
   ///
   /// In en, this message translates to:
@@ -2662,12 +2722,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scheduled: {summary}'**
   String scheduledTodoSuccess(String summary);
-
-  /// No description provided for @plannedExecution.
-  ///
-  /// In en, this message translates to:
-  /// **'Planned'**
-  String get plannedExecution;
 
   /// No description provided for @deadlinePrefix.
   ///

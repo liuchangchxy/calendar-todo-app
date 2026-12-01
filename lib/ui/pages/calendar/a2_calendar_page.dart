@@ -1,14 +1,15 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/core/theme/app_typography.dart';
 import 'package:dayspark/core/utils/date_formatters.dart';
-import 'package:dayspark/data/local/database/app_database.dart' show Calendar;
+import 'package:dayspark/data/local/database/app_database.dart'
+    show Calendar, Todo;
 import 'package:dayspark/domain/models/calendar_event_adapter.dart';
-import 'package:dayspark/domain/models/task_allocation_calendar_adapter.dart';
 import 'package:dayspark/domain/providers/calendar_view_provider.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
@@ -16,6 +17,9 @@ import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/a2.dart';
 import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/pages/calendar/a2_calendar_views.dart';
+import 'package:dayspark/ui/pages/calendar/calendar_agenda.dart';
+import 'package:dayspark/ui/pages/calendar/planning_panel.dart';
+import 'package:dayspark/ui/pages/todo/a2_composer.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_deadline_lane.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_shared.dart';
@@ -89,6 +93,100 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
     _setBrowse(ref.read(calendarNowProvider)());
   }
 
+  // ---- R9.1 §10 Planning -------------------------------------------------
+
+  /// How wide the Planning rail is at this window width (§10.3).
+  ///
+  /// Below 1180 it is not a rail at all: the head offers a drawer instead, so
+  /// the calendar never loses half a phone's width to a panel it cannot fit.
+  static double planningRailWidth(double width) {
+    if (width >= 1440) return 400;
+    if (width >= 1180) return 272;
+    return 0;
+  }
+
+  CalendarPlanningPanel _planningPanel() {
+    return CalendarPlanningPanel(
+      browseDate: ref.read(viewedDateProvider),
+      onOpenTodo: _openTodoDetail,
+      onSchedule: _scheduleTodo,
+    );
+  }
+
+  void _openTodoDetail(Todo todo) {
+    context.push('/todo/detail', extra: todo);
+  }
+
+  Future<void> _scheduleTodo(Todo todo) {
+    return showA2Composer(
+      context,
+      contextDate: ref.read(viewedDateProvider),
+      todo: todo,
+    );
+  }
+
+  /// §1000–1179 / <1000: the same panel in an overlay, opened from the head.
+  Future<void> _openPlanningOverlay() async {
+    final l = AppLocalizations.of(context)!;
+    final ds = context.ds;
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: l.planningTitle,
+      barrierColor: ds.scrim,
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogContext, animation, secondaryAnimation) {
+        return Align(
+          alignment: Alignment.centerRight,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: SizedBox(
+                width: 340,
+                height: double.infinity,
+                child: _planningPanel(),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (context, animation, secondary, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(1, 0),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        );
+      },
+    );
+  }
+
+  /// R9.1 §9.4 / §10.2: a Planning row dropped on a slot writes the Allocation
+  /// directly, at the range the slot already names.
+  Future<void> _dropTodoAt(Todo todo, DateTimeRange range) async {
+    final l = AppLocalizations.of(context)!;
+    try {
+      await ref.read(createTaskAllocationProvider)(
+        todoId: todo.id,
+        startAt: range.start,
+        endAt: range.end,
+      );
+    } on Object catch (error) {
+      debugPrint('calendar: drop scheduling failed: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(l.actionFailedRetry)));
+      }
+    }
+  }
+
   void _setMode(CalendarViewMode mode) {
     if (ref.read(calendarViewModeProvider) == mode) return;
     ref.read(calendarViewModeProvider.notifier).setViewMode(mode);
@@ -99,7 +197,10 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
   Future<void> _openViewMenu() async {
     final l = AppLocalizations.of(context)!;
     final current = ref.read(calendarViewModeProvider);
-    final picked = await showDsSheet<CalendarViewMode>(
+    // The sheet can also open the Planning panel (R9.1 §10.3: on a phone it is
+    // a sheet, not a rail). One menu names every way to change what the
+    // calendar shows.
+    final picked = await showDsSheet<Object>(
       context: context,
       title: l.calendar,
       body: Builder(
@@ -112,6 +213,7 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
               (CalendarViewMode.day, l.day),
             ])
               DsSettingRow(
+                key: ValueKey('calendar-view-${entry.$1.name}'),
                 label: entry.$2,
                 selected: entry.$1 == current,
                 trailing: entry.$1 == current
@@ -123,36 +225,56 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
                     : null,
                 onTap: () => Navigator.of(sheetContext).pop(entry.$1),
               ),
+            Container(height: 1, color: context.ds.lineSoft),
+            DsSettingRow(
+              key: const ValueKey('calendar-view-planning'),
+              label: l.planningTitle,
+              trailing: const Icon(CupertinoIcons.chevron_right, size: 14),
+              onTap: () => Navigator.of(sheetContext).pop(_planningMenuItem),
+            ),
           ],
         ),
       ),
     );
     if (picked == null || !mounted) return;
-    _setMode(picked);
-  }
-
-  bool _dayHasEntries(DateTime day) {
-    if (calAllDayEvents(day: day, events: widget.events).isNotEmpty) {
-      return true;
+    if (identical(picked, _planningMenuItem)) {
+      await _openPlanningOverlay();
+      return;
     }
-    final blocks = calDayBlocks(
-      day: day,
-      events: widget.events,
-      allocations: [
-        for (final item in widget.allocations)
-          TaskAllocationCalendarAdapter.fromItem(item),
-      ],
-    );
-    if (blocks.isNotEmpty) return true;
-    return widget.deadlines.any((deadline) => calSameDay(deadline.due, day));
+    _setMode(picked as CalendarViewMode);
   }
 
-  /// A month cell only says "something happens here". Selecting a day with
-  /// content therefore opens it, so the entry can actually be read; an empty
-  /// day keeps the plain browse-date behaviour.
+  static const _planningMenuItem = Object();
+
+  /// R9.1 §9.3: a single click only moves Browse Date and repaints the
+  /// Agenda. Entering Day is explicit — the Agenda's 日视图 button on every
+  /// platform, or a desktop double-click on the cell.
   void _selectDay(DateTime day) {
     _setBrowse(day);
-    if (_dayHasEntries(day)) _setMode(CalendarViewMode.day);
+  }
+
+  void _openDay(DateTime day) {
+    _setBrowse(day);
+    _setMode(CalendarViewMode.day);
+  }
+
+  Widget _agenda({bool showDayView = true}) {
+    return CalendarAgenda(
+      day: ref.watch(viewedDateProvider),
+      now: ref.watch(calendarNowProvider)(),
+      events: widget.events,
+      allocations: widget.allocations,
+      deadlines: widget.deadlines,
+      calendarNames: {
+        for (final calendar
+            in ref.watch(calendarsProvider).valueOrNull ?? const <Calendar>[])
+          calendar.id: calendar.name,
+      },
+      onDayView: showDayView ? () => _openDay(ref.read(viewedDateProvider)) : null,
+      onEvent: widget.onEventTapped,
+      onAllocation: widget.onAllocationTapped,
+      onDeadline: widget.onDeadlineTapped,
+    );
   }
 
   void _createAt(DateTime day) {
@@ -331,6 +453,7 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
             onNext: () => _shift(1),
           ),
           Expanded(
+            flex: 3,
             child: A2PhoneMonthGrid(
               anchor: browse,
               selected: browse,
@@ -341,6 +464,10 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
               onSelectDay: _selectDay,
             ),
           ),
+          // §9.3: the click has to update something readable. The Agenda is
+          // that something; Day is one explicit tap away.
+          const SizedBox(height: 8),
+          Expanded(flex: 2, child: _agenda()),
         ],
       ),
       CalendarViewMode.week => Column(
@@ -419,20 +546,30 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
   ) {
     final ds = context.ds;
     final body = switch (mode) {
-      CalendarViewMode.month => A2DesktopMonthGrid(
-        anchor: browse,
-        selected: browse,
-        today: calDayOf(now),
-        now: now,
-        events: widget.events,
-        allocations: widget.allocations,
-        deadlines: widget.deadlines,
-        calendarNames: names,
-        onSelectDay: _setBrowse,
-        onSlot: widget.onTimeSlotTapped,
-        onEvent: widget.onEventTapped,
-        onAllocation: widget.onAllocationTapped,
-        onDeadline: widget.onDeadlineTapped,
+      CalendarViewMode.month => Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: A2DesktopMonthGrid(
+              anchor: browse,
+              selected: browse,
+              today: calDayOf(now),
+              now: now,
+              events: widget.events,
+              allocations: widget.allocations,
+              deadlines: widget.deadlines,
+              calendarNames: names,
+              onSelectDay: _setBrowse,
+              onSlot: widget.onTimeSlotTapped,
+              onOpenDay: _openDay,
+              onEvent: widget.onEventTapped,
+              onAllocation: widget.onAllocationTapped,
+              onDeadline: widget.onDeadlineTapped,
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(width: 300, child: _agenda()),
+        ],
       ),
       CalendarViewMode.week => _timeGrid(
         days: days,
@@ -449,30 +586,45 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
         dayMode: true,
       ),
     };
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1240),
-          child: SizedBox.expand(
-            child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: ds.surface,
-                border: Border.all(color: ds.line),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _desktopHead(l, locale, mode, browse, weekStart),
-                  Expanded(child: body),
-                ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rail = planningRailWidth(constraints.maxWidth);
+        final card = Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: ds.surface,
+            border: Border.all(color: ds.line),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _desktopHead(l, locale, mode, browse, weekStart, planningButton: rail == 0),
+              Expanded(child: body),
+            ],
+          ),
+        );
+        return Padding(
+          padding: const EdgeInsets.all(20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: rail == 0 ? 1240 : 1360),
+              child: SizedBox.expand(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: card),
+                    if (rail > 0) ...[
+                      const SizedBox(width: 16),
+                      SizedBox(width: rail, child: _planningPanel()),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -481,8 +633,9 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
     String locale,
     CalendarViewMode mode,
     DateTime browse,
-    DateTime weekStart,
-  ) {
+    DateTime weekStart, {
+    bool planningButton = false,
+  }) {
     final ds = context.ds;
     final title = switch (mode) {
       CalendarViewMode.month => _yearMonth(l, browse),
@@ -520,6 +673,15 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
             onPressed: () => _shift(1),
           ),
           const Spacer(),
+          if (planningButton) ...[
+            _A2HeadIcon(
+              key: const ValueKey('calendar-planning-open'),
+              icon: CupertinoIcons.list_bullet_indent,
+              tooltip: l.planningTitle,
+              onPressed: _openPlanningOverlay,
+            ),
+            const SizedBox(width: 6),
+          ],
           _A2CreateButton(
             label: l.newEventAction,
             onPressed: () => _createAt(browse),
@@ -553,6 +715,7 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
       onDeadline: widget.onDeadlineTapped,
       onSlot: widget.onTimeSlotTapped,
       onReschedule: _reschedule,
+      onDropTodo: _dropTodoAt,
     );
   }
 }
@@ -650,6 +813,7 @@ class _A2CreateButton extends StatelessWidget {
 
 class _A2HeadIcon extends StatelessWidget {
   const _A2HeadIcon({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.onPressed,

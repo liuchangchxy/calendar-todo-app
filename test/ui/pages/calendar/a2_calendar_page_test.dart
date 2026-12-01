@@ -513,7 +513,9 @@ void main() {
     await tester.pump(Duration.zero);
   });
 
-  testWidgets('a month day with content opens the day view', (tester) async {
+  testWidgets('a month day click updates the agenda, not the view', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -537,12 +539,20 @@ void main() {
       tester.element(find.byType(A2CalendarPage)),
     );
 
+    // R9.1 §9.3: the click moves Browse Date and repaints the Agenda. It must
+    // not also navigate into Day — that is the explicit 日视图 act below.
     await tester.tap(find.byKey(const ValueKey('month-day-2026-11-15')));
     await _settle(tester);
-    expect(container.read(calendarViewModeProvider), CalendarViewMode.day);
+    expect(container.read(calendarViewModeProvider), CalendarViewMode.month);
+    expect(container.read(viewedDateProvider), DateTime(2026, 11, 15));
     expect(find.textContaining('16:00 – 17:00'), findsOneWidget);
 
-    // A day with nothing on it stays on the month grid.
+    // The Agenda's own button is the way into the time grid.
+    await tester.tap(find.byKey(const ValueKey('calendar-agenda-day-view')));
+    await _settle(tester);
+    expect(container.read(calendarViewModeProvider), CalendarViewMode.day);
+
+    // An empty day also just moves the browse date.
     await _switchView(tester, 'Month');
     await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('month-day-2026-11-16')));

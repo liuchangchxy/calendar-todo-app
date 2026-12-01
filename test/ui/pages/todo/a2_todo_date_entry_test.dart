@@ -180,7 +180,7 @@ void main() {
     await _settle(tester);
 
     // The title says which view is open and the chevron says it can change.
-    expect(find.text('All Tasks'), findsWidgets);
+    expect(find.text('All'), findsWidgets);
     expect(find.byIcon(CupertinoIcons.chevron_down), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('todos-mode-switch')));
@@ -188,7 +188,7 @@ void main() {
 
     expect(find.byType(DsDialog), findsOneWidget);
     expect(find.byType(BottomSheet), findsNothing);
-    await tester.tap(find.text('By date').last);
+    await tester.tap(find.text('Due').last);
     await _settle(tester);
 
     final container = ProviderScope.containerOf(

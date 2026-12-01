@@ -433,14 +433,16 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     final active = allRows.where((todo) => todo.status != 'COMPLETED').length;
     final String title;
     final String subtitle;
+    // R9.1 §8.1: the three modes are named 未安排 / 全部 / 截止. The old
+    // "Inbox"/"By date" wording is gone from every user-facing surface.
     if (view is TodosInboxView) {
       title = l.inbox;
       subtitle = l.todoUnplannedContext(unplanned.length, withDue);
     } else if (view is TodosAllView) {
-      title = l.allTasks;
+      title = l.modeAll;
       subtitle = l.todoAllSummary(allRows.length, active);
     } else {
-      title = l.byDateTitle;
+      title = l.modeDue;
       subtitle = l.byDateContext;
     }
     final actions = <Widget>[
@@ -569,7 +571,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               ),
               _modeRow(
                 icon: CupertinoIcons.list_bullet,
-                label: l.allTasks,
+                label: l.modeAll,
                 active: view is TodosAllView,
                 onTap: () {
                   Navigator.of(dialogContext).pop();
@@ -578,7 +580,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               ),
               _modeRow(
                 icon: CupertinoIcons.calendar,
-                label: l.byDateTitle,
+                label: l.modeDue,
                 hint: l.pickDateHint,
                 active: view is TodosDayView,
                 onTap: () {
@@ -625,7 +627,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               ),
               _modeRow(
                 icon: CupertinoIcons.list_bullet,
-                label: l.allTasks,
+                label: l.modeAll,
                 active: view is TodosAllView,
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -634,7 +636,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               ),
               _modeRow(
                 icon: CupertinoIcons.calendar,
-                label: l.byDateTitle,
+                label: l.modeDue,
                 hint: l.pickDateHint,
                 active: view is TodosDayView,
                 onTap: () {

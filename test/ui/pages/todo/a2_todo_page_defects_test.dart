@@ -493,7 +493,7 @@ void main() {
     expect(find.byIcon(CupertinoIcons.chevron_down), findsOneWidget);
     await tester.tap(find.byIcon(CupertinoIcons.chevron_down));
     await _settle(tester);
-    expect(find.text('By date'), findsOneWidget);
+    expect(find.text('Due'), findsOneWidget);
 
     await _unmount(tester);
   });
@@ -516,7 +516,7 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('All Tasks'), findsWidgets);
+    expect(find.text('All'), findsWidgets);
     expect(find.text('No pending tasks'), findsOneWidget);
     expect(find.text('Capture one — Enter puts it here'), findsNothing);
 

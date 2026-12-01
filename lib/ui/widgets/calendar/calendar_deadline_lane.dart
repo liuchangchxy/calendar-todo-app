@@ -10,10 +10,15 @@ class CalendarDeadline {
     required this.todoId,
     required this.title,
     required this.due,
+    this.hasClock,
   });
   final int todoId;
   final String title;
   final DateTime due;
+
+  /// The row's explicit date-only/date-time kind (§5.5). Null falls back to
+  /// the legacy midnight rule, as every pre-v17 row does.
+  final bool? hasClock;
 }
 
 /// A due instant at exactly midnight carries no clock: the form stores a
@@ -21,7 +26,8 @@ class CalendarDeadline {
 /// never set.
 /// Legacy helper for callers that only hold a bare DateTime. Prefer
 /// [dueHasClock] with the row's `dueHasTime`, which does not guess.
-bool calDeadlineHasTime(DateTime due) => dueHasClock(due);
+bool calDeadlineHasTime(DateTime due, {bool? explicit}) =>
+    dueHasClock(due, explicit: explicit);
 
 class CalendarDeadlineLane extends StatelessWidget {
   const CalendarDeadlineLane({
@@ -100,7 +106,10 @@ class CalendarDeadlineLane extends StatelessWidget {
                                     const SizedBox(width: 3),
                                     Expanded(
                                       child: Text(
-                                        calDeadlineHasTime(item.due)
+                                        calDeadlineHasTime(
+                                          item.due,
+                                          explicit: item.hasClock,
+                                        )
                                             ? '${DateFormat.Hm().format(item.due)} ${item.title}'
                                             : item.title,
                                         maxLines: 2,

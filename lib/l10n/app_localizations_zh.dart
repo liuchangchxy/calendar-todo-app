@@ -274,6 +274,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noTags => '暂无标签';
 
   @override
+  String get dayView => '日视图';
+
+  @override
+  String get agendaEmptyHint => '这天没有安排。单击日期只更新这份摘要；要进入时间网格，点「日视图」或双击日期格。';
+
+  @override
+  String get plannedExecution => '计划执行';
+
+  @override
+  String get dueMarkerMeta => '截止 · 不占时间轴';
+
+  @override
+  String get planningTitle => '计划';
+
+  @override
+  String get planningEmptyTitle => '所有待办都已安排';
+
+  @override
+  String get planningEmptyHint => '未安排的任务会出现在这里，拖到时间槽即可计划。';
+
+  @override
+  String get planningOpen => '打开计划';
+
+  @override
+  String get modeAll => '全部';
+
+  @override
+  String get modeDue => '截止';
+
+  @override
   String get addTag => '添加标签';
 
   @override
@@ -1373,9 +1403,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String scheduledTodoSuccess(String summary) {
     return '已安排：$summary';
   }
-
-  @override
-  String get plannedExecution => '计划执行';
 
   @override
   String deadlinePrefix(String date) {
