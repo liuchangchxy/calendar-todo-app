@@ -201,4 +201,23 @@ void schedulePickerTests() {
     expect(result!.end, DateTime(2026, 10, 31, 3));
     expect(result!.crossesMidnight, isTrue);
   });
+
+  testWidgets('schedule picker fits a phone sheet', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    ScheduleSelection? result;
+    await tester.pumpWidget(_scheduleHost(db, (value) => result = value));
+    await tester.tap(find.text('open schedule'));
+    await _settle(tester);
+
+    // The bottom sheet must not overflow at phone height; Apply is pinned and
+    // the day context is still visible.
+    expect(find.text('Apply'), findsOneWidget);
+    expect(find.byKey(const ValueKey('r9-day-2026-10-30')), findsOneWidget);
+    await tester.tap(find.text('Apply'));
+    await _settle(tester);
+    expect(result, isNotNull);
+  });
 }
