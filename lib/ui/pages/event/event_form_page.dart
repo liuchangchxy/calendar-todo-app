@@ -12,6 +12,7 @@ import 'package:dayspark/domain/providers/ai_provider.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/attachments_provider.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/domain/providers/reminders_provider.dart';
 import 'package:dayspark/domain/providers/tags_provider.dart';
 import 'package:dayspark/domain/records/record_scope.dart';
@@ -275,7 +276,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
         ).showSnackBar(SnackBar(content: Text(l.calendarUnavailable)));
         return;
       }
-      final calendarId = chosen ?? calendars.first.id;
+      final calendarId = chosen ?? defaultCalendarIdOf(calendars)!;
 
       // Bytes first, and outside the transaction: a source file that has gone
       // missing has to fail the save before anything is written, not halfway
@@ -615,7 +616,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
             ),
           );
         }
-        final selected = _calendarId ?? calendars.first.id;
+        final selected = _calendarId ?? defaultCalendarIdOf(calendars)!;
         final current = calendars.where((c) => c.id == selected).firstOrNull;
         // A dangling calendar (deleted on another device) must be resolved by
         // the user. Falling back to `calendars.first` would silently move the

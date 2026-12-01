@@ -479,7 +479,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
         return;
       }
       final calendarId =
-          _calendarId ?? defaultCalendarIdOf(calendars) ?? calendars.first.id;
+          _calendarId ?? defaultCalendarIdOf(calendars)!;
       final description = _descriptionController.text.trim();
 
       // Bytes first, and outside the transaction: a source file that has gone
@@ -1250,10 +1250,10 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
       error: (_, __) => const SizedBox.shrink(),
       data: (calendars) {
         if (calendars.isEmpty) return const SizedBox.shrink();
-        final selected = _calendarId ?? calendars.first.id;
+        final selected = _calendarId ?? defaultCalendarIdOf(calendars)!;
         final current =
             calendars.where((c) => c.id == selected).firstOrNull ??
-            calendars.first;
+            defaultCalendarOf(calendars)!;
         return DsSettingRow(
           label: l.calendarField,
           leading: Container(

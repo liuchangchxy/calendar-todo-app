@@ -620,7 +620,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
         return;
       }
       final calendarId =
-          _calendarId ?? defaultCalendarIdOf(calendars) ?? calendars.first.id;
+          _calendarId ?? defaultCalendarIdOf(calendars)!;
       final due = _due;
       final start = _start;
       final end = _end;
@@ -686,7 +686,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
         return;
       }
       final calendarId =
-          _calendarId ?? defaultCalendarIdOf(calendars) ?? calendars.first.id;
+          _calendarId ?? defaultCalendarIdOf(calendars)!;
       final start = _eventStart;
       final end = _eventEnd.isAfter(_eventStart)
           ? _eventEnd

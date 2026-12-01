@@ -68,7 +68,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
         return calendar;
       }
     }
-    return defaultCalendarOf(calendars) ?? calendars.first;
+    return defaultCalendarOf(calendars)!;
   }
 
   void _close() {
