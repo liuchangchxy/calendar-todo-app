@@ -12,6 +12,7 @@ import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/providers/home_widget_provider.dart';
 import 'package:dayspark/main.dart' show DaySparkApp;
 import 'package:dayspark/ui/design/a2.dart';
+import 'package:dayspark/ui/widgets/date/a2_near_date_strip.dart';
 
 /// Real-app flows: the shipped [DaySparkApp], router, providers and database
 /// run inside the native integration harness. Each test answers one question
@@ -105,12 +106,19 @@ void main() {
 
     await launch(tester);
 
-    final field = find.byKey(const ValueKey('today-capture-field'));
+    // §6.1: creation on Today is the one bottom composer. The old capture
+    // field wrote a bare todo behind the composer's back; the bar only opens
+    // the draft, and saving is an explicit action.
+    await tester.tap(find.byKey(const ValueKey('today-composer-bar')));
+    await settle(tester);
+
+    final field = find.byKey(const ValueKey('a2-composer-title'));
     expect(field, findsOneWidget);
     expect(find.text('Book the flights'), findsNothing);
 
     await tester.enterText(field, 'Book the flights');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.tap(find.text('Save to Unplanned'));
     await settle(tester);
 
     final rows = await db.select(db.todos).get();
@@ -144,25 +152,30 @@ void main() {
     await launch(tester);
     await openTasks(tester);
 
-    expect(find.text('By date'), findsOneWidget);
+    // §8.1: the three modes are Unplanned / All / Due. The old "By date"
+    // label is gone from every user-facing surface.
+    expect(find.text('Due'), findsOneWidget);
     expect(find.text('Today task'), findsOneWidget);
     expect(find.text('Other day task'), findsNothing);
 
-    await showView(tester, 'All Tasks');
+    await showView(tester, 'All');
     expect(find.text('Today task'), findsOneWidget);
     expect(find.text('Other day task'), findsOneWidget);
+    // §6.1: every mode shares the one composer; only Due is attached to a
+    // day, which the near-date strip is the visible proof of.
     expect(
-      find.byType(A2PlanBar),
+      find.byType(A2NearDateStrip),
       findsNothing,
       reason: 'All is not attached to a day',
     );
+    expect(find.byKey(const ValueKey('todo-composer-bar')), findsOneWidget);
 
-    await showView(tester, 'By date');
-    expect(find.byType(A2PlanBar), findsOneWidget);
+    await showView(tester, 'Due');
+    expect(find.byType(A2NearDateStrip), findsOneWidget);
 
-    // The day strip opens the month picker; the pick writes the shared
-    // browse date, which is what the list reads.
-    await tester.tap(find.text('Today').first);
+    // §5.2: the strip's calendar button is the way to any distant date; the
+    // pick writes the shared browse date, which is what the list reads.
+    await tester.tap(find.byKey(const ValueKey('todos-date-strip-picker')));
     await settle(tester);
     await tester.tap(
       find.byKey(
@@ -208,7 +221,9 @@ void main() {
     await tester.tap(firstRow);
     await settle(tester);
 
-    final firstPane = find.byKey(ValueKey('pane-todo-$firstId'));
+    // The pane key carries the occurrence suffix (empty for a one-off
+    // todo), so identity is (todo, occurrence), not just the row id.
+    final firstPane = find.byKey(ValueKey('pane-todo-$firstId-'));
     expect(firstPane, findsOneWidget);
     expect(
       tester.getTopLeft(firstPane).dx,
@@ -224,8 +239,8 @@ void main() {
     await tester.tap(secondRow);
     await settle(tester);
 
-    expect(find.byKey(ValueKey('pane-todo-$firstId')), findsNothing);
-    final secondPane = find.byKey(ValueKey('pane-todo-$secondId'));
+    expect(find.byKey(ValueKey('pane-todo-$firstId-')), findsNothing);
+    final secondPane = find.byKey(ValueKey('pane-todo-$secondId-'));
     expect(secondPane, findsOneWidget);
     expect(
       find.descendant(of: secondPane, matching: find.text('Second task')),
