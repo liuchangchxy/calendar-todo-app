@@ -32,6 +32,7 @@ class A2CalendarPage extends ConsumerStatefulWidget {
     this.onDeadlineTapped,
     this.onTimeSlotTapped,
     this.onCreateAtDay,
+    this.onCompose,
     this.onEventChanged,
     this.onAllocationChanged,
   });
@@ -48,6 +49,9 @@ class A2CalendarPage extends ConsumerStatefulWidget {
   /// else: a time span invented there would become a planned slot the user
   /// never picked.
   final void Function(DateTime day)? onCreateAtDay;
+
+  /// Opens the unified composer on the browsed day's Event draft (R9.1 §6.1).
+  final VoidCallback? onCompose;
   final Future<void> Function(CalendaEventAdapter event)? onEventChanged;
   final Future<void> Function(TaskAllocationCalendarItem item)?
   onAllocationChanged;
@@ -264,10 +268,22 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
       for (var index = 0; index < 7; index++)
         weekStart.add(Duration(days: index)),
     ];
-    if (isWorkspaceLayout(context)) {
-      return _desktop(l, locale, mode, browse, now, names, weekStart, days);
-    }
-    return _phone(l, locale, mode, browse, now, names, weekStart, days);
+    final page = isWorkspaceLayout(context)
+        ? _desktop(l, locale, mode, browse, now, names, weekStart, days)
+        : _phone(l, locale, mode, browse, now, names, weekStart, days);
+    final compose = widget.onCompose;
+    if (compose == null) return page;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: page),
+        A2ComposerBar(
+          key: const ValueKey('calendar-composer-bar'),
+          placeholder: l.composerBarHint,
+          onTap: compose,
+        ),
+      ],
+    );
   }
 
   Widget _phone(

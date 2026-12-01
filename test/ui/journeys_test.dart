@@ -91,7 +91,9 @@ void main() {
 
     await start(tester);
 
-    await tester.tap(find.text('Capture').first);
+    // R9.1 §6.1: the bottom composer is the creation entry, not a top-bar
+    // capture button.
+    await tester.tap(find.byKey(const ValueKey('today-composer-bar-desktop')));
     await _settle(tester);
     expect(find.byKey(const ValueKey('a2-composer-title')), findsOneWidget);
     await tester.enterText(

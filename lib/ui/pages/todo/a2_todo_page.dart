@@ -45,6 +45,7 @@ class A2TodoPage extends ConsumerStatefulWidget {
     this.onScheduleTodo,
     this.onOpenEvent,
     this.onOpenUnplanned,
+    this.onCompose,
     this.trailingActions = const <Widget>[],
     this.detail,
   });
@@ -61,6 +62,9 @@ class A2TodoPage extends ConsumerStatefulWidget {
   final ValueChanged<Todo>? onScheduleTodo;
   final ValueChanged<CalendaEventAdapter>? onOpenEvent;
   final VoidCallback? onOpenUnplanned;
+
+  /// Opens the unified composer (R9.1 §6.1).
+  final VoidCallback? onCompose;
   final List<Widget> trailingActions;
   final Widget? detail;
 
@@ -71,7 +75,6 @@ class A2TodoPage extends ConsumerStatefulWidget {
 class _A2TodoPageState extends ConsumerState<A2TodoPage> {
   static const Duration _undoWindow = Duration(seconds: 5);
 
-  bool _captureFocused = false;
 
   final Map<String, _UndoEntry> _undoEntries = {};
   final Map<String, _UndoSlot> _lastSlots = {};
@@ -254,17 +257,6 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
       contextDate: ref.read(viewedDateProvider),
       todo: todo,
     );
-  }
-
-  Future<void> _capture(String text) async {
-    final callback = widget.onCapture;
-    if (callback == null) return;
-    try {
-      await callback(text);
-    } on Object catch (error) {
-      debugPrint('todo: capture failed: $error');
-      if (mounted) showCompletionError(context, error);
-    }
   }
 
   void _selectMode(TodosView view) {
@@ -845,31 +837,15 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
   // ------------------------------------------------------------------ footer
 
   Widget _footer(AppLocalizations l, TodosView view, DateTime viewed) {
-    if (view is TodosDayView) {
-      final day = _dayOf(viewed);
-      final plan = widget.onPlanDay;
-      return A2PlanBar(
-        label: _planLabel(l, day),
-        actionLabel: l.planThisDay,
-        onPressed: plan == null ? () {} : () => plan(day),
-      );
-    }
-    return A2CaptureBar(
-      placeholder: l.capturePlaceholder,
-      hint: _captureFocused ? l.captureHintSubmit : l.captureHintEnter,
-      onSubmit: _capture,
-      onFocusChange: (focused) {
-        if (_captureFocused == focused) return;
-        setState(() => _captureFocused = focused);
-      },
+    // R9.1 §6.1: every Todo mode shares the one bottom composer. Browsing a
+    // day no longer swaps in a separate "plan this day" bar — scheduling a
+    // todo happens from its own row, and creation is the same entry here as
+    // on Today and Calendar.
+    return A2ComposerBar(
+      key: const ValueKey('todo-composer-bar'),
+      placeholder: l.composerBarHint,
+      onTap: widget.onCompose ?? () {},
     );
-  }
-
-  String _planLabel(AppLocalizations l, DateTime day) {
-    final date = DateFormat.MMMd(_locale).format(day);
-    final isToday = _sameDay(day, _dayOf(widget.now));
-    final suffix = isToday ? l.today : DateFormat.E(_locale).format(day);
-    return l.planToDate('$date · $suffix');
   }
 
   // ------------------------------------------------------------------- lists

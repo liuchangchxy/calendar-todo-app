@@ -36,6 +36,7 @@ class A2TodayPage extends ConsumerStatefulWidget {
     required this.onToggleTodo,
     required this.onOpenUnplanned,
     required this.onScheduleTodo,
+    this.onCompose,
   });
 
   final DateTime now;
@@ -47,6 +48,9 @@ class A2TodayPage extends ConsumerStatefulWidget {
   onToggleTodo;
   final VoidCallback onOpenUnplanned;
   final ValueChanged<Todo> onScheduleTodo;
+
+  /// Opens the unified composer (R9.1 §6.1). Today's only creation entry.
+  final VoidCallback? onCompose;
 
   @override
   ConsumerState<A2TodayPage> createState() => _A2TodayPageState();
@@ -62,11 +66,6 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
   bool _completedExpanded = false;
   bool _missedExpanded = false;
   bool _earlierMissedExpanded = false;
-  bool _toastVisible = false;
-  Timer? _toastTimer;
-  bool _capturing = false;
-  bool _captureFocused = false;
-  double? _lastViewport;
 
   /// The one row that was just completed and can still be undone. It is kept
   /// rendered in its own section for five seconds even after the projection
@@ -80,96 +79,14 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
 
   String get _locale => Localizations.localeOf(context).toString();
 
-  /// The keyboard arrives one or more frames after focus, and the Scaffold
-  /// reserves its space by shrinking the body rather than by leaving an inset
-  /// for this page to read. The shelf therefore follows the list's own
-  /// viewport: when it shrinks under a focused capture row, the group the row
-  /// feeds is scrolled back above it.
-  void _onViewportChanged(ScrollMetrics metrics) {
-    final previous = _lastViewport;
-    _lastViewport = metrics.viewportDimension;
-    if (!_captureFocused) return;
-    // A list that first appears while the capture row is focused already sits
-    // under the keyboard, so there is no shrink to notice: take its first
-    // metrics as the moment to bring the shelf up.
-    final shrank = previous != null && metrics.viewportDimension < previous;
-    if (!shrank && previous != null) return;
-    if (metrics.extentAfter <= 0) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToShelf());
-  }
-
-  void _scrollToShelf() {
-    if (!mounted || !_scroll.hasClients) return;
-    _scroll.animateTo(
-      _scroll.position.maxScrollExtent,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOut,
-    );
-  }
-
   @override
   void dispose() {
     _recentTimer?.cancel();
-    _toastTimer?.cancel();
     _undoTimer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _capture(String text) async {
-    if (_capturing) return;
-    final l = AppLocalizations.of(context)!;
-    _capturing = true;
-    try {
-      final calendars = await ref.read(calendarsProvider.future);
-      if (calendars.isEmpty) {
-        _showToast(l.noCalendar);
-        return;
-      }
-      final id = await ref.read(createTodoProvider)(
-        calendarId: calendars.first.id,
-        summary: text,
-        priority: 0,
-        status: 'NEEDS-ACTION',
-      );
-      if (!mounted) return;
-      setState(() {
-        _recentId = id;
-        _unplannedExpanded = false;
-      });
-      _recentTimer?.cancel();
-      _recentTimer = Timer(const Duration(seconds: 3), () {
-        if (mounted) setState(() => _recentId = null);
-      });
-      _showToast(l.captureAddedToast);
-      if (_scroll.hasClients) {
-        await _scroll.animateTo(
-          _scroll.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-        );
-      }
-    } catch (error) {
-      debugPrint('today: capture failed: $error');
-      if (mounted) _showToast(l.actionFailedRetry);
-    } finally {
-      _capturing = false;
-    }
-  }
-
-  void _showToast(String message) {
-    if (!mounted) return;
-    _toastTimer?.cancel();
-    setState(() {
-      _lastToast = message;
-      _toastVisible = true;
-    });
-    _toastTimer = Timer(const Duration(milliseconds: 1500), () {
-      if (mounted) setState(() => _toastVisible = false);
-    });
-  }
-
-  String _lastToast = '';
 
   String _keyOf(int todoId, String? occurrenceId) =>
       '$todoId:${occurrenceId ?? ''}';
@@ -434,9 +351,20 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     );
     final unplanned = unplannedAsync.valueOrNull ?? const <Todo>[];
     final count = projection?.unplannedCount ?? 0;
-    return desktop
-        ? _desktop(l, data, agenda, unplanned, count)
-        : _mobile(l, data, agenda, unplanned, count);
+    if (!desktop) return _mobile(l, data, agenda, unplanned, count);
+    // R9.1 §6.1: the composer sits at the bottom of the page on both
+    // platforms, not only in the phone chrome.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: _desktop(l, data, agenda, unplanned, count)),
+        A2ComposerBar(
+          key: const ValueKey('today-composer-bar-desktop'),
+          placeholder: l.composerBarHint,
+          onTap: widget.onCompose ?? () {},
+        ),
+      ],
+    );
   }
 
   /// The list slot: a spinner while the first value is on its way, the typed
@@ -640,47 +568,24 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
                             title: l.emptyTodayTitle,
                             hint: l.emptyTodayHint,
                           )
-                        : NotificationListener<ScrollMetricsNotification>(
-                            onNotification: (notification) {
-                              _onViewportChanged(notification.metrics);
-                              return false;
-                            },
-                            child: Listener(
-                              onPointerDown: _onListPointerDown,
-                              child: ListView(
-                                key: const ValueKey('a2-today-list'),
-                                controller: _scroll,
-                                padding: EdgeInsets.zero,
-                                children: children,
-                              ),
+                        : Listener(
+                            onPointerDown: _onListPointerDown,
+                            child: ListView(
+                              key: const ValueKey('a2-today-list'),
+                              controller: _scroll,
+                              padding: EdgeInsets.zero,
+                              children: children,
                             ),
                           ),
                   ),
                 ),
-                if (_toastVisible && _lastToast.isNotEmpty)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 8,
-                    child: Center(child: _Toast(label: _lastToast)),
-                  ),
               ],
             ),
           ),
-          A2CaptureBar(
-            fieldKey: const ValueKey('today-capture-field'),
-            placeholder: l.capturePlaceholder,
-            hint: _captureFocused ? l.captureHintSubmit : l.captureHintEnter,
-            onSubmit: _capture,
-            onFocusChange: (focused) {
-              if (_captureFocused != focused) {
-                setState(() => _captureFocused = focused);
-              }
-              if (focused) {
-                _clearUndo();
-                _scrollToShelf();
-              }
-            },
+          A2ComposerBar(
+            key: const ValueKey('today-composer-bar'),
+            placeholder: l.composerBarHint,
+            onTap: widget.onCompose ?? () {},
           ),
         ],
       ),
@@ -1844,40 +1749,3 @@ class _HoverWrapState extends State<_HoverWrap> {
   }
 }
 
-class _Toast extends StatelessWidget {
-  const _Toast({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    return Container(
-      height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: ds.ink,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(CupertinoIcons.checkmark, size: 13, color: ds.success),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                color: ds.bg,
-                fontFamilyFallback: AppTypography.fallback,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

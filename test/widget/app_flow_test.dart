@@ -83,9 +83,9 @@ void main() {
     await _pumpApp(tester);
 
     // The dock carries the three destinations; there is no floating create
-    // button — capture is the row at the bottom of the page.
+    // button — the shared composer is the row at the bottom of the page.
     expect(find.byKey(const ValueKey('mobile-tab-bar')), findsOneWidget);
-    expect(find.byKey(const ValueKey('today-capture-field')), findsOneWidget);
+    expect(find.byKey(const ValueKey('today-composer-bar')), findsOneWidget);
     expect(find.text('Today'), findsWidgets);
     expect(find.text('Calendar'), findsWidgets);
     expect(find.text('Tasks'), findsWidgets);

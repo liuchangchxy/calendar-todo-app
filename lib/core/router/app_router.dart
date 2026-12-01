@@ -10,6 +10,8 @@ import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/ui/pages/home/home_page.dart';
+import 'package:dayspark/ui/pages/account/account_page.dart';
+import 'package:dayspark/ui/pages/me/me_page.dart';
 import 'package:dayspark/ui/pages/settings/settings_page.dart';
 import 'package:dayspark/ui/pages/event/event_detail_page.dart';
 import 'package:dayspark/ui/pages/event/event_form_page.dart';
@@ -270,6 +272,17 @@ abstract final class AppRouter {
             name: 'settings',
             pageBuilder: (context, state) =>
                 _pageTransition(const SettingsPage()),
+          ),
+          GoRoute(
+            path: '/me',
+            name: 'me',
+            pageBuilder: (context, state) => _pageTransition(const MePage()),
+          ),
+          GoRoute(
+            path: '/account',
+            name: 'account',
+            pageBuilder: (context, state) =>
+                _pageTransition(const AccountPage()),
           ),
           GoRoute(
             path: '/event/new',

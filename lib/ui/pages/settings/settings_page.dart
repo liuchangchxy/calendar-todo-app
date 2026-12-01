@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -14,12 +13,14 @@ import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/shell/workspace_page.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'settings_sections/about_section.dart';
-import 'settings_sections/account_section.dart';
-import 'settings_sections/ai_section.dart';
 import 'settings_sections/appearance_section.dart';
 import 'settings_sections/calendar_settings_section.dart';
 import 'settings_sections/data_section.dart';
+import 'settings_sections/general_section.dart';
 import 'settings_sections/notifications_section.dart';
+import 'settings_sections/tag_settings_section.dart';
+import 'settings_sections/todo_settings_section.dart';
+import 'settings_sections/trash_settings_section.dart';
 import 'settings_ui.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
@@ -95,13 +96,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     ).whenComplete(() => _jumping = false);
   }
 
+  /// R9.1 §15.1: exactly these nine, in this order. Account & Sync and the AI
+  /// assistant are their own pages — putting them here was the "9 becomes 11"
+  /// regression the spec forbids.
   List<(String, Widget)> _sections(AppLocalizations l) => [
-    (l.appearance, const AppearanceSection()),
+    (l.general, GeneralSection(onJump: _goTo)),
+    (l.appearanceLabel, const AppearanceSection()),
+    (l.todos, const TodoSettingsSection()),
     (l.calendar, const CalendarSettingsSection()),
-    (l.account, const AccountSection()),
+    (l.tags, const TagSettingsSection()),
     (l.data, const DataSection()),
-    (l.aiAssistant, const AiSection()),
-    if (hasNotificationSettings) (l.notifications, const NotificationsSection()),
+    (l.notifications, const NotificationsSection()),
+    (l.trash, const TrashSettingsSection()),
     (l.about, AboutSection(version: _cachedVersion ?? '')),
   ];
 
@@ -305,8 +311,4 @@ class _NavItem extends StatelessWidget {
 
 /// Notification rows exist only where the platform can actually schedule
 /// them (web cannot).
-bool get hasNotificationSettings =>
-    !kIsWeb &&
-    (defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS);
+

@@ -83,6 +83,13 @@ class NotificationsSection extends ConsumerWidget {
               ref.invalidate(canScheduleExactProvider);
             },
           ),
+        // R9.1 §15.8: the 通知 item never disappears from the column just
+        // because a platform exposes no extra setting; it explains instead.
+        if (!showsAlarm && !showsMacPermission && !showsExactAlarm)
+          SettingsRow(
+            label: l.notifications,
+            subtitle: l.notificationsPlatformDefault,
+          ),
       ],
     );
   }

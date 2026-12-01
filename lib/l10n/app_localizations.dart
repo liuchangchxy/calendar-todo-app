@@ -3689,6 +3689,66 @@ abstract class AppLocalizations {
   /// **'Capture · Enter files it unplanned'**
   String get capturePlaceholder;
 
+  /// No description provided for @notificationsPlatformDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'This platform uses the system notification settings; there are no extra in-app options.'**
+  String get notificationsPlatformDefault;
+
+  /// No description provided for @general.
+  ///
+  /// In en, this message translates to:
+  /// **'General'**
+  String get general;
+
+  /// No description provided for @appearanceLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance'**
+  String get appearanceLabel;
+
+  /// No description provided for @meTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Me'**
+  String get meTab;
+
+  /// No description provided for @accountAndServices.
+  ///
+  /// In en, this message translates to:
+  /// **'Account & services'**
+  String get accountAndServices;
+
+  /// No description provided for @manageGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage'**
+  String get manageGroup;
+
+  /// No description provided for @preferencesGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Preferences'**
+  String get preferencesGroup;
+
+  /// No description provided for @dataAndAppGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Data & app'**
+  String get dataAndAppGroup;
+
+  /// No description provided for @accountAndSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Account & Sync'**
+  String get accountAndSync;
+
+  /// No description provided for @composerBarHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Jot something down…'**
+  String get composerBarHint;
+
   /// No description provided for @captureHintEnter.
   ///
   /// In en, this message translates to:

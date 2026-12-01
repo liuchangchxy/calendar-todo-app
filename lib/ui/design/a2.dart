@@ -1066,3 +1066,91 @@ class A2Fab extends StatelessWidget {
     );
   }
 }
+
+/// R9.1 §6.1 — the one creation entry the three workspaces share.
+///
+/// It is deliberately not a second input: tapping anywhere on the row opens the
+/// unified composer, which owns the todo/event switch and every field. A row
+/// that accepted text here would be a second, poorer draft — exactly the
+/// "Quick→Full loses fields" failure the spec forbids.
+class A2ComposerBar extends StatelessWidget {
+  const A2ComposerBar({
+    super.key,
+    required this.placeholder,
+    required this.onTap,
+    this.trailing = const <Widget>[],
+  });
+
+  final String placeholder;
+  final VoidCallback onTap;
+
+  /// Right-hand affordances (kind chips, shortcuts). They sit outside the tap
+  /// target so a chip never triggers the composer's default kind by accident.
+  final List<Widget> trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    return Container(
+      decoration: BoxDecoration(
+        color: ds.bg,
+        border: Border(top: BorderSide(color: ds.lineSoft)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Material(
+                  color: ds.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  child: InkWell(
+                    onTap: onTap,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      height: 48,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: ds.line),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            CupertinoIcons.plus_circle_fill,
+                            size: 18,
+                            color: ds.primary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              placeholder,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _t(
+                                15,
+                                FontWeight.w400,
+                                ds.ink3,
+                                height: 1.45,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (trailing.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                ...trailing,
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

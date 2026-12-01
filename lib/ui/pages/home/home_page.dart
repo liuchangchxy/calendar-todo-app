@@ -477,7 +477,6 @@ class _HomePageState extends ConsumerState<HomePage>
             current: tab,
             now: _now(),
             onSelect: (index) => _setTab(index),
-            onCapture: _openComposer,
           ),
           Expanded(child: page),
         ],
@@ -562,6 +561,7 @@ class _HomePageState extends ConsumerState<HomePage>
         _setTab(2);
       },
       onScheduleTodo: (todo) => _openComposer(todo: todo),
+      onCompose: () => _openComposer(),
     );
   }
 
@@ -579,6 +579,7 @@ class _HomePageState extends ConsumerState<HomePage>
       onCapture: (text) => _captureOnTodoPage(text),
       onPlanDay: (day) => _openComposer(contextDate: day),
       onScheduleTodo: (todo) => _openComposer(todo: todo),
+      onCompose: () => _openComposer(),
       onOpenEvent: _openEvent,
       onOpenUnplanned: () {
         ref.read(todosViewProvider.notifier).state = const TodosInboxView();
@@ -664,6 +665,7 @@ class _HomePageState extends ConsumerState<HomePage>
           '&end=${end.millisecondsSinceEpoch}',
         );
       },
+      onCompose: () => _openComposer(initialKind: ComposerKind.event),
       onEventChanged: (event) async {
         await ref.read(updateEventProvider)(
           event.drifId,
@@ -804,6 +806,7 @@ class _HomePageState extends ConsumerState<HomePage>
     Todo? todo,
     DateTime? initialStart,
     DateTime? initialEnd,
+    ComposerKind initialKind = ComposerKind.todo,
   }) {
     showA2Composer(
       context,
@@ -811,6 +814,7 @@ class _HomePageState extends ConsumerState<HomePage>
       todo: todo,
       initialStart: initialStart,
       initialEnd: initialEnd,
+      initialKind: initialKind,
     );
   }
 
@@ -1099,13 +1103,11 @@ class _DesktopBar extends ConsumerWidget {
     required this.current,
     required this.now,
     required this.onSelect,
-    required this.onCapture,
   });
 
   final AppTab current;
   final DateTime now;
   final ValueChanged<int> onSelect;
-  final VoidCallback onCapture;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1219,15 +1221,46 @@ class _DesktopBar extends ConsumerWidget {
             ],
           ),
           const SizedBox(width: 8),
-          _QuickCapture(buttonLabel: l.captureQuickAddLabel, onTap: onCapture),
-          const SizedBox(width: 4),
+          // R9.1 §4.1: 今天 待办 日历 搜索 AI 账号. Creation lives in the
+          // bottom composer, so the bar carries no second create button.
           SizedBox(
             width: 36,
             height: 36,
             child: IconButton(
+              key: const ValueKey('nav-search-desktop'),
               onPressed: () => context.push('/search'),
               tooltip: l.search,
               icon: Icon(CupertinoIcons.search, size: 17, color: ds.ink2),
+            ),
+          ),
+          SizedBox(
+            width: 36,
+            height: 36,
+            child: IconButton(
+              key: const ValueKey('nav-ai-desktop'),
+              onPressed: () => context.push('/ai-chat'),
+              tooltip: l.aiAssistant,
+              icon: Icon(CupertinoIcons.sparkles, size: 17, color: ds.ink2),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Tooltip(
+            message: l.accountAndSync,
+            child: GestureDetector(
+              key: const ValueKey('nav-account-desktop'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => context.push('/account'),
+              child: Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: ds.surface2,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: ds.line),
+                ),
+                child: Icon(CupertinoIcons.person, size: 15, color: ds.ink2),
+              ),
             ),
           ),
         ],
@@ -1345,52 +1378,6 @@ class _DesktopNavItem extends StatelessWidget {
   }
 }
 
-class _QuickCapture extends StatelessWidget {
-  const _QuickCapture({required this.buttonLabel, required this.onTap});
-
-  final String buttonLabel;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          height: 28,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: ds.surface,
-            border: Border.all(color: ds.line),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            children: [
-              Icon(CupertinoIcons.plus, size: 12, color: ds.primary),
-              const SizedBox(width: 5),
-              Text(
-                buttonLabel,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: ds.ink,
-                  fontFamilyFallback: AppTypography.fallback,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 56-high phone dock: 21px glyph, 11/500 label, primary when selected, no
-/// badge. It is part of the body rather than `bottomNavigationBar` so the
-/// keyboard can replace it instead of stacking above it.
 class _MobileDock extends StatelessWidget {
   const _MobileDock({required this.current, required this.onSelect});
 
@@ -1431,6 +1418,18 @@ class _MobileDock extends StatelessWidget {
                     }),
                   ),
                 ),
+              // 我的 is a hub route, not a fourth workspace: it never reads as
+              // "selected", because arriving there means you have left the
+              // business workspaces (R9.1 §2.2, §16).
+              Expanded(
+                child: _MobileDockSlot(
+                  key: const ValueKey('dock-me'),
+                  label: l.meTab,
+                  icon: CupertinoIcons.person,
+                  selected: false,
+                  onTap: () => context.push('/me'),
+                ),
+              ),
             ],
           ),
         ),
@@ -1441,6 +1440,7 @@ class _MobileDock extends StatelessWidget {
 
 class _MobileDockSlot extends StatelessWidget {
   const _MobileDockSlot({
+    super.key,
     required this.label,
     required this.icon,
     required this.selected,

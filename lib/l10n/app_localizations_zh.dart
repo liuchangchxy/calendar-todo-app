@@ -1936,6 +1936,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get capturePlaceholder => '记一笔 · 回车直接进「未安排」';
 
   @override
+  String get notificationsPlatformDefault => '此平台使用系统默认通知设置，没有额外的应用内选项。';
+
+  @override
+  String get general => '通用';
+
+  @override
+  String get appearanceLabel => '外观';
+
+  @override
+  String get meTab => '我的';
+
+  @override
+  String get accountAndServices => '账号与服务';
+
+  @override
+  String get manageGroup => '管理';
+
+  @override
+  String get preferencesGroup => '偏好';
+
+  @override
+  String get dataAndAppGroup => '数据与应用';
+
+  @override
+  String get accountAndSync => '账号与同步';
+
+  @override
+  String get composerBarHint => '记一件事…';
+
+  @override
   String get captureHintEnter => '⏎ 进未安排';
 
   @override

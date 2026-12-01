@@ -1954,6 +1954,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get capturePlaceholder => 'Capture · Enter files it unplanned';
 
   @override
+  String get notificationsPlatformDefault => 'This platform uses the system notification settings; there are no extra in-app options.';
+
+  @override
+  String get general => 'General';
+
+  @override
+  String get appearanceLabel => 'Appearance';
+
+  @override
+  String get meTab => 'Me';
+
+  @override
+  String get accountAndServices => 'Account & services';
+
+  @override
+  String get manageGroup => 'Manage';
+
+  @override
+  String get preferencesGroup => 'Preferences';
+
+  @override
+  String get dataAndAppGroup => 'Data & app';
+
+  @override
+  String get accountAndSync => 'Account & Sync';
+
+  @override
+  String get composerBarHint => 'Jot something down…';
+
+  @override
   String get captureHintEnter => '⏎ Unplanned';
 
   @override

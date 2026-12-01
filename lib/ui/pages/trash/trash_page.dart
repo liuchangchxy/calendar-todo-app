@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,7 @@ import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/core/theme/app_spacing.dart';
 import 'package:dayspark/core/theme/app_typography.dart';
 import 'package:dayspark/domain/providers/default_tab_provider.dart';
+import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
 import 'package:dayspark/ui/shell/workspace_navigation.dart';
 
 class TrashPage extends ConsumerWidget {
@@ -119,7 +121,7 @@ class TrashPage extends ConsumerWidget {
       ),
       trailing: _restoreDeleteActions(
         l,
-        onRestore: () => ref.read(restoreTodoProvider)(todo.id),
+        onRestore: () => restoreTodoGuarded(context, ref, todo),
         onDelete: () => ref.read(permanentDeleteTodoProvider)(todo.id),
         confirmDelete: () => _confirmPermanentDelete(context, l),
       ),
@@ -144,7 +146,7 @@ class TrashPage extends ConsumerWidget {
       ),
       trailing: _restoreDeleteActions(
         l,
-        onRestore: () => ref.read(restoreEventProvider)(event.id),
+        onRestore: () => restoreEventGuarded(context, ref, event),
         onDelete: () => ref.read(hardDeleteEventWithChildrenProvider)(event.id),
         confirmDelete: () => _confirmPermanentDelete(context, l),
       ),
@@ -358,5 +360,71 @@ class _TrashActionsState extends State<_TrashActions> {
         ),
       ],
     );
+  }
+}
+
+/// R9.1 §15.7 / §26.1-12: restoring an object whose calendar was deleted must
+/// ask for a valid calendar first. Restoring onto the dead id would either
+/// violate the foreign key or resurrect a row that no surface can display.
+Future<void> restoreTodoGuarded(
+  BuildContext context,
+  WidgetRef ref,
+  Todo todo,
+) async {
+  final calendars = await _readCalendars(ref);
+  if (!context.mounted) return;
+  final exists = calendars.any((calendar) => calendar.id == todo.calendarId);
+  if (calendars.isNotEmpty && !exists) {
+    final picked = await pickCalendar(
+      context,
+      ref,
+      selectedId: calendars.first.id,
+    );
+    if (picked == null) return;
+    await ref.read(updateTodoProvider)(
+      todo.id,
+      TodosCompanion(calendarId: Value(picked)),
+    );
+  }
+  await ref.read(restoreTodoProvider)(todo.id);
+}
+
+/// Event counterpart of [restoreTodoGuarded].
+Future<void> restoreEventGuarded(
+  BuildContext context,
+  WidgetRef ref,
+  Event event,
+) async {
+  final calendars = await _readCalendars(ref);
+  if (!context.mounted) return;
+  final exists = calendars.any((calendar) => calendar.id == event.calendarId);
+  if (calendars.isNotEmpty && !exists) {
+    final picked = await pickCalendar(
+      context,
+      ref,
+      selectedId: calendars.first.id,
+    );
+    if (picked == null) return;
+    await ref.read(updateEventProvider)(
+      event.id,
+      EventsCompanion(calendarId: Value(picked)),
+    );
+  }
+  await ref.read(restoreEventProvider)(event.id);
+}
+
+/// Reads the calendar list without letting a query failure swallow the restore
+/// the user asked for: an unreadable list is not proof the calendar is gone,
+/// and the restore's own error is what the row must report.
+Future<List<Calendar>> _readCalendars(WidgetRef ref) async {
+  try {
+    // A list that never resolves must not hold the restore button hostage:
+    // without the list we simply restore directly and let any database error
+    // surface the way it always did.
+    return await ref
+        .read(calendarsProvider.future)
+        .timeout(const Duration(milliseconds: 500));
+  } catch (_) {
+    return const <Calendar>[];
   }
 }

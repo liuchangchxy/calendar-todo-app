@@ -27,6 +27,7 @@ Widget _app({
   ValueChanged<Todo>? onOpenTodo,
   ValueChanged<Todo>? onScheduleTodo,
   VoidCallback? onOpenUnplanned,
+  VoidCallback? onCompose,
   Future<bool> Function(Todo todo, String? occurrenceId, bool completed)?
   onToggleTodo,
 }) {
@@ -49,6 +50,7 @@ Widget _app({
           onToggleTodo: onToggleTodo ?? (_, __, ___) async => true,
           onOpenUnplanned: onOpenUnplanned ?? () {},
           onScheduleTodo: onScheduleTodo ?? (_) {},
+          onCompose: onCompose,
         ),
       ),
     ),
@@ -130,7 +132,7 @@ void main() {
     await db.close();
   });
 
-  testWidgets('empty day shows the empty box and keeps the capture row', (
+  testWidgets('empty day shows the empty box and keeps the composer entry', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -148,7 +150,7 @@ void main() {
     await _settle(tester);
 
     expect(find.text('Nothing scheduled today'), findsOneWidget);
-    expect(find.byKey(const ValueKey('today-capture-field')), findsOneWidget);
+    expect(find.byKey(const ValueKey('today-composer-bar')), findsOneWidget);
     expect(find.text('Now'), findsNothing);
     expect(find.text('Overdue'), findsNothing);
     await _unmount(tester);
@@ -235,34 +237,33 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('capture writes a bare todo and nothing else', (tester) async {
+  testWidgets('the bottom bar opens the unified composer, writing nothing', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
+    var opened = 0;
     await tester.pumpWidget(
       _app(
         overrides: [
           databaseProvider.overrideWithValue(db),
           actionDateProvider.overrideWith((ref) => day),
         ],
+        onCompose: () => opened++,
       ),
     );
     await _settle(tester);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('today-capture-field')),
-      'Buy milk',
-    );
-    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.tap(find.byKey(const ValueKey('today-composer-bar')));
     await _settle(tester);
 
-    final todos = await db.select(db.todos).get();
-    expect(todos, hasLength(1));
-    expect(todos.single.summary, 'Buy milk');
-    expect(todos.single.dueDate, isNull);
+    // R9.1 §6.1: Today's bottom entry opens one draft; it must not write a
+    // bare todo behind the composer's back.
+    expect(opened, 1);
+    expect(await db.select(db.todos).get(), isEmpty);
     expect(await db.select(db.taskAllocations).get(), isEmpty);
-    expect(find.text('Buy milk'), findsWidgets);
 
     await _unmount(tester);
   });
