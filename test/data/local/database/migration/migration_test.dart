@@ -336,6 +336,8 @@ Future<void> _runAndVerify(File file) async {
 
     // v8: CalDAV sync columns dropped
     final calendarCols = await columnsOf('calendars');
+    // v19: calendars carry a server revision so the entity can be pushed.
+    expect(calendarCols, contains('server_rev'));
     expect(calendarCols, isNot(contains('caldav_href')));
     expect(calendarCols, isNot(contains('sync_token')));
     expect(calendarCols, isNot(contains('etag')));
@@ -448,13 +450,13 @@ void main() {
     });
 
     test(
-      'v11 → v18 marks legacy recurrence without inferring timezone or inventing instance state',
+      'v11 → v19 marks legacy recurrence without inferring timezone or inventing instance state',
       () async {
         final file = _createV11Database();
         try {
           final db = AppDatabase.forExecutor(NativeDatabase(file));
           try {
-            expect(db.schemaVersion, 18);
+            expect(db.schemaVersion, 19);
             final todos = await (db.select(
               db.todos,
             )..orderBy([(row) => OrderingTerm.asc(row.id)])).get();
@@ -488,9 +490,9 @@ void main() {
             // v17: the due kind is unknown on legacy rows, never guessed.
             expect(todos[2].dueHasTime, isNull);
             expect(
-              (await (db.select(db.calendars)).get())
-                  .where((row) => row.isDefault)
-                  .length,
+              (await (db.select(
+                db.calendars,
+              )).get()).where((row) => row.isDefault).length,
               1,
               reason: 'v17 stamps exactly one Default Calendar',
             );
@@ -518,10 +520,10 @@ void main() {
       },
     );
 
-    test('fresh database at v18 initializes correctly', () async {
+    test('fresh database at v19 initializes correctly', () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       try {
-        expect(db.schemaVersion, 18);
+        expect(db.schemaVersion, 19);
         expect(db.migration.onCreate, isNotNull);
         expect(db.migration.onUpgrade, isNotNull);
 

@@ -29,6 +29,7 @@ void registerSyncRoutes(
             SyncCapability.todoRecurrenceV1,
             SyncCapability.taskInstanceStateV1,
             SyncCapability.reminderTagAttachmentV1,
+            SyncCapability.calendarV1,
           ],
         ).toJson(),
       );
@@ -204,6 +205,10 @@ List<RecordRow> _filterCapabilities(
     }
     if (_reminderTagAttachmentTypes.contains(row.type) &&
         !capabilities.contains(SyncCapability.reminderTagAttachmentV1)) {
+      return false;
+    }
+    if (row.type == RecordType.calendar.wireName &&
+        !capabilities.contains(SyncCapability.calendarV1)) {
       return false;
     }
     return true;

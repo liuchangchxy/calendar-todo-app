@@ -46,7 +46,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 18;
+  int get schemaVersion => 19;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -211,13 +211,21 @@ class AppDatabase extends _$AppDatabase {
         // write stamps the real answer.
         await m.addColumn(todos, todos.dueHasTime);
         await m.addColumn(calendars, calendars.isDefault);
-        await _markFirstCalendarDefault();
+        // The flag is repaired after every column is in place (below): a
+        // select reads the whole row, so touching calendars here would read
+        // columns added by later steps as missing.
       }
       if (from < 18) {
         // R9.1 §8.4: the window in which cancelling a completion also restores
         // the plan it released. Null on every existing row — nothing was
         // completed with an undo window in mind.
         await m.addColumn(todos, todos.completionReversibleUntil);
+      }
+      if (from < 19) {
+        // R9.1 §23 P0: calendars become a sync entity (identity / name /
+        // colour / Default flag). Existing rows keep rev 0 and sync_id NULL;
+        // the first enqueue assigns the identity, exactly like other types.
+        await m.addColumn(calendars, calendars.serverRev);
       }
       // Ensure default calendar exists for existing installs
       if (from >= 1) {
@@ -240,8 +248,9 @@ class AppDatabase extends _$AppDatabase {
   /// Exactly one calendar is the default. Picks the lowest sort order when
   /// none is marked, and repairs the state when several were.
   Future<void> _markFirstCalendarDefault() async {
-    final rows =
-        await (select(calendars)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+    final rows = await (select(
+      calendars,
+    )..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
     if (rows.isEmpty) return;
     if (rows.where((row) => row.isDefault).length == 1) return;
     final keep = rows.firstWhere(

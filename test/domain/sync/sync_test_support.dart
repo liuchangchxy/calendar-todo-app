@@ -13,6 +13,7 @@ class MemoryCursorStore implements SyncCursorStore {
   bool? todoRecurrenceCapabilityEnabled = true;
   bool? taskInstanceStateCapabilityEnabled = true;
   bool? reminderTagAttachmentCapabilityEnabled = true;
+  bool? calendarEntityEnabled = true;
 
   MemoryCursorStore([this.value]);
 
@@ -49,6 +50,14 @@ class MemoryCursorStore implements SyncCursorStore {
   @override
   Future<void> writeTaskInstanceStateCapabilityState(bool enabled) async {
     taskInstanceStateCapabilityEnabled = enabled;
+  }
+
+  @override
+  Future<bool?> readCalendarEntityState() async => calendarEntityEnabled;
+
+  @override
+  Future<void> writeCalendarEntityState(bool enabled) async {
+    calendarEntityEnabled = enabled;
   }
 
   @override
@@ -122,6 +131,38 @@ class MemorySnapshotStore implements SyncSnapshotStore {
 
 /// Scriptable SyncApiClient — the engine's fake server. Push and pull
 /// responses default to benign no-ops; tests override via [onPush]/[onPull].
+/// Builds one push result per op. Every write now also queues its calendar
+/// entity (§23), so a test that only cares about the event/todo op must still
+/// answer the rest — an unanswered op stays in the outbox and fails the next
+/// assertion for an unrelated reason.
+///
+/// [onFocus] replaces the answer for ops of [focus]; everything else is
+/// acknowledged with a synthetic server record so it settles.
+List<OpResult> answerOps(
+  PushRequest request, {
+  RecordType? focus,
+  OpResult Function(PushOp op)? onFocus,
+}) {
+  return [
+    for (final op in request.ops)
+      if (op.type == focus && onFocus != null)
+        onFocus(op)
+      else
+        OpResult(
+          opId: op.opId,
+          status: OpStatus.applied,
+          serverRecord: SyncRecord(
+            id: op.recordId,
+            type: op.type,
+            payload: op.fields ?? const <String, Object?>{},
+            rev: 1,
+            deleted: false,
+            serverTs: DateTime.utc(2026, 9, 23, 10),
+          ),
+        ),
+  ];
+}
+
 class FakeSyncApiClient implements SyncApiClient {
   final List<PushRequest> pushCalls = [];
   final List<int> pullCalls = [];
@@ -131,6 +172,7 @@ class FakeSyncApiClient implements SyncApiClient {
     SyncCapability.taskAllocationV1,
     SyncCapability.todoRecurrenceV1,
     SyncCapability.reminderTagAttachmentV1,
+    SyncCapability.calendarV1,
   ];
   final StreamController<int> cursorController =
       StreamController<int>.broadcast();

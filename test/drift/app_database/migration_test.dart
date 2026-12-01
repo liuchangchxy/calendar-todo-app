@@ -11,7 +11,7 @@ import 'generated/schema_v9.dart' as v9;
 import 'generated/schema_v10.dart' as v10;
 import 'generated/schema_v11.dart' as v11;
 import 'generated/schema_v18.dart' as v15;
-import 'generated/schema_v18.dart' as v16;
+import 'generated/schema_v19.dart' as v16;
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -72,9 +72,11 @@ void main() {
         lastSyncedAt: null,
         isActive: 1,
         sortOrder: 2,
-        // v17 stamps the single existing calendar as the default.
+        // v17 stamps the single existing calendar as the default; v19 adds
+        // the server revision used by the calendar entity push.
         isDefault: 1,
         syncId: null,
+        serverRev: 0,
       ),
     ];
 
@@ -158,9 +160,9 @@ void main() {
 
     await verifier.testWithDataIntegrity(
       oldVersion: 8,
-      newVersion: 18,
+      newVersion: 19,
       createOld: v8.DatabaseAtV8.new,
-      createNew: v16.DatabaseAtV18.new,
+      createNew: v16.DatabaseAtV19.new,
       openTestedDatabase: AppDatabase.new,
       createItems: (batch, oldDb) {
         batch.insertAll(oldDb.calendars, oldCalendarsData);
@@ -172,7 +174,7 @@ void main() {
         batch.insertAll(oldDb.attachments, oldAttachmentsData);
         batch.insertAll(oldDb.reminders, oldRemindersData);
       },
-      validateItems: (v16.DatabaseAtV18 newDb) async {
+      validateItems: (v16.DatabaseAtV19 newDb) async {
         expect(
           expectedNewCalendarsData,
           await newDb.select(newDb.calendars).get(),
@@ -209,15 +211,15 @@ void main() {
   });
 
   test(
-    'real v9 to v18 migration preserves records, indexes and FK behavior',
+    'real v9 to v19 migration preserves records, indexes and FK behavior',
     () async {
       final now = DateTime.utc(2026, 10, 4, 12).millisecondsSinceEpoch ~/ 1000;
       final trigger = now + 3600;
       await verifier.testWithDataIntegrity(
         oldVersion: 9,
-        newVersion: 18,
+        newVersion: 19,
         createOld: v9.DatabaseAtV9.new,
-        createNew: v16.DatabaseAtV18.new,
+        createNew: v16.DatabaseAtV19.new,
         openTestedDatabase: AppDatabase.new,
         createItems: (batch, oldDb) {
           batch.insert(
@@ -307,8 +309,8 @@ void main() {
             ),
           );
         },
-        validateItems: (v16.DatabaseAtV18 newDb) async {
-          expect(newDb.schemaVersion, 18);
+        validateItems: (v16.DatabaseAtV19 newDb) async {
+          expect(newDb.schemaVersion, 19);
           final calendars = await newDb.select(newDb.calendars).get();
           final events = await newDb.select(newDb.events).get();
           final todos = await newDb.select(newDb.todos).get();
@@ -323,6 +325,8 @@ void main() {
               isActive: 0,
               sortOrder: 7,
               isDefault: 1,
+              syncId: null,
+              serverRev: 0,
             ),
           );
           expect(
@@ -456,14 +460,14 @@ void main() {
   );
 
   test(
-    'v10 to v18 preserves allocations and permits unresolved parents',
+    'v10 to v19 preserves allocations and permits unresolved parents',
     () async {
       final now = DateTime.utc(2026, 10, 4, 12).millisecondsSinceEpoch ~/ 1000;
       await verifier.testWithDataIntegrity(
         oldVersion: 10,
-        newVersion: 18,
+        newVersion: 19,
         createOld: v10.DatabaseAtV10.new,
-        createNew: v16.DatabaseAtV18.new,
+        createNew: v16.DatabaseAtV19.new,
         openTestedDatabase: AppDatabase.new,
         createItems: (batch, oldDb) {
           batch.insert(
@@ -486,8 +490,8 @@ void main() {
             ),
           );
         },
-        validateItems: (v16.DatabaseAtV18 newDb) async {
-          expect(newDb.schemaVersion, 18);
+        validateItems: (v16.DatabaseAtV19 newDb) async {
+          expect(newDb.schemaVersion, 19);
           final migrated = await newDb.select(newDb.taskAllocations).get();
           expect(migrated, hasLength(1));
           expect(migrated.single.todoId, 1);

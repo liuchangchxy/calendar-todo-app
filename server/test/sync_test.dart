@@ -164,6 +164,7 @@ void main() {
       'todo_recurrence_v1',
       'task_instance_state_v1',
       'reminder_tag_attachment_v1',
+      'calendar_v1',
     ]);
 
     final unsupportedPush = await _push(
@@ -374,11 +375,60 @@ void main() {
         capabilities: ['reminder_tag_attachment_v1'],
       );
       expect(
-        {
-          for (final change in capable['changes'] as List) change['type'],
-        },
+        {for (final change in capable['changes'] as List) change['type']},
         {'tag', 'reminder', 'attachment', 'tag_association', 'event'},
       );
+    },
+  );
+
+  test(
+    'calendar records reach only clients that declare calendar_v1',
+    () async {
+      final account = await _register(app, 'calendars@example.com');
+      final token = account['token']!;
+      await _push(
+        app,
+        token,
+        ops: [
+          _upsertOp(
+            opId: 'calendar-op',
+            recordId: 'calendar-1',
+            type: 'calendar',
+            fields: {'name': 'Work', 'color': '#16A34A', 'isDefault': true},
+          ),
+          _upsertOp(
+            opId: 'calendar-event-op',
+            recordId: 'calendar-event-1',
+            type: 'event',
+            fields: {'title': 'Standup'},
+          ),
+        ],
+      );
+
+      final legacy = await _pull(app, token, cursor: 0, limit: 10);
+      expect(
+        [for (final change in legacy['changes'] as List) change['type']],
+        ['event'],
+        reason: 'a pre-calendar client would fail the pull on an unknown type',
+      );
+
+      final capable = await _pull(
+        app,
+        token,
+        cursor: 0,
+        limit: 10,
+        capabilities: ['calendar_v1'],
+      );
+      final changes = capable['changes'] as List;
+      expect(
+        {for (final change in changes) change['type']},
+        {'calendar', 'event'},
+      );
+      final calendar = changes.firstWhere(
+        (change) => change['type'] == 'calendar',
+      );
+      expect(calendar['payload']['name'], 'Work');
+      expect(calendar['payload']['isDefault'], isTrue);
     },
   );
 

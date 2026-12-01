@@ -245,6 +245,18 @@ class SyncEngine {
       final reminderTagAttachmentBackfill =
           reminderTagAttachmentEnabled &&
           priorReminderTagAttachmentEnabled != true;
+      final calendarEntityEnabled = serverCapabilities.contains(
+        SyncCapability.calendarV1,
+      );
+      final priorCalendarEntityEnabled = await cursorStore
+          .readCalendarEntityState();
+      if (calendarEntityEnabled && priorCalendarEntityEnabled != true) {
+        // One-time push of the calendars that predate calendar sync. Their
+        // events already reached the server (with a calendarSyncId), but the
+        // calendars themselves never did — without this the other device has
+        // no name, colour or Default flag to apply.
+        await _calendarEntitySweep();
+      }
       final roundCursor =
           capabilityBackfill ||
               todoRecurrenceBackfill ||
@@ -276,6 +288,7 @@ class SyncEngine {
             SyncCapability.todoRecurrenceV1,
             SyncCapability.taskInstanceStateV1,
             SyncCapability.reminderTagAttachmentV1,
+            SyncCapability.calendarV1,
           ],
         ),
       );
@@ -361,6 +374,7 @@ class SyncEngine {
       await cursorStore.writeReminderTagAttachmentCapabilityState(
         reminderTagAttachmentEnabled,
       );
+      await cursorStore.writeCalendarEntityState(calendarEntityEnabled);
 
       _backoffSeconds = 1;
       _emit(
@@ -405,6 +419,10 @@ class SyncEngine {
           !serverCapabilities.contains(
             SyncCapability.reminderTagAttachmentV1,
           )) {
+        continue;
+      }
+      if (type == RecordType.calendar &&
+          !serverCapabilities.contains(SyncCapability.calendarV1)) {
         continue;
       }
       var baseRev = entry.baseRev;
@@ -506,7 +524,28 @@ class SyncEngine {
   // 身份回填只改 syncId，参考时间与父状态都没变 → 有意空登记（空批被 publish
   // 丢弃，不发事件）。仍经 RecordScope 开事务：SPEC §3.5 规则 1 的口径是"一切
   // events/todos 行写入都在缝里"，与要不要发事件是两回事。
+  /// Queues every calendar the server has never acknowledged. Runs once when
+  /// the server first advertises calendar support (and again only if a later
+  /// round finds a row that still has rev 0 — e.g. an offline-created one).
+  Future<void> _calendarEntitySweep() => RecordScope.run(db, (_) async {
+    final calendars = await (db.select(
+      db.calendars,
+    )..where((t) => t.serverRev.equals(0))).get();
+    for (final row in calendars) {
+      await SyncOutbox.enqueueUpsert(db, RecordType.calendar, row.id);
+    }
+  });
+
   Future<void> _baselineSweep() => RecordScope.run(db, (_) async {
+    // Calendars first: building an event/todo payload below links its
+    // calendar's sync identity, so a NULL-syncId scan afterwards would miss
+    // the calendar that is about to be referenced.
+    final calendars = await (db.select(
+      db.calendars,
+    )..where((t) => t.syncId.isNull())).get();
+    for (final row in calendars) {
+      await SyncOutbox.enqueueUpsert(db, RecordType.calendar, row.id);
+    }
     final events = await (db.select(
       db.events,
     )..where((t) => t.syncId.isNull() & t.deletedAt.isNull())).get();

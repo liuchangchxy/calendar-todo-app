@@ -1012,6 +1012,7 @@ SyncRecord toSyncRecord(RecordRow row) => SyncRecord(
     'tag' => RecordType.tag,
     'tag_association' => RecordType.tagAssociation,
     'attachment' => RecordType.attachment,
+    'calendar' => RecordType.calendar,
     _ => throw FormatException('invalid record type: ${row.type}'),
   },
   payload: jsonDecode(row.payloadJson) as Map<String, dynamic>,

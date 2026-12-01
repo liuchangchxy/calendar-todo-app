@@ -154,6 +154,19 @@ Map<String, Object?> tagToPayload(Tag tag) => <String, Object?>{
   'color': tag.color,
 };
 
+/// §23: a calendar is an entity, not a label attached to its contents. The
+/// payload carries the whole visible state so another device can create the
+/// same calendar — name, colour and the Default flag — instead of inventing a
+/// local row and adopting it the first time an event arrives.
+Map<String, Object?> calendarToPayload(Calendar calendar) => <String, Object?>{
+  'name': calendar.name,
+  'color': calendar.color,
+  'timezone': calendar.timezone,
+  'isDefault': calendar.isDefault,
+  'isActive': calendar.isActive,
+  'sortOrder': calendar.sortOrder,
+};
+
 Map<String, Object?> tagAssociationToPayload({
   required String parentType,
   required String parentSyncId,

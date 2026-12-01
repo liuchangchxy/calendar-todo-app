@@ -6,6 +6,8 @@ import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark/domain/records/writers/event_writer.dart';
 import 'package:dayspark/domain/records/writers/todo_writer.dart';
+import 'package:dayspark/domain/sync/sync_outbox.dart';
+import 'package:dayspark_contracts/dayspark_contracts.dart';
 
 // Static range key ("startMs-endMs") is part of the provider contract
 // (docs/CONSTRAINTS.md); autoDispose only releases unused instances.
@@ -181,12 +183,16 @@ final createCalendarProvider =
     ) {
       final db = ref.read(databaseProvider);
       return ({required name, color}) async {
-        return db.calendarsDao.insertCalendar(
+        final id = await db.calendarsDao.insertCalendar(
           CalendarsCompanion.insert(
             name: name,
             color: color != null ? Value(color) : const Value('#2563EB'),
           ),
         );
+        // §23: a calendar is an entity other devices must receive, not a
+        // local label that only travels once something references it.
+        await SyncOutbox.enqueueUpsert(db, RecordType.calendar, id);
+        return id;
       };
     });
 
@@ -207,6 +213,7 @@ final updateCalendarProvider =
             color: color != null ? Value(color) : const Value.absent(),
           ),
         );
+        await SyncOutbox.enqueueUpsert(db, RecordType.calendar, id);
       };
     });
 
@@ -230,6 +237,12 @@ final setDefaultCalendarProvider = Provider<Future<void> Function(int)>((ref) {
       await (db.update(db.calendars)..where((row) => row.id.equals(id))).write(
         const CalendarsCompanion(isDefault: Value(true)),
       );
+      // Both rows changed: the previous default must lose the flag on the
+      // other devices too, or two devices disagree about where a new object
+      // lands.
+      for (final row in await (db.select(db.calendars)).get()) {
+        await SyncOutbox.enqueueUpsert(db, RecordType.calendar, row.id);
+      }
     });
   };
 });
@@ -298,7 +311,15 @@ final deleteCalendarProvider =
             }
           }
 
+          // The tombstone needs the row's identity and rev, so capture it
+          // before the row is gone.
+          final tombstone = await SyncOutbox.captureDeletes(
+            db,
+            RecordType.calendar,
+            [id],
+          );
           await db.calendarsDao.deleteCalendar(id);
+          await SyncOutbox.enqueueDeletes(db, tombstone);
         });
         // A default calendar that no longer exists leaves every new object
         // with no answer. Re-mark one of the survivors in the same flow, so
@@ -306,11 +327,15 @@ final deleteCalendarProvider =
         final survivors = await (db.select(
           db.calendars,
         )..orderBy([(row) => OrderingTerm.asc(row.sortOrder)])).get();
-        if (survivors.isNotEmpty &&
-            !survivors.any((row) => row.isDefault)) {
+        if (survivors.isNotEmpty && !survivors.any((row) => row.isDefault)) {
           await (db.update(db.calendars)
                 ..where((row) => row.id.equals(survivors.first.id)))
               .write(const CalendarsCompanion(isDefault: Value(true)));
+          await SyncOutbox.enqueueUpsert(
+            db,
+            RecordType.calendar,
+            survivors.first.id,
+          );
         }
       };
     });

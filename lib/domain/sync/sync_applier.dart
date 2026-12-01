@@ -43,11 +43,113 @@ class SyncApplier {
         RecordType.tag => await _applyTag(record, tx),
         RecordType.tagAssociation => await _applyTagAssociation(record, tx),
         RecordType.attachment => await _applyAttachment(record, tx),
+        RecordType.calendar => await _applyCalendar(record, tx),
       };
     } on FormatException catch (e) {
       debugPrint('sync applier: skip ${record.id}: $e');
       return false;
     }
+  }
+
+  /// §23: calendars are an entity. Applying one creates the same calendar on
+  /// this device — name, colour, time zone and the Default flag — instead of
+  /// leaving a placeholder row that the first arriving event silently adopts.
+  Future<bool> _applyCalendar(SyncRecord record, RecordScope tx) async {
+    final existing = await (db.select(
+      db.calendars,
+    )..where((t) => t.syncId.equals(record.id))).getSingleOrNull();
+
+    if (record.deleted) {
+      if (existing == null) return false;
+      await _dropCalendar(existing.id);
+      return true;
+    }
+
+    final payload = record.payload;
+    final name = requireString(payload, 'name');
+    final isDefault = optionalBool(payload['isDefault']) ?? false;
+
+    // A device that created this calendar before calendars synced has a row
+    // with no identity. Adopting it (same name, still unlinked) keeps its
+    // events instead of forking a second calendar with the same name.
+    final target =
+        existing ??
+        await (db.select(db.calendars)
+              ..where((t) => t.name.equals(name) & t.syncId.isNull()))
+            .getSingleOrNull();
+
+    if (isDefault && (target == null || !target.isDefault)) {
+      // Exactly one Default Calendar: moving the flag is one decision, so it
+      // cannot leave two defaults behind on a device that already had one.
+      await (db.update(db.calendars)..where((t) => t.isDefault.equals(true)))
+          .write(const CalendarsCompanion(isDefault: Value(false)));
+    }
+
+    final companion = CalendarsCompanion(
+      name: Value(name),
+      color: Value(optionalString(payload['color']) ?? '#2563EB'),
+      timezone: Value(optionalString(payload['timezone']) ?? 'UTC'),
+      isDefault: Value(isDefault),
+      isActive: Value(optionalBool(payload['isActive']) ?? true),
+      sortOrder: Value(optionalInt(payload['sortOrder']) ?? 0),
+      syncId: Value(record.id),
+      serverRev: Value(record.rev),
+    );
+
+    if (target == null) {
+      await db.into(db.calendars).insert(companion);
+    } else {
+      await (db.update(
+        db.calendars,
+      )..where((t) => t.id.equals(target.id))).write(companion);
+    }
+    await _repairDefaultCalendar();
+    return true;
+  }
+
+  /// Removes a calendar that another device deleted. Any row still pointing at
+  /// it moves to the Default Calendar first: the origin re-homed its own
+  /// contents, and a straggler here must not be deleted by a foreign-key
+  /// cascade just because its move has not arrived yet.
+  Future<void> _dropCalendar(int id) async {
+    final fallback =
+        await (db.select(db.calendars)
+              ..where((t) => t.id.equals(id).not() & t.isDefault.equals(true))
+              ..limit(1))
+            .getSingleOrNull();
+    final target =
+        fallback ??
+        await (db.select(db.calendars)
+              ..where((t) => t.id.equals(id).not())
+              ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])
+              ..limit(1))
+            .getSingleOrNull();
+    if (target != null) {
+      await (db.update(db.events)..where((t) => t.calendarId.equals(id))).write(
+        EventsCompanion(calendarId: Value(target.id)),
+      );
+      await (db.update(db.todos)..where((t) => t.calendarId.equals(id))).write(
+        TodosCompanion(calendarId: Value(target.id)),
+      );
+    } else {
+      // Last calendar on the device: nothing to re-home onto. Keep the row
+      // rather than cascade its contents away; the next pull will bring the
+      // replacement calendar.
+      return;
+    }
+    await (db.delete(db.calendars)..where((t) => t.id.equals(id))).go();
+    await _repairDefaultCalendar();
+  }
+
+  /// The product assumes one Default Calendar exists at all times. A remote
+  /// delete or a remote promotion can leave zero; pick the lowest sort order
+  /// so "where does a new object go?" always has an answer.
+  Future<void> _repairDefaultCalendar() async {
+    final rows = await (db.select(db.calendars)).get();
+    if (rows.isEmpty || rows.any((row) => row.isDefault)) return;
+    rows.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    await (db.update(db.calendars)..where((t) => t.id.equals(rows.first.id)))
+        .write(const CalendarsCompanion(isDefault: Value(true)));
   }
 
   Future<bool> _applyEvent(SyncRecord record, RecordScope tx) async {

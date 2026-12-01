@@ -115,6 +115,18 @@ class $CalendarsTable extends Calendars
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _serverRevMeta = const VerificationMeta(
+    'serverRev',
+  );
+  @override
+  late final GeneratedColumn<int> serverRev = GeneratedColumn<int>(
+    'server_rev',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -126,6 +138,7 @@ class $CalendarsTable extends Calendars
     sortOrder,
     isDefault,
     syncId,
+    serverRev,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -195,6 +208,12 @@ class $CalendarsTable extends Calendars
         syncId.isAcceptableOrUnknown(data['sync_id']!, _syncIdMeta),
       );
     }
+    if (data.containsKey('server_rev')) {
+      context.handle(
+        _serverRevMeta,
+        serverRev.isAcceptableOrUnknown(data['server_rev']!, _serverRevMeta),
+      );
+    }
     return context;
   }
 
@@ -240,6 +259,10 @@ class $CalendarsTable extends Calendars
         DriftSqlType.string,
         data['${effectivePrefix}sync_id'],
       ),
+      serverRev: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}server_rev'],
+      )!,
     );
   }
 
@@ -262,6 +285,10 @@ class Calendar extends DataClass implements Insertable<Calendar> {
   /// calendar row — not "whichever calendar happens to be first".
   final bool isDefault;
   final String? syncId;
+
+  /// Server revision of the calendar record, the base for LWW pushes. 0 means
+  /// "never acknowledged by the server" — the first push creates it.
+  final int serverRev;
   const Calendar({
     required this.id,
     required this.name,
@@ -272,6 +299,7 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     required this.sortOrder,
     required this.isDefault,
     this.syncId,
+    required this.serverRev,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -289,6 +317,7 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     if (!nullToAbsent || syncId != null) {
       map['sync_id'] = Variable<String>(syncId);
     }
+    map['server_rev'] = Variable<int>(serverRev);
     return map;
   }
 
@@ -307,6 +336,7 @@ class Calendar extends DataClass implements Insertable<Calendar> {
       syncId: syncId == null && nullToAbsent
           ? const Value.absent()
           : Value(syncId),
+      serverRev: Value(serverRev),
     );
   }
 
@@ -325,6 +355,7 @@ class Calendar extends DataClass implements Insertable<Calendar> {
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
       isDefault: serializer.fromJson<bool>(json['isDefault']),
       syncId: serializer.fromJson<String?>(json['syncId']),
+      serverRev: serializer.fromJson<int>(json['serverRev']),
     );
   }
   @override
@@ -340,6 +371,7 @@ class Calendar extends DataClass implements Insertable<Calendar> {
       'sortOrder': serializer.toJson<int>(sortOrder),
       'isDefault': serializer.toJson<bool>(isDefault),
       'syncId': serializer.toJson<String?>(syncId),
+      'serverRev': serializer.toJson<int>(serverRev),
     };
   }
 
@@ -353,6 +385,7 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     int? sortOrder,
     bool? isDefault,
     Value<String?> syncId = const Value.absent(),
+    int? serverRev,
   }) => Calendar(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -363,6 +396,7 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     sortOrder: sortOrder ?? this.sortOrder,
     isDefault: isDefault ?? this.isDefault,
     syncId: syncId.present ? syncId.value : this.syncId,
+    serverRev: serverRev ?? this.serverRev,
   );
   Calendar copyWithCompanion(CalendarsCompanion data) {
     return Calendar(
@@ -377,6 +411,7 @@ class Calendar extends DataClass implements Insertable<Calendar> {
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
       isDefault: data.isDefault.present ? data.isDefault.value : this.isDefault,
       syncId: data.syncId.present ? data.syncId.value : this.syncId,
+      serverRev: data.serverRev.present ? data.serverRev.value : this.serverRev,
     );
   }
 
@@ -391,7 +426,8 @@ class Calendar extends DataClass implements Insertable<Calendar> {
           ..write('isActive: $isActive, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('isDefault: $isDefault, ')
-          ..write('syncId: $syncId')
+          ..write('syncId: $syncId, ')
+          ..write('serverRev: $serverRev')
           ..write(')'))
         .toString();
   }
@@ -407,6 +443,7 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     sortOrder,
     isDefault,
     syncId,
+    serverRev,
   );
   @override
   bool operator ==(Object other) =>
@@ -420,7 +457,8 @@ class Calendar extends DataClass implements Insertable<Calendar> {
           other.isActive == this.isActive &&
           other.sortOrder == this.sortOrder &&
           other.isDefault == this.isDefault &&
-          other.syncId == this.syncId);
+          other.syncId == this.syncId &&
+          other.serverRev == this.serverRev);
 }
 
 class CalendarsCompanion extends UpdateCompanion<Calendar> {
@@ -433,6 +471,7 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
   final Value<int> sortOrder;
   final Value<bool> isDefault;
   final Value<String?> syncId;
+  final Value<int> serverRev;
   const CalendarsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -443,6 +482,7 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     this.sortOrder = const Value.absent(),
     this.isDefault = const Value.absent(),
     this.syncId = const Value.absent(),
+    this.serverRev = const Value.absent(),
   });
   CalendarsCompanion.insert({
     this.id = const Value.absent(),
@@ -454,6 +494,7 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     this.sortOrder = const Value.absent(),
     this.isDefault = const Value.absent(),
     this.syncId = const Value.absent(),
+    this.serverRev = const Value.absent(),
   }) : name = Value(name);
   static Insertable<Calendar> custom({
     Expression<int>? id,
@@ -465,6 +506,7 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     Expression<int>? sortOrder,
     Expression<bool>? isDefault,
     Expression<String>? syncId,
+    Expression<int>? serverRev,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -476,6 +518,7 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
       if (sortOrder != null) 'sort_order': sortOrder,
       if (isDefault != null) 'is_default': isDefault,
       if (syncId != null) 'sync_id': syncId,
+      if (serverRev != null) 'server_rev': serverRev,
     });
   }
 
@@ -489,6 +532,7 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     Value<int>? sortOrder,
     Value<bool>? isDefault,
     Value<String?>? syncId,
+    Value<int>? serverRev,
   }) {
     return CalendarsCompanion(
       id: id ?? this.id,
@@ -500,6 +544,7 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
       sortOrder: sortOrder ?? this.sortOrder,
       isDefault: isDefault ?? this.isDefault,
       syncId: syncId ?? this.syncId,
+      serverRev: serverRev ?? this.serverRev,
     );
   }
 
@@ -533,6 +578,9 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     if (syncId.present) {
       map['sync_id'] = Variable<String>(syncId.value);
     }
+    if (serverRev.present) {
+      map['server_rev'] = Variable<int>(serverRev.value);
+    }
     return map;
   }
 
@@ -547,7 +595,8 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
           ..write('isActive: $isActive, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('isDefault: $isDefault, ')
-          ..write('syncId: $syncId')
+          ..write('syncId: $syncId, ')
+          ..write('serverRev: $serverRev')
           ..write(')'))
         .toString();
   }
@@ -7039,6 +7088,7 @@ typedef $$CalendarsTableCreateCompanionBuilder =
       Value<int> sortOrder,
       Value<bool> isDefault,
       Value<String?> syncId,
+      Value<int> serverRev,
     });
 typedef $$CalendarsTableUpdateCompanionBuilder =
     CalendarsCompanion Function({
@@ -7051,6 +7101,7 @@ typedef $$CalendarsTableUpdateCompanionBuilder =
       Value<int> sortOrder,
       Value<bool> isDefault,
       Value<String?> syncId,
+      Value<int> serverRev,
     });
 
 final class $$CalendarsTableReferences
@@ -7147,6 +7198,11 @@ class $$CalendarsTableFilterComposer
 
   ColumnFilters<String> get syncId => $composableBuilder(
     column: $table.syncId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get serverRev => $composableBuilder(
+    column: $table.serverRev,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7254,6 +7310,11 @@ class $$CalendarsTableOrderingComposer
     column: $table.syncId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get serverRev => $composableBuilder(
+    column: $table.serverRev,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CalendarsTableAnnotationComposer
@@ -7293,6 +7354,9 @@ class $$CalendarsTableAnnotationComposer
 
   GeneratedColumn<String> get syncId =>
       $composableBuilder(column: $table.syncId, builder: (column) => column);
+
+  GeneratedColumn<int> get serverRev =>
+      $composableBuilder(column: $table.serverRev, builder: (column) => column);
 
   Expression<T> eventsRefs<T extends Object>(
     Expression<T> Function($$EventsTableAnnotationComposer a) f,
@@ -7382,6 +7446,7 @@ class $$CalendarsTableTableManager
                 Value<int> sortOrder = const Value.absent(),
                 Value<bool> isDefault = const Value.absent(),
                 Value<String?> syncId = const Value.absent(),
+                Value<int> serverRev = const Value.absent(),
               }) => CalendarsCompanion(
                 id: id,
                 name: name,
@@ -7392,6 +7457,7 @@ class $$CalendarsTableTableManager
                 sortOrder: sortOrder,
                 isDefault: isDefault,
                 syncId: syncId,
+                serverRev: serverRev,
               ),
           createCompanionCallback:
               ({
@@ -7404,6 +7470,7 @@ class $$CalendarsTableTableManager
                 Value<int> sortOrder = const Value.absent(),
                 Value<bool> isDefault = const Value.absent(),
                 Value<String?> syncId = const Value.absent(),
+                Value<int> serverRev = const Value.absent(),
               }) => CalendarsCompanion.insert(
                 id: id,
                 name: name,
@@ -7414,6 +7481,7 @@ class $$CalendarsTableTableManager
                 sortOrder: sortOrder,
                 isDefault: isDefault,
                 syncId: syncId,
+                serverRev: serverRev,
               ),
           withReferenceMapper: (p0) => p0
               .map(

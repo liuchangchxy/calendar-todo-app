@@ -130,8 +130,16 @@ void main() {
     await _settle(tester);
 
     expect(find.byType(SearchPage), findsOneWidget);
-    expect(AppRouter.router.routerDelegate.currentConfiguration.matches.last
-        .matchedLocation, '/search');
+    expect(
+      AppRouter
+          .router
+          .routerDelegate
+          .currentConfiguration
+          .matches
+          .last
+          .matchedLocation,
+      '/search',
+    );
     await _unmount(tester);
   });
 
