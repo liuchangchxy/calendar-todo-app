@@ -98,6 +98,10 @@ flutter {
     source = "../.."
 }
 
+// Declared before `dependencies {}` runs: the block references it by name, and
+// a property initialised after that block would still be null there.
+val robolectricRuntime: Configuration by configurations.creating
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // JVM unit tests for the widget snapshot codec. org.json comes from the
@@ -113,8 +117,6 @@ dependencies {
     // match the @Config(sdk = [35]) used by WidgetRowIntentTest.
     robolectricRuntime("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
 }
-
-val robolectricRuntime: Configuration by configurations.creating
 
 val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
 
