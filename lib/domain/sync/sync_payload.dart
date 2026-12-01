@@ -107,6 +107,9 @@ Future<Map<String, Object?>> todoToPayload(AppDatabase db, Todo t) async {
     'description': t.description,
     'rrule': t.rrule,
     'completedAt': isoOf(t.completedAt),
+    // Device-local by nature (a 5-second window); carried so a reopen on
+    // another device in that window also restores the released plan.
+    'completionReversibleUntil': isoOf(t.completionReversibleUntil),
     'percentComplete': t.percentComplete,
     'deletedAt': isoOf(t.deletedAt),
     'createdAt': isoOf(t.createdAt),

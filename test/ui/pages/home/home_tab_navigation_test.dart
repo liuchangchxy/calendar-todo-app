@@ -471,8 +471,9 @@ void main() {
     await _settle(tester);
 
     expect(find.text('By date'), findsOneWidget);
-    // Browsing today: the strip's first line is the day itself.
-    await tester.tap(find.text('Today').first);
+    // Browsing today: the calendar button at the end of the window opens the
+    // month/year picker.
+    await tester.tap(find.byKey(const ValueKey('todos-date-strip-picker')));
     await _settle(tester, 10);
 
     expect(find.text('Month'), findsOneWidget);

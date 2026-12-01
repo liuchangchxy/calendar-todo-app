@@ -16,6 +16,10 @@ class Todos extends Table {
   /// were written identically. Null on legacy rows; the readers fall back to
   /// the old midnight test until the next write stamps it.
   BoolColumn get dueHasTime => boolean().nullable()();
+
+  /// Until when cancelling this completion restores the allocations it
+  /// released (§8.4: about 5 seconds). Null means the window is closed.
+  DateTimeColumn get completionReversibleUntil => dateTime().nullable()();
   DateTimeColumn get startDate => dateTime().nullable()();
   IntColumn get priority => integer().withDefault(const Constant(0))();
   TextColumn get status => text().withDefault(const Constant('NEEDS-ACTION'))();

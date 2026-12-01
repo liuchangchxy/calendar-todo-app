@@ -179,6 +179,9 @@ class SyncApplier {
       description: Value(optionalString(payload['description'])),
       rrule: Value(optionalString(payload['rrule'])),
       completedAt: Value(parseIso(payload['completedAt'])),
+      completionReversibleUntil: Value(
+        parseIso(payload['completionReversibleUntil']),
+      ),
       percentComplete: Value(optionalInt(payload['percentComplete']) ?? 0),
       deletedAt: Value(parseIso(payload['deletedAt'])),
       createdAt: Value(parseIso(payload['createdAt']) ?? DateTime.now()),

@@ -46,7 +46,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -212,6 +212,12 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(todos, todos.dueHasTime);
         await m.addColumn(calendars, calendars.isDefault);
         await _markFirstCalendarDefault();
+      }
+      if (from < 18) {
+        // R9.1 §8.4: the window in which cancelling a completion also restores
+        // the plan it released. Null on every existing row — nothing was
+        // completed with an undo window in mind.
+        await m.addColumn(todos, todos.completionReversibleUntil);
       }
       // Ensure default calendar exists for existing installs
       if (from >= 1) {

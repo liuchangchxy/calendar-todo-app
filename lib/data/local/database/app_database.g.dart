@@ -1517,6 +1517,17 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
       'CHECK ("due_has_time" IN (0, 1))',
     ),
   );
+  static const VerificationMeta _completionReversibleUntilMeta =
+      const VerificationMeta('completionReversibleUntil');
+  @override
+  late final GeneratedColumn<DateTime> completionReversibleUntil =
+      GeneratedColumn<DateTime>(
+        'completion_reversible_until',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _startDateMeta = const VerificationMeta(
     'startDate',
   );
@@ -1776,6 +1787,7 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
     summary,
     dueDate,
     dueHasTime,
+    completionReversibleUntil,
     startDate,
     priority,
     status,
@@ -1843,6 +1855,15 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
         dueHasTime.isAcceptableOrUnknown(
           data['due_has_time']!,
           _dueHasTimeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('completion_reversible_until')) {
+      context.handle(
+        _completionReversibleUntilMeta,
+        completionReversibleUntil.isAcceptableOrUnknown(
+          data['completion_reversible_until']!,
+          _completionReversibleUntilMeta,
         ),
       );
     }
@@ -2046,6 +2067,10 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
         DriftSqlType.bool,
         data['${effectivePrefix}due_has_time'],
       ),
+      completionReversibleUntil: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}completion_reversible_until'],
+      ),
       startDate: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}start_date'],
@@ -2160,6 +2185,10 @@ class Todo extends DataClass implements Insertable<Todo> {
   /// were written identically. Null on legacy rows; the readers fall back to
   /// the old midnight test until the next write stamps it.
   final bool? dueHasTime;
+
+  /// Until when cancelling this completion restores the allocations it
+  /// released (§8.4: about 5 seconds). Null means the window is closed.
+  final DateTime? completionReversibleUntil;
   final DateTime? startDate;
   final int priority;
   final String status;
@@ -2189,6 +2218,7 @@ class Todo extends DataClass implements Insertable<Todo> {
     required this.summary,
     this.dueDate,
     this.dueHasTime,
+    this.completionReversibleUntil,
     this.startDate,
     required this.priority,
     required this.status,
@@ -2224,6 +2254,11 @@ class Todo extends DataClass implements Insertable<Todo> {
     }
     if (!nullToAbsent || dueHasTime != null) {
       map['due_has_time'] = Variable<bool>(dueHasTime);
+    }
+    if (!nullToAbsent || completionReversibleUntil != null) {
+      map['completion_reversible_until'] = Variable<DateTime>(
+        completionReversibleUntil,
+      );
     }
     if (!nullToAbsent || startDate != null) {
       map['start_date'] = Variable<DateTime>(startDate);
@@ -2294,6 +2329,10 @@ class Todo extends DataClass implements Insertable<Todo> {
       dueHasTime: dueHasTime == null && nullToAbsent
           ? const Value.absent()
           : Value(dueHasTime),
+      completionReversibleUntil:
+          completionReversibleUntil == null && nullToAbsent
+          ? const Value.absent()
+          : Value(completionReversibleUntil),
       startDate: startDate == null && nullToAbsent
           ? const Value.absent()
           : Value(startDate),
@@ -2361,6 +2400,9 @@ class Todo extends DataClass implements Insertable<Todo> {
       summary: serializer.fromJson<String>(json['summary']),
       dueDate: serializer.fromJson<DateTime?>(json['dueDate']),
       dueHasTime: serializer.fromJson<bool?>(json['dueHasTime']),
+      completionReversibleUntil: serializer.fromJson<DateTime?>(
+        json['completionReversibleUntil'],
+      ),
       startDate: serializer.fromJson<DateTime?>(json['startDate']),
       priority: serializer.fromJson<int>(json['priority']),
       status: serializer.fromJson<String>(json['status']),
@@ -2407,6 +2449,9 @@ class Todo extends DataClass implements Insertable<Todo> {
       'summary': serializer.toJson<String>(summary),
       'dueDate': serializer.toJson<DateTime?>(dueDate),
       'dueHasTime': serializer.toJson<bool?>(dueHasTime),
+      'completionReversibleUntil': serializer.toJson<DateTime?>(
+        completionReversibleUntil,
+      ),
       'startDate': serializer.toJson<DateTime?>(startDate),
       'priority': serializer.toJson<int>(priority),
       'status': serializer.toJson<String>(status),
@@ -2445,6 +2490,7 @@ class Todo extends DataClass implements Insertable<Todo> {
     String? summary,
     Value<DateTime?> dueDate = const Value.absent(),
     Value<bool?> dueHasTime = const Value.absent(),
+    Value<DateTime?> completionReversibleUntil = const Value.absent(),
     Value<DateTime?> startDate = const Value.absent(),
     int? priority,
     String? status,
@@ -2474,6 +2520,9 @@ class Todo extends DataClass implements Insertable<Todo> {
     summary: summary ?? this.summary,
     dueDate: dueDate.present ? dueDate.value : this.dueDate,
     dueHasTime: dueHasTime.present ? dueHasTime.value : this.dueHasTime,
+    completionReversibleUntil: completionReversibleUntil.present
+        ? completionReversibleUntil.value
+        : this.completionReversibleUntil,
     startDate: startDate.present ? startDate.value : this.startDate,
     priority: priority ?? this.priority,
     status: status ?? this.status,
@@ -2523,6 +2572,9 @@ class Todo extends DataClass implements Insertable<Todo> {
       dueHasTime: data.dueHasTime.present
           ? data.dueHasTime.value
           : this.dueHasTime,
+      completionReversibleUntil: data.completionReversibleUntil.present
+          ? data.completionReversibleUntil.value
+          : this.completionReversibleUntil,
       startDate: data.startDate.present ? data.startDate.value : this.startDate,
       priority: data.priority.present ? data.priority.value : this.priority,
       status: data.status.present ? data.status.value : this.status,
@@ -2579,6 +2631,7 @@ class Todo extends DataClass implements Insertable<Todo> {
           ..write('summary: $summary, ')
           ..write('dueDate: $dueDate, ')
           ..write('dueHasTime: $dueHasTime, ')
+          ..write('completionReversibleUntil: $completionReversibleUntil, ')
           ..write('startDate: $startDate, ')
           ..write('priority: $priority, ')
           ..write('status: $status, ')
@@ -2613,6 +2666,7 @@ class Todo extends DataClass implements Insertable<Todo> {
     summary,
     dueDate,
     dueHasTime,
+    completionReversibleUntil,
     startDate,
     priority,
     status,
@@ -2646,6 +2700,7 @@ class Todo extends DataClass implements Insertable<Todo> {
           other.summary == this.summary &&
           other.dueDate == this.dueDate &&
           other.dueHasTime == this.dueHasTime &&
+          other.completionReversibleUntil == this.completionReversibleUntil &&
           other.startDate == this.startDate &&
           other.priority == this.priority &&
           other.status == this.status &&
@@ -2677,6 +2732,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
   final Value<String> summary;
   final Value<DateTime?> dueDate;
   final Value<bool?> dueHasTime;
+  final Value<DateTime?> completionReversibleUntil;
   final Value<DateTime?> startDate;
   final Value<int> priority;
   final Value<String> status;
@@ -2706,6 +2762,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     this.summary = const Value.absent(),
     this.dueDate = const Value.absent(),
     this.dueHasTime = const Value.absent(),
+    this.completionReversibleUntil = const Value.absent(),
     this.startDate = const Value.absent(),
     this.priority = const Value.absent(),
     this.status = const Value.absent(),
@@ -2736,6 +2793,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     required String summary,
     this.dueDate = const Value.absent(),
     this.dueHasTime = const Value.absent(),
+    this.completionReversibleUntil = const Value.absent(),
     this.startDate = const Value.absent(),
     this.priority = const Value.absent(),
     this.status = const Value.absent(),
@@ -2767,6 +2825,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     Expression<String>? summary,
     Expression<DateTime>? dueDate,
     Expression<bool>? dueHasTime,
+    Expression<DateTime>? completionReversibleUntil,
     Expression<DateTime>? startDate,
     Expression<int>? priority,
     Expression<String>? status,
@@ -2797,6 +2856,8 @@ class TodosCompanion extends UpdateCompanion<Todo> {
       if (summary != null) 'summary': summary,
       if (dueDate != null) 'due_date': dueDate,
       if (dueHasTime != null) 'due_has_time': dueHasTime,
+      if (completionReversibleUntil != null)
+        'completion_reversible_until': completionReversibleUntil,
       if (startDate != null) 'start_date': startDate,
       if (priority != null) 'priority': priority,
       if (status != null) 'status': status,
@@ -2834,6 +2895,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     Value<String>? summary,
     Value<DateTime?>? dueDate,
     Value<bool?>? dueHasTime,
+    Value<DateTime?>? completionReversibleUntil,
     Value<DateTime?>? startDate,
     Value<int>? priority,
     Value<String>? status,
@@ -2864,6 +2926,8 @@ class TodosCompanion extends UpdateCompanion<Todo> {
       summary: summary ?? this.summary,
       dueDate: dueDate ?? this.dueDate,
       dueHasTime: dueHasTime ?? this.dueHasTime,
+      completionReversibleUntil:
+          completionReversibleUntil ?? this.completionReversibleUntil,
       startDate: startDate ?? this.startDate,
       priority: priority ?? this.priority,
       status: status ?? this.status,
@@ -2910,6 +2974,11 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     }
     if (dueHasTime.present) {
       map['due_has_time'] = Variable<bool>(dueHasTime.value);
+    }
+    if (completionReversibleUntil.present) {
+      map['completion_reversible_until'] = Variable<DateTime>(
+        completionReversibleUntil.value,
+      );
     }
     if (startDate.present) {
       map['start_date'] = Variable<DateTime>(startDate.value);
@@ -2999,6 +3068,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
           ..write('summary: $summary, ')
           ..write('dueDate: $dueDate, ')
           ..write('dueHasTime: $dueHasTime, ')
+          ..write('completionReversibleUntil: $completionReversibleUntil, ')
           ..write('startDate: $startDate, ')
           ..write('priority: $priority, ')
           ..write('status: $status, ')
@@ -8014,6 +8084,7 @@ typedef $$TodosTableCreateCompanionBuilder =
       required String summary,
       Value<DateTime?> dueDate,
       Value<bool?> dueHasTime,
+      Value<DateTime?> completionReversibleUntil,
       Value<DateTime?> startDate,
       Value<int> priority,
       Value<String> status,
@@ -8045,6 +8116,7 @@ typedef $$TodosTableUpdateCompanionBuilder =
       Value<String> summary,
       Value<DateTime?> dueDate,
       Value<bool?> dueHasTime,
+      Value<DateTime?> completionReversibleUntil,
       Value<DateTime?> startDate,
       Value<int> priority,
       Value<String> status,
@@ -8156,6 +8228,11 @@ class $$TodosTableFilterComposer extends Composer<_$AppDatabase, $TodosTable> {
 
   ColumnFilters<bool> get dueHasTime => $composableBuilder(
     column: $table.dueHasTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get completionReversibleUntil => $composableBuilder(
+    column: $table.completionReversibleUntil,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8377,6 +8454,11 @@ class $$TodosTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get completionReversibleUntil => $composableBuilder(
+    column: $table.completionReversibleUntil,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get startDate => $composableBuilder(
     column: $table.startDate,
     builder: (column) => ColumnOrderings(column),
@@ -8536,6 +8618,11 @@ class $$TodosTableAnnotationComposer
 
   GeneratedColumn<bool> get dueHasTime => $composableBuilder(
     column: $table.dueHasTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get completionReversibleUntil => $composableBuilder(
+    column: $table.completionReversibleUntil,
     builder: (column) => column,
   );
 
@@ -8741,6 +8828,8 @@ class $$TodosTableTableManager
                 Value<String> summary = const Value.absent(),
                 Value<DateTime?> dueDate = const Value.absent(),
                 Value<bool?> dueHasTime = const Value.absent(),
+                Value<DateTime?> completionReversibleUntil =
+                    const Value.absent(),
                 Value<DateTime?> startDate = const Value.absent(),
                 Value<int> priority = const Value.absent(),
                 Value<String> status = const Value.absent(),
@@ -8770,6 +8859,7 @@ class $$TodosTableTableManager
                 summary: summary,
                 dueDate: dueDate,
                 dueHasTime: dueHasTime,
+                completionReversibleUntil: completionReversibleUntil,
                 startDate: startDate,
                 priority: priority,
                 status: status,
@@ -8801,6 +8891,8 @@ class $$TodosTableTableManager
                 required String summary,
                 Value<DateTime?> dueDate = const Value.absent(),
                 Value<bool?> dueHasTime = const Value.absent(),
+                Value<DateTime?> completionReversibleUntil =
+                    const Value.absent(),
                 Value<DateTime?> startDate = const Value.absent(),
                 Value<int> priority = const Value.absent(),
                 Value<String> status = const Value.absent(),
@@ -8830,6 +8922,7 @@ class $$TodosTableTableManager
                 summary: summary,
                 dueDate: dueDate,
                 dueHasTime: dueHasTime,
+                completionReversibleUntil: completionReversibleUntil,
                 startDate: startDate,
                 priority: priority,
                 status: status,

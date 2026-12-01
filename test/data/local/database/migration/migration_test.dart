@@ -448,13 +448,13 @@ void main() {
     });
 
     test(
-      'v11 → v17 marks legacy recurrence without inferring timezone or inventing instance state',
+      'v11 → v18 marks legacy recurrence without inferring timezone or inventing instance state',
       () async {
         final file = _createV11Database();
         try {
           final db = AppDatabase.forExecutor(NativeDatabase(file));
           try {
-            expect(db.schemaVersion, 17);
+            expect(db.schemaVersion, 18);
             final todos = await (db.select(
               db.todos,
             )..orderBy([(row) => OrderingTerm.asc(row.id)])).get();
@@ -518,10 +518,10 @@ void main() {
       },
     );
 
-    test('fresh database at v17 initializes correctly', () async {
+    test('fresh database at v18 initializes correctly', () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       try {
-        expect(db.schemaVersion, 17);
+        expect(db.schemaVersion, 18);
         expect(db.migration.onCreate, isNotNull);
         expect(db.migration.onUpgrade, isNotNull);
 
@@ -536,7 +536,7 @@ void main() {
 
     test('schema snapshot exists for v17', () async {
       final schemaFile = File(
-        'drift_schemas/app_database/drift_schema_v17.json',
+        'drift_schemas/app_database/drift_schema_v18.json',
       );
       expect(
         await schemaFile.exists(),

@@ -26,6 +26,7 @@ import 'package:dayspark/ui/pages/home/day_agenda.dart';
 import 'package:dayspark/ui/shell/workspace_navigation.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'package:dayspark/ui/widgets/todo/todo_completion.dart';
+import 'package:dayspark/ui/widgets/date/a2_near_date_strip.dart';
 import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 
 import 'a2_composer.dart';
@@ -76,6 +77,13 @@ class A2TodoPage extends ConsumerStatefulWidget {
 class _A2TodoPageState extends ConsumerState<A2TodoPage> {
   static const Duration _undoWindow = Duration(seconds: 5);
 
+  /// The window the near-date strip is showing.
+  ///
+  /// It is state, not a function of the browsed date: tapping a day inside the
+  /// window must move only the selection, and re-deriving the window from the
+  /// new date would slide it on every tap (§5.2).
+  DateTime? _stripAnchor;
+
 
   final Map<String, _UndoEntry> _undoEntries = {};
   final Map<String, _UndoSlot> _lastSlots = {};
@@ -97,12 +105,6 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
 
   bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
-
-  int _daysBetween(DateTime a, DateTime b) => DateTime.utc(
-    a.year,
-    a.month,
-    a.day,
-  ).difference(DateTime.utc(b.year, b.month, b.day)).inDays;
 
   TextStyle _type(
     double size,
@@ -323,7 +325,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     // bar outside this page prints a date but cannot open a picker, so the
     // strip is the only honest entry on both platforms.
     final strip = view is TodosDayView
-        ? _dateStrip(l, viewed, desktop: desktop)
+        ? _nearDateStrip(l, viewed, desktop: desktop)
         : null;
     final footer = _footer(l, view, viewed);
 
@@ -693,7 +695,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
 
   // -------------------------------------------------------------- date strip
 
-  Widget _dateStrip(
+  Widget _nearDateStrip(
     AppLocalizations l,
     DateTime viewed, {
     bool desktop = false,
@@ -701,137 +703,83 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     final ds = context.ds;
     final day = _dayOf(viewed);
     final today = _dayOf(widget.now);
-    final isToday = _sameDay(day, today);
-    final dateText =
-        '${DateFormat.MMMd(_locale).format(day)} '
+    final width = desktop
+        ? A2NearDateStrip.desktopDays
+        : A2NearDateStrip.mobileDays;
+    final current = _stripAnchor == null
+        ? A2NearDateStrip.windowFor(day, width)
+        : A2NearDateStrip.windowFrom(_stripAnchor!, width);
+    // Slide only when the browsed day has left the window; otherwise the row
+    // keeps the days it is already showing. Remembering the *first day* (not a
+    // centre) keeps the window stable across taps.
+    final window = A2NearDateStrip.isInside(current, day)
+        ? current
+        : A2NearDateStrip.windowFor(day, width);
+    _stripAnchor = window.first;
+    // The window shows bare day numbers, so the header names the selection in
+    // full — the page must always say which date it is on, in words.
+    final monthLabel = DateFormat.yM(_locale).format(day);
+    final selectedLabel =
+        '${DateFormat.MMMd(_locale).format(day)} · '
         '${DateFormat.E(_locale).format(day)}';
-    final delta = _daysBetween(day, today);
-    final line1 = isToday ? l.today : dateText;
-    final line2 = isToday
-        ? '$dateText · ${day.year}'
-        // The sign is the point: browsing into the past must not read "In 5
-        // days". Only the relative label differs by direction; the year stays.
-        : delta > 0
-        ? '${l.inDaysCount(delta)} · ${day.year}'
-        : '${l.daysAgo(-delta)} · ${day.year}';
-
-    final chevron = Container(
-      width: 28,
-      height: 28,
-      decoration: BoxDecoration(
-        color: ds.primarySoft,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Center(
-        child: Icon(CupertinoIcons.chevron_down, size: 16, color: ds.primary),
-      ),
-    );
-    final text = Column(
+    return Column(
       mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          line1,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: _type(17, FontWeight.w600, ds.ink, height: 1.4),
-        ),
-        Text(
-          line2,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: _type(
-            12,
-            FontWeight.w400,
-            ds.ink3,
-          ).copyWith(fontFeatures: AppTypography.tabular),
-        ),
-      ],
-    );
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        key: const ValueKey('todos-date-strip'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () => showMonthYearPicker(context, initial: day),
-        child: Container(
-          // 56 is the design's strip height; the inner controls stay at their
-          // drawn sizes and grow only their touch targets.
-          constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
-          decoration: BoxDecoration(
-            // Inside the desktop card the strip stays on the card's surface;
-            // on the phone it sits on the page background as the design draws.
-            color: desktop ? ds.surface : ds.bg,
-            border: Border(bottom: BorderSide(color: ds.lineSoft)),
-          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 12, 0),
           child: Row(
             children: [
-              Expanded(child: text),
-              const SizedBox(width: 12),
-              // "Today" is the second thing the design's strip does: tapping
-              // the chevron opens the picker, tapping the day jumps back.
-              if (!isToday)
-                _dateStripAction(
-                  label: l.today,
-                  tooltip: l.goToToday,
-                  onTap: () =>
-                      ref.read(viewedDateProvider.notifier).state = today,
-                ),
-              if (!isToday) const SizedBox(width: 8),
-              Tooltip(
-                message: l.pickDateHint,
-                child: Semantics(
-                  button: true,
-                  label: l.pickDateHint,
-                  child: chevron,
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        selectedLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _type(13, FontWeight.w600, ds.ink2),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      monthLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _type(12, FontWeight.w400, ds.ink3)
+                          .copyWith(fontFeatures: AppTypography.tabular),
+                    ),
+                  ],
                 ),
               ),
+              if (!_sameDay(day, today))
+                TextButton(
+                  key: const ValueKey('todos-date-strip-today'),
+                  onPressed: () =>
+                      ref.read(viewedDateProvider.notifier).state = today,
+                  style: TextButton.styleFrom(
+                    foregroundColor: ds.primary,
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                  child: Text(l.today, style: _type(12, FontWeight.w500, ds.primary)),
+                ),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _dateStripAction({
-    required String label,
-    required String tooltip,
-    required VoidCallback onTap,
-  }) {
-    final ds = context.ds;
-    return Tooltip(
-      message: tooltip,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          key: const ValueKey('todos-date-strip-today'),
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          // The visible pill is 28 high; the touch target is the design's 48.
-          child: SizedBox(
-            height: 48,
-            child: Center(
-              child: Container(
-                height: 28,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: ds.primarySoft,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: _type(13, FontWeight.w500, ds.primary),
-                ),
-              ),
-            ),
-          ),
+        A2NearDateStrip(
+          days: window,
+          selected: day,
+          today: today,
+          onSelect: (picked) =>
+              ref.read(viewedDateProvider.notifier).state = picked,
+          onOpenPicker: () => showMonthYearPicker(context, initial: day),
+          pickerTooltip: l.pickDateHint,
         ),
-      ),
+      ],
     );
   }
 

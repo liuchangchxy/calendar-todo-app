@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:dayspark/data/local/database/app_database.dart';
@@ -15,6 +16,7 @@ import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/pages/home/day_agenda.dart';
 import 'package:dayspark/ui/pages/todo/a2_composer.dart';
 import 'package:dayspark/ui/pages/todo/a2_todo_page.dart';
+import 'package:dayspark/ui/widgets/date/a2_near_date_strip.dart';
 import 'package:dayspark/ui/shell/workspace_navigation.dart';
 
 Widget _app({
@@ -89,7 +91,7 @@ void main() {
     await db.close();
   });
 
-  testWidgets('date strip reads past days backwards and future days forwards', (
+  testWidgets('the date window keeps its days when a tap moves the selection', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -101,29 +103,60 @@ void main() {
         overrides: [
           databaseProvider.overrideWithValue(db),
           todosViewProvider.overrideWith((ref) => const TodosDayView()),
-          viewedDateProvider.overrideWith((ref) => DateTime(2026, 11, 10)),
+          viewedDateProvider.overrideWith((ref) => DateTime(2026, 11, 12)),
         ],
         now: now,
       ),
     );
     await _settle(tester);
-    expect(find.textContaining('5 days ago'), findsOneWidget);
-    expect(find.textContaining('In 5 days'), findsNothing);
-    await _unmount(tester);
 
-    await tester.pumpWidget(
-      _app(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          todosViewProvider.overrideWith((ref) => const TodosDayView()),
-          viewedDateProvider.overrideWith((ref) => DateTime(2026, 11, 20)),
-        ],
-        now: now,
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(A2TodoPage)),
+      listen: false,
+    );
+    // The five-day window around the selection. Flutter's English date format
+    // pads single digits, so the cell text is compared by the month date
+    // rather than by an unpadded number.
+    final days = A2NearDateStrip.windowFor(DateTime(2026, 11, 12), 5);
+    expect(find.byKey(const ValueKey('todos-date-strip')), findsOneWidget);
+    final locale = Localizations.localeOf(
+      tester.element(find.byType(A2TodoPage)),
+    ).toString();
+    String label(DateTime day) => DateFormat.d(locale).format(day);
+    for (final day in days) {
+      expect(find.text(label(day)), findsWidgets);
+    }
+
+    // Tapping 11/13 moves the selection and nothing else — the window must
+    // not re-centre on the day that was just tapped (§5.2).
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('todos-date-strip')),
+        matching: find.text(label(days[3])),
       ),
     );
     await _settle(tester);
-    expect(find.textContaining('In 5 days'), findsOneWidget);
-    expect(find.textContaining('5 days ago'), findsNothing);
+    expect(container.read(viewedDateProvider), DateTime(2026, 11, 13));
+    expect(find.text(label(days.first)), findsWidgets,
+        reason: 'the window stayed put; only the selection moved');
+
+    // Moving past the edge slides it: the new day must be visible.
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('todos-date-strip')),
+        matching: find.text(label(days[4])),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('todos-date-strip')),
+        matching: find.text(label(DateTime(2026, 11, 15))),
+      ),
+    );
+    await _settle(tester);
+    expect(container.read(viewedDateProvider), DateTime(2026, 11, 15));
+
     await _unmount(tester);
   });
 
