@@ -636,7 +636,7 @@
   "@searchEmptyTitle": {
     "description": "Search your calendar"
   },
-  "searchEmptyHint": "Find events and tasks by title or notes.",
+  "searchEmptyHint": "Find events and tasks by title, notes, location, tag or calendar.",
   "@searchEmptyHint": {
     "description": "Find events and todos by title or notes."
   },

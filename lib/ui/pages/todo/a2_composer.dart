@@ -41,6 +41,7 @@ Future<void> showA2Composer(
   required DateTime contextDate,
   Todo? todo,
   String? occurrenceId,
+  String? initialSummary,
   DateTime? initialStart,
   DateTime? initialEnd,
   ComposerKind initialKind = ComposerKind.todo,
@@ -49,6 +50,7 @@ Future<void> showA2Composer(
     contextDate: contextDate,
     todo: todo,
     occurrenceId: occurrenceId,
+    initialSummary: initialSummary,
     initialStart: initialStart,
     initialEnd: initialEnd,
     initialKind: todo == null ? initialKind : ComposerKind.todo,
@@ -100,6 +102,7 @@ class A2ComposerSheet extends ConsumerStatefulWidget {
     required this.contextDate,
     this.todo,
     this.occurrenceId,
+    this.initialSummary,
     this.initialStart,
     this.initialEnd,
     this.initialKind = ComposerKind.todo,
@@ -111,6 +114,11 @@ class A2ComposerSheet extends ConsumerStatefulWidget {
   /// The occurrence this composer is scheduling, when the detail was opened
   /// from one (R9.1 §13.1). Without it a recurring todo would ask again.
   final String? occurrenceId;
+
+  /// A prefilled title for a brand-new item (§14.5): search offers "create a
+  /// task/event with this title" when nothing matched. It is a title only —
+  /// no due date, no allocation, no calendar inheritance.
+  final String? initialSummary;
   final DateTime? initialStart;
   final DateTime? initialEnd;
   final ComposerKind initialKind;
@@ -168,7 +176,11 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
   @override
   void initState() {
     super.initState();
-    _title = TextEditingController(text: widget.todo?.summary ?? '');
+    _title = TextEditingController(
+      // §14.5: a "new task from the search hit" draft carries the title the
+      // user searched for, but never the hit's due date or plan.
+      text: widget.todo?.summary ?? widget.initialSummary ?? '',
+    );
     _location = TextEditingController();
     _boundTodo = widget.todo;
     _due = widget.todo?.dueDate;

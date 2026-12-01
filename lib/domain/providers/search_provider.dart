@@ -8,11 +8,17 @@ class SearchResults {
   final bool hasMoreEvents;
   final bool hasMoreTodos;
 
+  /// The query this answer belongs to. The page uses it for the scroll key so
+  /// returning from Detail keeps its offset while a new query starts at the
+  /// top (§14.5).
+  final String query;
+
   SearchResults(
     this.events,
     this.todos, {
     this.hasMoreEvents = false,
     this.hasMoreTodos = false,
+    this.query = '',
   });
 
   bool get isEmpty => events.isEmpty && todos.isEmpty;
@@ -20,6 +26,13 @@ class SearchResults {
 }
 
 const int kSearchPageSize = 50;
+
+/// §14.4: one debounce layer only, ~150ms, owned by the search surface.
+///
+/// It deliberately lives in the page rather than in a provider: a
+/// FutureProvider is not cancellable, so a delay there could not stop a
+// superseded query from running, and every non-UI caller would pay it too.
+const Duration kSearchDebounce = Duration(milliseconds: 150);
 
 class SearchQueryState {
   final String query;
@@ -74,6 +87,7 @@ final searchResultsProvider =
         hasMoreTodos ? todos.sublist(0, kSearchPageSize) : todos,
         hasMoreEvents: hasMoreEvents,
         hasMoreTodos: hasMoreTodos,
+        query: query.trim(),
       );
     });
 
@@ -111,5 +125,6 @@ final pagedSearchResultsProvider =
         hasMoreTodos ? todos.sublist(0, todoLimit) : todos,
         hasMoreEvents: hasMoreEvents,
         hasMoreTodos: hasMoreTodos,
+        query: state.query.trim(),
       );
     });

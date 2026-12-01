@@ -1309,7 +1309,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchEmptyTitle => '搜索你的日历';
 
   @override
-  String get searchEmptyHint => '按标题或备注找日程和待办。';
+  String get searchEmptyHint => '按标题、备注、地点、标签或日历找日程和待办。';
 
   @override
   String get searchSuggestions => '收件箱里的';

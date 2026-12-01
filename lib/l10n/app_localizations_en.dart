@@ -1321,7 +1321,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchEmptyTitle => 'Search your calendar';
 
   @override
-  String get searchEmptyHint => 'Find events and tasks by title or notes.';
+  String get searchEmptyHint => 'Find events and tasks by title, notes, location, tag or calendar.';
 
   @override
   String get searchSuggestions => 'From your inbox';

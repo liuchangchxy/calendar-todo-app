@@ -526,7 +526,7 @@
   "@searchEmptyTitle": {
     "description": "搜索你的日历"
   },
-  "searchEmptyHint": "按标题或备注找日程和待办。",
+  "searchEmptyHint": "按标题、备注、地点、标签或日历找日程和待办。",
   "@searchEmptyHint": {
     "description": "按标题或备注找日程和待办。"
   },

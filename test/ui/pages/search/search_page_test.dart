@@ -13,6 +13,7 @@ import 'package:dayspark/domain/providers/tags_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/pages/search/search_page.dart';
+import 'package:dayspark/ui/pages/todo/a2_composer.dart';
 
 void main() {
   testWidgets('inbox suggestions are read-only and open the todo', (
@@ -155,7 +156,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'GUI验收-普通Todo-Edit');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
 
     expect(find.byType(Checkbox), findsNothing);
@@ -232,7 +233,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField), 'slow');
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 400));
     expect(
       find.text('Quarterly plan'),
       findsOneWidget,
@@ -319,6 +320,153 @@ void main() {
     );
     expect(find.text('Search failed. Please try again.'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
+
+    debugDefaultTargetPlatformOverride = null;
+    router.dispose();
+  });
+
+  testWidgets('a miss offers creating a task or event with the typed title',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final router = GoRouter(
+      initialLocation: '/search',
+      routes: [
+        GoRoute(path: '/search', builder: (_, __) => const SearchPage()),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          inboxTodosProvider.overrideWith((ref) => Stream.value([])),
+          searchResultsProvider('unmatched').overrideWith(
+            (ref) async => SearchResults([], [], query: 'unmatched'),
+          ),
+        ],
+        child: MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: const [
+            ...AppLocalizations.localizationsDelegates,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField), 'unmatched');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('search-create-todo')), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-create-event')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('search-create-todo')));
+    await tester.pumpAndSettle();
+
+    // §14.5: the draft carries the title, and nothing else from the query.
+    final composer = tester.widget<A2ComposerSheet>(
+      find.byType(A2ComposerSheet),
+    );
+    expect(composer.initialSummary, 'unmatched');
+    expect(composer.initialStart, isNull);
+    expect(composer.initialEnd, isNull);
+    expect(composer.initialKind, ComposerKind.todo);
+    expect(composer.occurrenceId, isNull);
+    expect(
+      tester.widget<TextField>(find.byKey(const ValueKey('a2-composer-title'))),
+      isNotNull,
+    );
+
+    debugDefaultTargetPlatformOverride = null;
+    router.dispose();
+  });
+
+  testWidgets('returning from a hit keeps the query and the same answer',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final todo = Todo(
+      id: 1,
+      calendarId: 1,
+      summary: 'Quarterly plan',
+      priority: 5,
+      status: 'NEEDS-ACTION',
+      recurrenceRevision: 0,
+      percentComplete: 0,
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      sortOrder: 0,
+      serverRev: 0,
+    );
+    final router = GoRouter(
+      initialLocation: '/search',
+      routes: [
+        GoRoute(path: '/search', builder: (_, __) => const SearchPage()),
+        GoRoute(
+          path: '/todo/detail',
+          builder: (context, __) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => context.pop(),
+                child: const Text('back to search'),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          todoTagsProvider(todo.id).overrideWith((ref) => Stream.value([])),
+          inboxTodosProvider.overrideWith((ref) => Stream.value([])),
+          searchResultsProvider('plan').overrideWith(
+            (ref) async => SearchResults([], [todo], query: 'plan'),
+          ),
+        ],
+        child: MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: const [
+            ...AppLocalizations.localizationsDelegates,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField), 'plan');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    await tester.tap(find.text('Quarterly plan'));
+    await tester.pumpAndSettle();
+    expect(find.text('back to search'), findsOneWidget);
+
+    await tester.tap(find.text('back to search'));
+    await tester.pumpAndSettle();
+
+    // §14.5: same query, same answer — nothing is retyped or re-fetched into
+    // an empty screen.
+    expect(find.text('Quarterly plan'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'plan',
+    );
+    expect(router.routeInformationProvider.value.uri.path, '/search');
 
     debugDefaultTargetPlatformOverride = null;
     router.dispose();

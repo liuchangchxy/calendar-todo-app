@@ -2546,7 +2546,7 @@ abstract class AppLocalizations {
   /// Find events and todos by title or notes.
   ///
   /// In en, this message translates to:
-  /// **'Find events and tasks by title or notes.'**
+  /// **'Find events and tasks by title, notes, location, tag or calendar.'**
   String get searchEmptyHint;
 
   /// From your inbox

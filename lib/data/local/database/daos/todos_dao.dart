@@ -1,13 +1,16 @@
 import 'package:drift/drift.dart';
 import '../app_database.dart';
 import '../tables/todos_table.dart';
+import '../tables/tags_table.dart';
+import '../tables/calendars_table.dart';
+import '../../../../domain/services/search_relevance.dart';
 import '../tables/todo_tags_table.dart';
 import '../tables/attachments_table.dart';
 import '../tables/reminders_table.dart';
 
 part 'todos_dao.g.dart';
 
-@DriftAccessor(tables: [Todos, TodoTags, Attachments, Reminders])
+@DriftAccessor(tables: [Todos, TodoTags, Attachments, Reminders, Tags, Calendars])
 class TodosDao extends DatabaseAccessor<AppDatabase> with _$TodosDaoMixin {
   TodosDao(super.db);
 
@@ -214,19 +217,77 @@ class TodosDao extends DatabaseAccessor<AppDatabase> with _$TodosDaoMixin {
     return into(todos).insertOnConflictUpdate(entry);
   }
 
+  /// §14.2/§14.3: title, notes, tag name and calendar name all match, and
+  /// the order is relevance first — exact title, title prefix, title
+  /// contains, tag/calendar, then notes. Within a tier unfinished work comes
+  /// first, then the nearest deadline; finished rows sink to the bottom.
   Future<List<Todo>> searchTodos(
     String query, {
     int limit = 100,
     int offset = 0,
   }) {
-    final pattern = '%$query%';
+    final pattern = SearchPattern(query);
+    if (pattern.needle.isEmpty) return Future.value(const <Todo>[]);
+    final summary = todos.summary.lower();
+    final notes = todos.description.lower();
+    final tagHit = existsQuery(
+      select(todoTags).join([
+        innerJoin(tags, tags.id.equalsExp(todoTags.tagId)),
+      ])..where(
+        todoTags.todoId.equalsExp(todos.id) &
+            tags.name.lower().like(pattern.contains, escapeChar: kSearchLikeEscape),
+      ),
+    );
+    final calendarHit = existsQuery(
+      select(calendars)..where(
+        (c) =>
+            todos.calendarId.equalsExp(c.id) &
+            c.name.lower().like(
+              pattern.contains,
+              escapeChar: kSearchLikeEscape,
+            ),
+      ),
+    );
+    // Strongest match wins, so the strongest test is applied last: each
+    // statement overwrites the rank set by the weaker ones below it.
+    var rank = const Variable(SearchTier.notes).iif(
+      notes.like(pattern.contains, escapeChar: kSearchLikeEscape),
+      const Variable(SearchTier.none),
+    );
+    rank = const Variable(SearchTier.tagOrCalendar).iif(
+      tagHit | calendarHit,
+      rank,
+    );
+    rank = const Variable(SearchTier.titleContains).iif(
+      summary.like(pattern.contains, escapeChar: kSearchLikeEscape),
+      rank,
+    );
+    rank = const Variable(SearchTier.titlePrefix).iif(
+      summary.like(pattern.prefix, escapeChar: kSearchLikeEscape),
+      rank,
+    );
+    rank = const Variable(SearchTier.exactTitle).iif(
+      summary.equals(pattern.needle),
+      rank,
+    );
+    final unfinished = todos.status.isNotIn(const ['COMPLETED', 'CANCELLED']);
+    final hasDue = todos.dueDate.isNotNull();
     return (select(todos)
           ..where(
             (t) =>
                 t.deletedAt.isNull() &
-                (t.summary.like(pattern) | t.description.like(pattern)),
+                (summary.like(pattern.contains, escapeChar: kSearchLikeEscape) |
+                    notes.like(pattern.contains, escapeChar: kSearchLikeEscape) |
+                    tagHit |
+                    calendarHit),
           )
-          ..orderBy([(t) => OrderingTerm.asc(t.dueDate)])
+          ..orderBy([
+            (t) => OrderingTerm.desc(rank),
+            (t) => OrderingTerm.desc(unfinished),
+            (t) => OrderingTerm.desc(hasDue),
+            (t) => OrderingTerm.asc(t.dueDate),
+            (t) => OrderingTerm.desc(t.updatedAt),
+          ])
           ..limit(limit, offset: offset))
         .get();
   }

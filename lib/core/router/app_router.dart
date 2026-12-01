@@ -453,8 +453,13 @@ abstract final class AppRouter {
           GoRoute(
             path: '/search',
             name: 'search',
-            pageBuilder: (context, state) =>
-                _pageTransition(const SearchPage()),
+            pageBuilder: (context, state) {
+              // The query travels in the URL so a desktop overlay and the
+              // mobile page are one surface: reopening (or deep-linking) the
+              // search keeps what was typed (§14.5).
+              final query = state.uri.queryParameters['q'];
+              return _pageTransition(SearchPage(initialQuery: query));
+            },
           ),
           GoRoute(
             path: '/tags',
