@@ -259,6 +259,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tags => '标签';
 
   @override
+  String tagRemoved(String name) {
+    return '已移除标签「$name」';
+  }
+
+  @override
   String get manageTags => '管理标签';
 
   @override
@@ -1093,6 +1098,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get reminders => '提醒';
+
+  @override
+  String get reminderRemoved => '已删除提醒';
 
   @override
   String get addReminder => '添加提醒';

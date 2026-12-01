@@ -575,6 +575,12 @@ abstract class AppLocalizations {
   /// **'Tags'**
   String get tags;
 
+  /// No description provided for @tagRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed tag “{name}”'**
+  String tagRemoved(String name);
+
   /// No description provided for @manageTags.
   ///
   /// In en, this message translates to:
@@ -2146,6 +2152,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reminders'**
   String get reminders;
+
+  /// No description provided for @reminderRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminder removed'**
+  String get reminderRemoved;
 
   /// No description provided for @addReminder.
   ///

@@ -105,6 +105,12 @@
   "priorityMedium": "Medium",
   "priorityHigh": "High",
   "tags": "Tags",
+  "tagRemoved": "Removed tag “{name}”",
+  "@tagRemoved": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
   "manageTags": "Manage Tags",
   "createTag": "Create Tag",
   "deleteTag": "Delete Tag",
@@ -509,6 +515,7 @@
   "languageZh": "Chinese",
   "languageEn": "English",
   "reminders": "Reminders",
+  "reminderRemoved": "Reminder removed",
   "addReminder": "Add Reminder",
   "noReminders": "No reminders set",
   "reminderTriggerTime": "Reminder Time",

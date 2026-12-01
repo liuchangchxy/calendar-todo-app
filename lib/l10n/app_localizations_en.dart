@@ -271,6 +271,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tags => 'Tags';
 
   @override
+  String tagRemoved(String name) {
+    return 'Removed tag “$name”';
+  }
+
+  @override
   String get manageTags => 'Manage Tags';
 
   @override
@@ -1105,6 +1110,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reminders => 'Reminders';
+
+  @override
+  String get reminderRemoved => 'Reminder removed';
 
   @override
   String get addReminder => 'Add Reminder';

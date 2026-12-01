@@ -750,6 +750,22 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
                     onTap: () {
                       if (ids.contains(tag.id)) {
                         unawaited(remove(eventId: live.drifId, tagId: tag.id));
+                        // §21.2: removing a tag is undoable, right where the
+                        // removal happened.
+                        final l = AppLocalizations.of(ctx)!;
+                        ScaffoldMessenger.of(ctx)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              content: Text(l.tagRemoved(tag.name)),
+                              action: SnackBarAction(
+                                label: l.undo,
+                                onPressed: () => unawaited(
+                                  add(eventId: live.drifId, tagId: tag.id),
+                                ),
+                              ),
+                            ),
+                          );
                       } else {
                         unawaited(add(eventId: live.drifId, tagId: tag.id));
                       }

@@ -117,6 +117,13 @@ void main() {
     await tester.tap(find.byTooltip('Remove reminder'));
     await _settle(tester);
     expect(await db.select(db.reminders).get(), isEmpty);
+    // §21.2: the removal is reversible; Undo puts the same trigger back.
+    expect(find.text('Undo'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await _settle(tester);
+    final restored = await db.select(db.reminders).get();
+    expect(restored, hasLength(1));
+    expect(restored.single.triggerTime, DateTime(2026, 10, 24, 17));
     await _unmount(tester);
   });
 
