@@ -1082,6 +1082,8 @@
   "@dueTodayTimeLabel": {"placeholders": {"time": {"type": "String"}}},
   "allDayLabel": "All day",
   "emptyTodayTitle": "Nothing scheduled today",
+  "todayNeedsAttention": "Needs attention",
+  "todaySchedule": "Today's schedule",
   "emptyTodayHint": "Write it down anytime — Enter files it under Unplanned",
   "emptyUnplannedTitle": "Unplanned is empty",
   "emptyUnplannedHint": "Capture one — Enter puts it here",

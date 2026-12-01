@@ -9,6 +9,8 @@ import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/action_projection_provider.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
+import 'package:dayspark/domain/records/record_scope.dart';
+import 'package:dayspark/domain/records/writers/todo_writer.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/pages/home/today_page.dart';
@@ -19,6 +21,7 @@ Widget _app({
   required ValueChanged<Todo> onScheduleTodo,
   required Future<bool> Function(Todo todo, String? occurrenceId, bool completed)
   onToggleTodo,
+  VoidCallback? onOpenUnplanned,
 }) {
   return ProviderScope(
     overrides: overrides,
@@ -37,7 +40,7 @@ Widget _app({
           onOpenTodo: onOpenTodo,
           onOpenEvent: (_) {},
           onToggleTodo: onToggleTodo,
-          onOpenUnplanned: () {},
+          onOpenUnplanned: onOpenUnplanned ?? () {},
           onScheduleTodo: onScheduleTodo,
         ),
       ),
@@ -54,6 +57,25 @@ Future<void> _settle(WidgetTester tester) async {
 Future<void> _unmount(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pump(Duration.zero);
+}
+
+Future<bool> _completeInDb(
+  AppDatabase db,
+  Todo todo,
+  String? occurrenceId,
+  bool completed,
+) async {
+  await RecordScope.run(
+    db,
+    (tx) => TodoWriter.setCompletion(
+      db,
+      tx,
+      todo.id,
+      isCompleted: completed,
+      occurrenceId: occurrenceId,
+    ),
+  );
+  return true;
 }
 
 void main() {
@@ -109,32 +131,26 @@ void main() {
     );
     await _settle(tester);
 
-    // The preview only carries no-due rows, so the deadline-bearing item must
-    // still keep the shelf and its count alive.
-    expect(find.text('Nothing scheduled today'), findsNothing);
-    expect(find.text('Unplanned'), findsOneWidget);
-    expect(find.textContaining('1 more'), findsOneWidget);
+    // §7.3: even a deadline-bearing unplanned item keeps the weak entry and
+    // its count; it never grows a shelf row on Today.
+    expect(find.text('Nothing scheduled yet'), findsOneWidget);
+    expect(find.textContaining('1 unplanned'), findsOneWidget);
+    expect(find.text('File taxes'), findsNothing);
 
     await _unmount(tester);
   });
 
-  testWidgets('unplanned row opens details and schedules from its own action', (
-    tester,
-  ) async {
+  testWidgets('the weak unplanned entry opens the bucket', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final id = await db
+    await db
         .into(db.todos)
         .insert(
-          TodosCompanion.insert(
-            calendarId: calendarId,
-            summary: 'Buy milk',
-          ),
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Buy milk'),
         );
-    final opened = <int>[];
-    final scheduled = <int>[];
+    var openedUnplanned = 0;
 
     await tester.pumpWidget(
       _app(
@@ -142,22 +158,20 @@ void main() {
           databaseProvider.overrideWithValue(db),
           actionDateProvider.overrideWith((ref) => day),
         ],
-        onOpenTodo: (todo, _) => opened.add(todo.id),
-        onScheduleTodo: (todo) => scheduled.add(todo.id),
+        onOpenTodo: (_, __) {},
+        onScheduleTodo: (_) {},
+        onOpenUnplanned: () => openedUnplanned++,
         onToggleTodo: (_, __, ___) async => true,
       ),
     );
     await _settle(tester);
 
-    await tester.tap(find.text('Buy milk'));
+    // The row belongs to the Unplanned view, not to Today (§7.3); the weak
+    // entry is the one doorway.
+    expect(find.text('Buy milk'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('today-unplanned-entry')));
     await _settle(tester);
-    expect(opened, [id]);
-    expect(scheduled, isEmpty);
-
-    await tester.tap(find.byTooltip('Schedule'));
-    await _settle(tester);
-    expect(scheduled, [id]);
-    expect(opened, [id]);
+    expect(openedUnplanned, 1);
 
     await _unmount(tester);
   });
@@ -175,6 +189,9 @@ void main() {
           TodosCompanion.insert(
             calendarId: calendarId,
             summary: 'Buy milk',
+            // Date-only: this test is about the completion/undo contract, not
+            // about a timed deadline appearing in both columns.
+            dueDate: Value(DateTime(2026, 10, 6)),
           ),
         );
     final calls = <bool>[];
@@ -189,7 +206,9 @@ void main() {
         onScheduleTodo: (_) {},
         onToggleTodo: (todo, occurrenceId, completed) async {
           calls.add(completed);
-          return true;
+          // Use the real write path: a stub that reports success without
+          // writing leaves the row half-completed and is not a product state.
+          return _completeInDb(db, todo, occurrenceId, completed);
         },
       ),
     );
@@ -198,7 +217,9 @@ void main() {
     await tester.tap(find.byType(DsCheck).first);
     await _settle(tester);
     expect(calls, [true]);
-    expect(find.text('Completed'), findsOneWidget);
+    // The snack bar reports the write; the row's own meta also says
+    // "Completed" while the undo window is open, so target the report.
+    expect(find.widgetWithText(SnackBar, 'Completed'), findsOneWidget);
     expect(find.text('Undo'), findsOneWidget);
 
     await tester.tap(find.text('Undo'));
@@ -239,7 +260,7 @@ void main() {
 
     expect(attempts, 2);
     expect(find.text('Retry'), findsNothing);
-    expect(find.text('Nothing scheduled today'), findsOneWidget);
+    expect(find.text('Nothing scheduled yet'), findsOneWidget);
 
     await _unmount(tester);
   });
@@ -283,7 +304,8 @@ void main() {
       ),
     );
     await _settle(tester);
-    expect(find.text('Keep me'), findsOneWidget);
+    // Due today (actionable) and the schedule both name the timed deadline.
+    expect(find.text('Keep me'), findsNWidgets(2));
     expect(find.text('Retry'), findsNothing);
 
     final container = ProviderScope.containerOf(
@@ -294,7 +316,9 @@ void main() {
 
     // T5: the last good projection is still on screen, with a retry strip on
     // top of it, rather than the day being replaced by an error box.
-    expect(find.text('Keep me'), findsOneWidget);
+    // A timed deadline is both an attention row and a moment on the
+    // schedule; the stale projection survives the failed refresh.
+    expect(find.text('Keep me'), findsWidgets);
     expect(find.text('Retry'), findsOneWidget);
 
     await _unmount(tester);

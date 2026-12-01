@@ -149,10 +149,13 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('Nothing scheduled today'), findsOneWidget);
+    // §7.5: an empty day still opens on the Now card; the old standalone
+    // empty box and the unplanned shelf are gone.
+    expect(find.text('Nothing scheduled yet'), findsOneWidget);
     expect(find.byKey(const ValueKey('today-composer-bar')), findsOneWidget);
-    expect(find.text('Now'), findsNothing);
+    expect(find.textContaining('Now '), findsOneWidget);
     expect(find.text('Overdue'), findsNothing);
+    expect(find.byKey(const ValueKey('today-unplanned-entry')), findsNothing);
     await _unmount(tester);
   });
 
@@ -221,15 +224,19 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('Now'), findsOneWidget);
-    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.textContaining('Now '), findsOneWidget);
+    expect(find.text("Today's schedule"), findsOneWidget);
     expect(find.text('Due today'), findsOneWidget);
     expect(find.text('Overdue'), findsOneWidget);
 
-    expect(find.text('Dentist'), findsOneWidget);
+    // 14:30–15:15 is in progress at the page clock: the Now card names it
+    // and the schedule keeps the block itself.
+    expect(find.text('Dentist'), findsNWidgets(2));
     // Allocation leads, the deadline is secondary metadata: one row, not two.
     expect(find.text('Weekly notes'), findsOneWidget);
-    expect(find.text('Submit report'), findsOneWidget);
+    // A timed deadline is both an actionable row in "Due today" and a moment
+    // on the schedule, exactly as the design draws it (§7.1/§7.4).
+    expect(find.text('Submit report'), findsNWidgets(2));
     expect(find.text('Pay rent'), findsOneWidget);
     expect(find.textContaining('Planned 16:00–17:00'), findsOneWidget);
     expect(find.textContaining('4 days late'), findsOneWidget);
@@ -312,7 +319,7 @@ void main() {
 
     expect(find.text('Standup'), findsOneWidget);
     expect(find.text('Other day'), findsNothing);
-    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text("Today's schedule"), findsOneWidget);
     await _unmount(tester);
   });
 
@@ -433,11 +440,12 @@ void main() {
     await _settle(tester);
 
     expect(find.text('Completed Today'), findsOneWidget);
-    // The recurring series also sits in the unplanned shelf as a parent row.
-    expect(find.text('Daily Review'), findsOneWidget);
+    // The only occurrence for today is completed, so nothing is on the
+    // schedule and the row is folded away until the group is opened.
+    expect(find.text('Daily Review'), findsNothing);
     await tester.tap(find.text('Completed Today'));
     await _settle(tester);
-    expect(find.text('Daily Review'), findsNWidgets(2));
+    expect(find.text('Daily Review'), findsOneWidget);
 
     final completedCheck = find.byWidgetPredicate(
       (widget) =>
@@ -483,15 +491,15 @@ void main() {
     );
     await _settle(tester);
 
-    // One today block, three of the five missed occurrences (10/1–10/5), and
-    // the series' own row in the unplanned shelf.
+    // One today occurrence on the schedule plus three of the five missed
+    // occurrences (10/1–10/5). The unplanned shelf no longer adds a sixth.
     expect(find.text('Missed'), findsOneWidget);
-    expect(find.text('Daily Plan'), findsNWidgets(5));
+    expect(find.text('Daily Plan'), findsNWidgets(4));
     expect(find.text('2 more · Show all'), findsOneWidget);
 
     await tester.tap(find.text('2 more · Show all'));
     await _settle(tester);
-    expect(find.text('Daily Plan'), findsNWidgets(7));
+    expect(find.text('Daily Plan'), findsNWidgets(6));
 
     await _unmount(tester);
   });
@@ -531,13 +539,13 @@ void main() {
     // 9/6–10/5 is the recent 30-day window (30 instances); everything before
     // it belongs to the earlier-missed entry, not to the bounded preview.
     expect(find.text('Missed'), findsOneWidget);
-    expect(find.text('Long Streak'), findsNWidgets(5));
+    expect(find.text('Long Streak'), findsNWidgets(4));
     expect(find.text('27 more · Show all'), findsOneWidget);
     expect(find.text('Earlier missed…'), findsOneWidget);
 
     await tester.tap(find.text('Earlier missed…'));
     await _settle(tester);
-    expect(find.text('Long Streak'), findsNWidgets(6));
+    expect(find.text('Long Streak'), findsNWidgets(5));
 
     await _unmount(tester);
   });
@@ -586,7 +594,7 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('Timeboxed Review'), findsNWidgets(2));
+    expect(find.text('Timeboxed Review'), findsOneWidget);
     expect(find.text(expected), findsOneWidget);
     expect(find.text('All day'), findsNothing);
 
@@ -594,7 +602,7 @@ void main() {
   });
 
   testWidgets(
-    'desktop unplanned panel previews three and opens the full view',
+    'desktop unplanned is one weak entry, not a shelf (§7.3)',
     (tester) async {
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1;
@@ -620,14 +628,13 @@ void main() {
       );
       await _settle(tester);
 
-      expect(find.text('Task 1'), findsOneWidget);
-      expect(find.text('Task 2'), findsOneWidget);
-      expect(find.text('Task 3'), findsOneWidget);
-      expect(find.text('Task 4'), findsNothing);
+      // §7.3 forbids a large Unplanned shelf on Today: the count is the only
+      // visible fact, and the entry is the way to the Unplanned view.
+      expect(find.textContaining('5 unplanned'), findsOneWidget);
+      expect(find.text('Task 1'), findsNothing);
       expect(find.text('Task 5'), findsNothing);
-      expect(find.text('2 more · Show all'), findsOneWidget);
 
-      await tester.tap(find.text('2 more · Show all'));
+      await tester.tap(find.byKey(const ValueKey('today-unplanned-entry')));
       await _settle(tester);
       expect(openedUnplanned, 1);
 
@@ -702,20 +709,14 @@ void main() {
     );
     await _settle(tester);
 
-    // T2: the upcoming section uses the shelf's exact preview language.
-    expect(find.text('Upcoming'), findsOneWidget);
-    expect(find.text('Meeting 1'), findsOneWidget);
-    expect(find.text('Meeting 2'), findsOneWidget);
-    expect(find.text('Meeting 3'), findsOneWidget);
-    expect(find.text('Meeting 4'), findsNothing);
-    expect(find.text('Meeting 5'), findsNothing);
-    expect(find.text('2 more · Show all'), findsOneWidget);
-
-    await tester.tap(find.text('2 more · Show all'));
-    await _settle(tester);
-    expect(find.text('Meeting 4'), findsOneWidget);
-    expect(find.text('Meeting 5'), findsOneWidget);
-    expect(find.text('Show less'), findsOneWidget);
+    // §7.4: the day's timeline is not capped. Upcoming work stays visible
+    // in clock order instead of borrowing the shelf's three-row preview.
+    expect(find.text("Today's schedule"), findsOneWidget);
+    for (var i = 1; i <= 5; i++) {
+      expect(find.text('Meeting $i'), findsOneWidget);
+    }
+    expect(find.textContaining('more · Show all'), findsNothing);
+    expect(find.text('Show less'), findsNothing);
 
     await _unmount(tester);
   });
@@ -749,8 +750,10 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('Now'), findsOneWidget);
-    for (var i = 1; i <= 4; i++) {
+    expect(find.textContaining('Now '), findsOneWidget);
+    // The first running block is also the Now card's subject.
+    expect(find.text('Running 1'), findsNWidgets(2));
+    for (var i = 2; i <= 4; i++) {
       expect(find.text('Running $i'), findsOneWidget);
     }
     expect(find.textContaining('more · Show all'), findsNothing);
@@ -994,7 +997,7 @@ void main() {
   );
 
   testWidgets(
-    'completing refreshes the unplanned count without leaving Today',
+    'the unplanned count is the only unplanned surface on Today',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -1017,32 +1020,13 @@ void main() {
             databaseProvider.overrideWithValue(db),
             actionDateProvider.overrideWith((ref) => day),
           ],
-          onToggleTodo: (todo, occurrenceId, completed) =>
-              _completeInDb(db, todo, occurrenceId, completed),
         ),
       );
       await _settle(tester);
 
-      expect(find.text('Nothing scheduled today'), findsNothing);
-      expect(find.text('2 items'), findsOneWidget);
-
-      final check = find.byWidgetPredicate(
-        (widget) => widget is DsCheck && widget.label == 'Task A',
-      );
-      await tester.tap(check);
-      await _settle(tester);
-
-      // R5: the projection was re-read in place, so the shelf count already
-      // reflects the completion while the row is still held for undo.
-      expect(find.text('1 items'), findsOneWidget);
-      expect(find.text('Task A'), findsOneWidget);
-      expect(find.text('Undo'), findsOneWidget);
-
-      // Any other interaction closes the window without waiting out the timer.
-      await tester.tap(find.text('Unplanned').first);
-      await _settle(tester);
-      expect(find.text('Undo'), findsNothing);
+      expect(find.textContaining('2 unplanned'), findsOneWidget);
       expect(find.text('Task A'), findsNothing);
+      expect(find.text('Task B'), findsNothing);
 
       await _unmount(tester);
     },
@@ -1085,7 +1069,9 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('Earlier today'), findsOneWidget);
+    // §7.4: an ended allocation stays on the day's timeline; there is no
+    // separate "Earlier today" section to move it to.
+    expect(find.text("Today's schedule"), findsOneWidget);
     final check = find.byWidgetPredicate(
       (widget) => widget is DsCheck && widget.label == 'Morning review',
     );
@@ -1094,11 +1080,9 @@ void main() {
     await tester.tap(check);
     await _settle(tester);
 
-    // The row belongs to "Earlier today"; the undo window must keep it there
-    // instead of cloning it into Upcoming (which would also reuse the undo
-    // key twice and throw in debug builds).
+    // The undo window keeps the completed block in place rather than cloning
+    // it into another section.
     expect(find.text('Morning review'), findsOneWidget);
-    expect(find.text('Upcoming'), findsNothing);
     expect(find.text('Undo'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 5));

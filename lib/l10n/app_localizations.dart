@@ -4163,6 +4163,18 @@ abstract class AppLocalizations {
   /// **'Nothing scheduled today'**
   String get emptyTodayTitle;
 
+  /// No description provided for @todayNeedsAttention.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs attention'**
+  String get todayNeedsAttention;
+
+  /// No description provided for @todaySchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s schedule'**
+  String get todaySchedule;
+
   /// No description provided for @emptyTodayHint.
   ///
   /// In en, this message translates to:

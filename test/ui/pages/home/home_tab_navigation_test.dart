@@ -340,7 +340,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('the shelf speaks in the row column and its chevron is honest', (
+  testWidgets('the unplanned bucket is one weak entry on Today', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -361,8 +361,8 @@ void main() {
             ),
           );
     }
-    // Two more sit in the bucket but never in the shelf: they carry a
-    // deadline and already appear under Due today.
+    // Two more sit in the bucket but never on Today: they carry a deadline and
+    // already appear under Due today.
     for (var i = 0; i < 2; i++) {
       await db
           .into(db.todos)
@@ -378,16 +378,13 @@ void main() {
     await tester.pumpWidget(_app(db));
     await _settle(tester);
 
-    // The "more" label belongs in the column the row titles start in.
-    final titleLeft = tester.getTopLeft(find.text('Free item 0')).dx;
-    final more = find.textContaining('more · ');
-    final moreLeft = tester.getTopLeft(more).dx;
-    expect((titleLeft - moreLeft).abs(), lessThanOrEqualTo(1));
-
-    // Nothing is left to expand, so the tap leaves for the bucket's view and
-    // the chevron must not promise a disclosure.
+    // §7.3: the bucket is a count and a doorway, not a shelf of rows.
+    expect(find.textContaining('5 unplanned'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      expect(find.text('Free item $i'), findsNothing);
+    }
     expect(find.byIcon(CupertinoIcons.chevron_down), findsNothing);
-    expect(find.byIcon(CupertinoIcons.chevron_up), findsOneWidget);
+    expect(find.byIcon(CupertinoIcons.chevron_up), findsNothing);
 
     // R9.1 §6.1: Today's bottom entry is the one composer, not a capture field.
     expect(find.text('Add'), findsNothing);
@@ -427,8 +424,10 @@ void main() {
       }
     }
 
-    // Today shelves the two unplanned todos.
-    expectSingleOrigin();
+    // Today no longer draws unplanned rows; the weak entry is the only
+    // unplanned surface there (§7.3).
+    expect(find.text('Origin one'), findsNothing);
+    expect(find.textContaining('2 unplanned'), findsOneWidget);
 
     await tester.tap(find.text('Tasks').first);
     await _settle(tester, 10);
