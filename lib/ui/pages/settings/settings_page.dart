@@ -24,10 +24,28 @@ import 'settings_sections/trash_settings_section.dart';
 import 'settings_ui.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.initialSection});
+
+  /// §15/§16: when Mobile · 我的 opens a preference, it names the section so
+  /// the page is that subpage — not a long page the user has to hunt in.
+  final SettingsSectionId? initialSection;
 
   @override
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
+}
+
+/// The nine left-column items, addressable by name so secondary surfaces
+/// (Mobile · 我的) can open one directly.
+enum SettingsSectionId {
+  general,
+  appearance,
+  todos,
+  calendar,
+  tags,
+  data,
+  notifications,
+  trash,
+  about,
 }
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
@@ -41,6 +59,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    _section = widget.initialSection?.index ?? 0;
     _scroll.addListener(_syncSectionToScroll);
     if (!_loaded) {
       _loaded = true;
@@ -118,10 +137,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final sections = _sections(l);
 
     if (!desktop) {
+      // §16: every entry from 我的 is its own subpage. Named section → one
+      // page titled with that section; unnamed (the legacy whole-table view)
+      // keeps the full list.
+      final named = widget.initialSection;
+      final shown = named == null
+          ? sections
+          : [sections[named.index.clamp(0, sections.length - 1)]];
       return Scaffold(
         backgroundColor: context.ds.bg,
         appBar: DsTopBar(
-          title: l.settings,
+          title: named == null ? l.settings : shown.first.$1,
           leading: DsIconButton(
             icon: CupertinoIcons.back,
             tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -131,12 +157,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         body: ListView(
           padding: const EdgeInsets.only(bottom: AppSpacing.s8),
           children: [
-            for (final section in sections)
-              SettingsGroupBlock(
-                title: section.$1,
-                mobile: true,
-                child: section.$2,
-              ),
+            for (final section in shown)
+              named == null
+                  ? SettingsGroupBlock(
+                      title: section.$1,
+                      mobile: true,
+                      child: section.$2,
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.s1),
+                      child: SettingsGroupBlock(
+                        title: section.$1,
+                        mobile: true,
+                        child: section.$2,
+                      ),
+                    ),
           ],
         ),
       );

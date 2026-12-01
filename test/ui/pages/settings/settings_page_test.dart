@@ -11,6 +11,7 @@ import 'package:dayspark/ui/pages/settings/settings_sections/appearance_section.
 import 'package:dayspark/ui/pages/settings/settings_sections/calendar_settings_section.dart';
 import 'package:dayspark/ui/pages/settings/settings_sections/data_section.dart';
 import 'package:dayspark/ui/pages/settings/settings_sections/general_section.dart';
+import 'package:dayspark/ui/pages/settings/settings_sections/notifications_section.dart';
 import 'package:dayspark/ui/pages/settings/settings_sections/tag_settings_section.dart';
 import 'package:dayspark/ui/pages/settings/settings_sections/todo_settings_section.dart';
 import 'package:dayspark/ui/pages/settings/settings_sections/trash_settings_section.dart';
@@ -108,5 +109,33 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('a named section opens as its own mobile subpage', (tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const SettingsPage(
+            initialSection: SettingsSectionId.notifications,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    // §16: 我的 → 通知 lands on Notifications, not on a long page with the
+    // notification block somewhere below General and Appearance.
+    expect(find.byType(GeneralSection), findsNothing);
+    expect(find.byType(AppearanceSection), findsNothing);
+    expect(find.byType(NotificationsSection), findsOneWidget);
+    // The back affordance is the way out of this subpage.
+    expect(find.text('Settings'), findsNothing);
+    expect(find.byTooltip('Back'), findsOneWidget);
   });
 }

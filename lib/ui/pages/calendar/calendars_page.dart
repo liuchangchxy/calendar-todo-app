@@ -9,7 +9,6 @@ import 'package:dayspark/core/utils/color_utils.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
-import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/shell/workspace_page.dart';
@@ -65,7 +64,6 @@ class CalendarsPage extends ConsumerWidget {
           }
 
           final canDelete = calendars.length > 1;
-          final todos = ref.watch(allTodosProvider).valueOrNull ?? const [];
 
           return ListView(
             key: const ValueKey('calendars-list'),
@@ -80,16 +78,11 @@ class CalendarsPage extends ConsumerWidget {
                       label: calendar.isDefault
                           ? '${calendar.name} · ${l.defaultCalendarBadge}'
                           : calendar.name,
-                      value: l.dayItemCount(
-                        todos
-                            .where(
-                              (t) =>
-                                  t.calendarId == calendar.id &&
-                                  t.status != 'COMPLETED' &&
-                                  t.status != 'CANCELLED',
-                            )
-                            .length,
-                      ),
+                      // §15.5: no Todo-only count here. It read as "the
+                      // calendar's contents" while silently omitting every
+                      // event, and the delete question is the place where
+                      // how much is inside actually matters.
+                      value: calendar.timezone,
                       leading: DsDot(
                         color: ColorUtils.parseHex(calendar.color),
                         size: 8,

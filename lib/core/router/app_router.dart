@@ -298,8 +298,17 @@ abstract final class AppRouter {
           GoRoute(
             path: '/settings',
             name: 'settings',
-            pageBuilder: (context, state) =>
-                _pageTransition(const SettingsPage()),
+            pageBuilder: (context, state) {
+              // §16: 我的 opens each preference as its own subpage, so the
+              // section travels in the URL and the page renders just that one.
+              final raw = state.uri.queryParameters['section'];
+              final section = raw == null
+                  ? null
+                  : SettingsSectionId.values
+                        .where((value) => value.name == raw)
+                        .firstOrNull;
+              return _pageTransition(SettingsPage(initialSection: section));
+            },
           ),
           GoRoute(
             path: '/me',
