@@ -537,6 +537,17 @@ void main() {
     expect(find.text('Never'), findsNothing);
   });
 
+  testWidgets('an idle engine before its first round is not called synced', (
+    tester,
+  ) async {
+    // A just-signed-in account has nothing synced yet; "Synced" beside
+    // "Last Sync: Never" would be a contradiction.
+    await pumpWithStatus(tester, const SyncStatus());
+
+    expect(find.text('Not synced'), findsOneWidget);
+    expect(find.text('Synced'), findsNothing);
+  });
+
   testWidgets('status line surfaces lastRejected codes when non-empty', (
     tester,
   ) async {
