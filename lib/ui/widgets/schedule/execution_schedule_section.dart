@@ -2,12 +2,12 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dayspark/core/theme/app_spacing.dart';
-import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/core/theme/app_typography.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/domain/records/todo_recurrence.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
+import 'package:dayspark/ui/widgets/schedule/schedule_picker.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_pickers.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_row.dart';
 import 'package:dayspark/ui/widgets/todo/todo_occurrence_picker_sheet.dart';
@@ -209,6 +209,7 @@ class ExecutionScheduleSection extends ConsumerWidget {
     final result = await showExecutionSheet(
       context,
       initial: item.start.toLocal(),
+      initialEnd: item.end.toLocal(),
     );
     if (result == null || !context.mounted) return;
     try {
@@ -289,96 +290,18 @@ class _AddButton extends StatelessWidget {
   }
 }
 
-/// Pick a start and a length. Length is a choice, not an end time the user has
-/// to compute.
+/// Pick a start and an end. Length stays a choice, not a subtraction the user
+/// has to do; §5.6 keeps the whole answer on one surface.
 Future<DraftExecution?> showExecutionSheet(
   BuildContext context, {
   required DateTime initial,
+  DateTime? initialEnd,
 }) async {
-  var start = initial;
-  var length = kExecutionLengths[1];
-  final l = AppLocalizations.of(context)!;
-  return showModalBottomSheet<DraftExecution>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setSheetState) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  0,
-                  AppSpacing.sm,
-                  AppSpacing.xs,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l.executionSchedule,
-                        style: AppTypography.title,
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(CupertinoIcons.xmark, size: 18),
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      tooltip: l.close,
-                    ),
-                  ],
-                ),
-              ),
-              ScheduleRow(
-                label: l.executionWhen,
-                value: formatMoment(ctx, start),
-                onTap: () async {
-                  final picked = await pickDateTime(ctx, initial: start);
-                  if (picked != null) setSheetState(() => start = picked);
-                },
-              ),
-              const Divider(height: 1),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.md,
-                  AppSpacing.lg,
-                  AppSpacing.sm,
-                ),
-                child: Wrap(
-                  spacing: AppSpacing.sm,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      l.lengthLabel,
-                      style: AppTypography.caption.copyWith(
-                        color: context.semantic.textSecondary,
-                      ),
-                    ),
-                    for (final option in kExecutionLengths)
-                      ChoiceChip(
-                        label: Text(formatExecutionLength(ctx, option)),
-                        selected: length == option,
-                        onSelected: (_) => setSheetState(() => length = option),
-                      ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                child: FilledButton(
-                  onPressed: () => Navigator.of(
-                    ctx,
-                  ).pop(DraftExecution(start: start, end: start.add(length))),
-                  child: Text(l.save),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
+  final picked = await showSchedulePicker(
+    context,
+    initialStart: initial,
+    initialEnd: initialEnd,
   );
+  if (picked == null) return null;
+  return DraftExecution(start: picked.start, end: picked.end);
 }

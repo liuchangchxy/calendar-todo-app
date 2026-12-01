@@ -545,11 +545,11 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(find.text('17'));
+    await tester.tap(
+      find.byKey(const ValueKey('r9-day-2026-10-17')),
+    );
     await tester.pump();
-    await tester.tap(find.text('OK'));
-    await _settle(tester);
-    await tester.tap(find.text('Date only'));
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-plan')));
@@ -1017,11 +1017,11 @@ void main() {
     // both: plan first, then the deadline, and no repeated date.
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(find.text('17'));
+    await tester.tap(
+      find.byKey(const ValueKey('r9-day-2026-10-17')),
+    );
     await tester.pump();
-    await tester.tap(find.text('OK'));
-    await _settle(tester);
-    await tester.tap(find.text('Date only'));
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
     expect(find.text('Save (Plan 14:00–15:00 · Due 10/17)'), findsOneWidget);
 
@@ -1043,11 +1043,11 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(find.text('17'));
+    await tester.tap(
+      find.byKey(const ValueKey('r9-day-2026-10-17')),
+    );
     await tester.pump();
-    await tester.tap(find.text('OK'));
-    await _settle(tester);
-    await tester.tap(find.text('Date only'));
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
 
     expect(find.text('Save (due 10/17)'), findsOneWidget);
@@ -1199,11 +1199,11 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(find.text('17'));
+    await tester.tap(
+      find.byKey(const ValueKey('r9-day-2026-10-17')),
+    );
     await tester.pump();
-    await tester.tap(find.text('OK'));
-    await _settle(tester);
-    await tester.tap(find.text('Date only'));
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-plan')));
@@ -1320,11 +1320,11 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(find.text('17'));
+    await tester.tap(
+      find.byKey(const ValueKey('r9-day-2026-10-17')),
+    );
     await tester.pump();
-    await tester.tap(find.text('OK'));
-    await _settle(tester);
-    await tester.tap(find.text('Date only'));
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
 
     await tester.tap(find.byType(FilledButton));
@@ -1358,20 +1358,15 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(find.text('17'));
+    await tester.tap(
+      find.byKey(const ValueKey('r9-day-2026-10-17')),
+    );
     await tester.pump();
-    await tester.tap(find.text('OK'));
-    await _settle(tester);
-    // "Add time" opens a date+time sheet that itself asks for a date first;
-    // stepping the time wheel is not required to prove the kind, confirming
-    // the proposed 18:00 is.
-    await tester.tap(find.text('Add time'));
-    await _settle(tester);
-    await tester.tap(find.text('17'));
+    // §5.5: the kind is a switch on the same surface; the proposed
+    // 18:00 clock is kept and Apply is the only write.
+    await tester.tap(find.byKey(const ValueKey('due-kind-time')));
     await tester.pump();
-    await tester.tap(find.text('OK'));
-    await _settle(tester);
-    await tester.tap(find.text('OK').last);
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
 
     await tester.tap(find.byType(FilledButton));
@@ -1401,11 +1396,11 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(find.text('17'));
+    await tester.tap(
+      find.byKey(const ValueKey('r9-day-2026-10-17')),
+    );
     await tester.pump();
-    await tester.tap(find.text('OK'));
-    await _settle(tester);
-    await tester.tap(find.text('Date only'));
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
 
     // The value is there; the clear control is the way back to "unset". It

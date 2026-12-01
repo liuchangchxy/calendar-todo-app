@@ -30,6 +30,8 @@ import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
 import 'package:dayspark/ui/widgets/tag_chips.dart';
 import 'package:dayspark/ui/widgets/todo/todo_occurrence_picker_sheet.dart';
 import 'package:dayspark/ui/widgets/schedule/repeat_editor.dart';
+import 'package:dayspark/ui/widgets/schedule/due_picker.dart';
+import 'package:dayspark/ui/widgets/schedule/schedule_picker.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_pickers.dart';
 import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -353,48 +355,21 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
   }
 
   Future<void> _pickDue() async {
-    final l = AppLocalizations.of(context)!;
-    final picked = await pickDeadline(
+    final result = await showDuePicker(
       context,
       initial: _due ?? widget.contextDate,
+      initialHasTime: _dueHasTime == true,
+      allowClear: _due != null,
     );
-    if (picked == null || !mounted) return;
-    // §5.5: a date first, then the explicit choice of kind. The kind is what
-    // the row stores beside the deadline; no reader has to infer it from a
-    // 00:00 hour.
-    final withTime = await showDsSheet<bool>(
-      context: context,
-      title: l.deadline,
-      body: Column(
-        children: [
-          DsSettingRow(
-            label: l.dateOnly,
-            onTap: () => Navigator.of(context).pop(false),
-          ),
-          DsSettingRow(
-            label: l.addTime,
-            onTap: () => Navigator.of(context).pop(true),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || withTime == null) return;
-    if (!withTime) {
-      setState(() {
-        _due = DateTime(picked.year, picked.month, picked.day);
-        _dueHasTime = false;
-      });
-      return;
-    }
-    final timed = await pickDeadline(
-      context,
-      initial: DateTime(picked.year, picked.month, picked.day, 18),
-      withTime: true,
-    );
-    if (!mounted || timed == null) return;
+    if (result == null || !mounted) return;
     setState(() {
-      _due = timed;
-      _dueHasTime = true;
+      if (result.cleared) {
+        _due = null;
+        _dueHasTime = null;
+      } else {
+        _due = result.date;
+        _dueHasTime = result.hasTime;
+      }
     });
   }
 
@@ -406,10 +381,9 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
   });
 
   Future<void> _pickCustomSlot() async {
-    final l = AppLocalizations.of(context)!;
-    final start = await pickDateTime(
+    final picked = await showSchedulePicker(
       context,
-      initial:
+      initialStart:
           _start ??
           DateTime(
             widget.contextDate.year,
@@ -417,31 +391,11 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
             widget.contextDate.day,
             9,
           ),
+      initialEnd: _end,
     );
-    if (start == null || !mounted) return;
-    final length = await showDsSheet<Duration>(
-      context: context,
-      title: l.executionBlock,
-      body: Column(
-        children: [
-          for (final option in kExecutionLengths)
-            DsSettingRow(
-              label: _durationLabel(option),
-              onTap: () => Navigator.of(context).pop(option),
-            ),
-        ],
-      ),
-    );
-    if (length == null || !mounted) return;
-    _setSlot(start, start.add(length));
+    if (picked == null || !mounted) return;
+    _setSlot(picked.start, picked.end);
     setState(() => _planOpen = true);
-  }
-
-  String _durationLabel(Duration d) {
-    final l = AppLocalizations.of(context)!;
-    if (d.inMinutes == 0) return l.durationMinutes(0);
-    if (d.inMinutes % 60 == 0) return l.durationHours(d.inHours);
-    return l.durationHoursMinutes(d.inHours, d.inMinutes % 60);
   }
 
   Future<void> _pickReminder() async {

@@ -1423,7 +1423,7 @@ class DsDialog extends StatelessWidget {
       insetPadding: const EdgeInsets.all(AppSpacing.s6),
       child: Container(
         width: width,
-        constraints: const BoxConstraints(maxHeight: 620),
+        constraints: const BoxConstraints(maxHeight: 720),
         decoration: BoxDecoration(
           color: ds.surface,
           borderRadius: AppRadii.dialog,

@@ -26,6 +26,7 @@ import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
 import 'package:dayspark/ui/widgets/reminder/reminders_section.dart';
 import 'package:dayspark/ui/widgets/schedule/execution_schedule_section.dart';
 import 'package:dayspark/ui/widgets/schedule/repeat_editor.dart';
+import 'package:dayspark/ui/widgets/schedule/due_picker.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_pickers.dart';
 import 'package:dayspark/ui/widgets/tag_chips.dart';
 import 'package:dayspark/ui/widgets/todo/legacy_recurrence_dialog.dart';
@@ -1247,15 +1248,19 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
   Future<void> _pickDue(Todo live) async {
     final now = DateTime.now();
     final withTime = dueHasClock(live.dueDate, explicit: live.dueHasTime);
-    final picked = await pickDeadline(
+    final result = await showDuePicker(
       context,
       initial: live.dueDate ?? DateTime(now.year, now.month, now.day, 9),
-      withTime: withTime,
+      initialHasTime: withTime,
+      allowClear: live.dueDate != null,
     );
-    if (picked == null || !mounted) return;
-    // The picker already answered this: a time-bearing deadline keeps its
-    // clock, a date-only one is stored at midnight and flagged date-only.
-    await _saveSchedule(setDue: true, due: picked, withTime: withTime);
+    if (result == null || !mounted) return;
+    // §5.5: the picker's kind is the answer; nothing is inferred from 00:00.
+    await _saveSchedule(
+      setDue: true,
+      due: result.date,
+      withTime: result.hasTime,
+    );
   }
 
   /// Deadline, start and rule are one projection: a recurring todo refuses a

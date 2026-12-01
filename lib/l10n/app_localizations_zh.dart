@@ -384,7 +384,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aiGoToSettings => '前往「设置 > AI」配置你的 API 密钥';
 
   @override
-  String get notifications => '通知与提醒';
+  String get notifications => '通知';
 
   @override
   String get appearance => '通用';
@@ -820,6 +820,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get nextWeek => '下周';
+
+  @override
+  String get thisWeekend => '本周末';
+
+  @override
+  String get nextDaySuffix => '次日';
+
+  @override
+  String get existingThatDay => '当天已有安排';
+
+  @override
+  String get timeLabel => '时间';
 
   @override
   String get custom => '自定义';
@@ -1796,7 +1808,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get discard => '放弃修改';
 
   @override
-  String get clearDeadline => '清除截止时间';
+  String get clearDeadline => '清除截止';
 
   @override
   String get cancelSchedule => '取消安排';

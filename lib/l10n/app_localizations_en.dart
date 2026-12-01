@@ -396,7 +396,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aiGoToSettings => 'Go to Settings > AI to configure your API key';
 
   @override
-  String get notifications => 'Notifications & reminders';
+  String get notifications => 'Notifications';
 
   @override
   String get appearance => 'General';
@@ -832,6 +832,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get nextWeek => 'Next week';
+
+  @override
+  String get thisWeekend => 'This weekend';
+
+  @override
+  String get nextDaySuffix => 'Next day';
+
+  @override
+  String get existingThatDay => 'Already that day';
+
+  @override
+  String get timeLabel => 'Time';
 
   @override
   String get custom => 'Custom';

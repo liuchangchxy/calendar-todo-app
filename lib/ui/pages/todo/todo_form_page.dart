@@ -30,6 +30,7 @@ import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
 import 'package:dayspark/ui/widgets/reminder/reminders_section.dart';
 import 'package:dayspark/ui/widgets/schedule/execution_schedule_section.dart';
 import 'package:dayspark/ui/widgets/schedule/repeat_editor.dart';
+import 'package:dayspark/ui/widgets/schedule/due_picker.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_pickers.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_row.dart';
 import 'package:dayspark/ui/widgets/tag_chips.dart';
@@ -999,19 +1000,6 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
                       _deadlineHasTime = false;
                     }),
                   ),
-                if (_deadline != null)
-                  PopupMenuButton<bool>(
-                    popUpAnimationStyle: AnimationStyle.noAnimation,
-                    tooltip: l.deadlineTime,
-                    icon: Icon(CupertinoIcons.clock, size: 16, color: ds.ink3),
-                    padding: EdgeInsets.zero,
-                    onSelected: (addTime) =>
-                        _pickDeadline(context, withTime: addTime),
-                    itemBuilder: (ctx) => [
-                      PopupMenuItem(value: false, child: Text(l.setDeadline)),
-                      PopupMenuItem(value: true, child: Text(l.deadlineTime)),
-                    ],
-                  ),
               ],
             ),
           ),
@@ -1419,20 +1407,24 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
 
   Future<void> _pickDeadline(BuildContext context, {bool? withTime}) async {
     final now = DateTime.now();
-    final wantTime = withTime ?? _deadlineHasTime;
-    final picked = await pickDeadline(
+    final result = await showDuePicker(
       context,
       initial: _deadline ?? DateTime(now.year, now.month, now.day, 9),
-      withTime: wantTime,
+      initialHasTime: withTime ?? _deadlineHasTime,
+      allowClear: _deadline != null,
     );
-    if (picked != null && mounted) {
-      setState(() {
-        _deadline = picked;
+    if (result == null || !mounted) return;
+    setState(() {
+      if (result.cleared) {
+        _deadline = null;
+        _deadlineHasTime = false;
+      } else {
+        _deadline = result.date;
         // The picker's answer is the kind; it is never re-derived from the
         // clock, or "today at 00:00" could turn into a date-only deadline.
-        _deadlineHasTime = wantTime;
-      });
-    }
+        _deadlineHasTime = result.hasTime;
+      }
+    });
   }
 
   Future<void> _delete() async {

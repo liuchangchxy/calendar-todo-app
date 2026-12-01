@@ -824,7 +824,7 @@ abstract class AppLocalizations {
   /// No description provided for @notifications.
   ///
   /// In en, this message translates to:
-  /// **'Notifications & reminders'**
+  /// **'Notifications'**
   String get notifications;
 
   /// No description provided for @appearance.
@@ -1624,6 +1624,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Next week'**
   String get nextWeek;
+
+  /// No description provided for @thisWeekend.
+  ///
+  /// In en, this message translates to:
+  /// **'This weekend'**
+  String get thisWeekend;
+
+  /// No description provided for @nextDaySuffix.
+  ///
+  /// In en, this message translates to:
+  /// **'Next day'**
+  String get nextDaySuffix;
+
+  /// No description provided for @existingThatDay.
+  ///
+  /// In en, this message translates to:
+  /// **'Already that day'**
+  String get existingThatDay;
+
+  /// No description provided for @timeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Time'**
+  String get timeLabel;
 
   /// No description provided for @custom.
   ///
