@@ -13,7 +13,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/core/theme/app_typography.dart';
 import 'package:dayspark/core/utils/color_utils.dart';
-import 'package:dayspark/core/utils/date_formatters.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/models/calendar_event_adapter.dart';
 import 'package:dayspark/domain/providers/action_projection_provider.dart';
@@ -45,9 +44,9 @@ import 'package:dayspark/ui/pages/todo/todo_detail_page.dart';
 import 'package:dayspark/ui/pages/event/event_detail_page.dart';
 import 'package:dayspark/ui/shell/workspace_navigation.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
+import 'package:dayspark/ui/shell/workspace_top_bar.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_deadline_lane.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_slot_sheet.dart';
-import 'package:dayspark/ui/widgets/calendar/view_switcher.dart';
 import 'package:dayspark/ui/widgets/todo/todo_completion.dart';
 
 /// A todo belongs in the calendar deadline lane only when it is an ordinary
@@ -498,10 +497,14 @@ class _HomePageState extends ConsumerState<HomePage>
       final body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _DesktopBar(
+          WorkspaceTopBar(
             current: tab,
-            now: _now(),
-            onSelect: (index) => _setTab(index),
+            clock: _now,
+            onSelect: (next) => _setTab(switch (next) {
+              AppTab.action => 0,
+              AppTab.calendar => 1,
+              AppTab.todos => 2,
+            }),
           ),
           Expanded(child: page),
         ],
@@ -1124,288 +1127,6 @@ class _HomePageState extends ConsumerState<HomePage>
         ),
       ],
     );
-  }
-}
-
-/// 56-high desktop bar: brand, date navigation, the clock, the three
-/// destinations, capture and search. There is no sidebar in this product.
-class _DesktopBar extends ConsumerWidget {
-  const _DesktopBar({
-    required this.current,
-    required this.now,
-    required this.onSelect,
-  });
-
-  final AppTab current;
-  final DateTime now;
-  final ValueChanged<int> onSelect;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l = AppLocalizations.of(context)!;
-    final ds = context.ds;
-    final browseDate = ref.watch(viewedDateProvider);
-    final locale = Localizations.localeOf(context).toString();
-    final items = [
-      (l.today, CupertinoIcons.house, AppTab.action),
-      (l.todos, CupertinoIcons.checkmark_circle, AppTab.todos),
-      (l.calendar, CupertinoIcons.calendar, AppTab.calendar),
-    ];
-    // Today answers to the clock, so its date is a read-out rather than a
-    // browsable day: the arrows would move a date the page ignores.
-    final isTodayTab = current == AppTab.action;
-    final monthMode =
-        current == AppTab.calendar &&
-        ref.watch(calendarViewModeProvider) == CalendarViewMode.month;
-    final shownDate = isTodayTab ? now : browseDate;
-    // A wide face in a half-screen window cannot hold the wordmark, the date
-    // and three labelled destinations; below the design's own width the
-    // destinations keep their icons and drop their words.
-    final iconOnly = !isMasterDetailLayout(context);
-    return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: BoxDecoration(
-        color: ds.bg,
-        border: Border(bottom: BorderSide(color: ds.line)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 22,
-            height: 22,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: ds.primary,
-              borderRadius: BorderRadius.circular(5),
-            ),
-            child: Text(
-              'D',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                height: 1,
-                color: ds.onPrimary,
-                fontFamilyFallback: AppTypography.fallback,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            'DaySpark',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.2,
-              color: ds.ink,
-              fontFamilyFallback: AppTypography.fallback,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Container(width: 1, height: 20, color: ds.line),
-          const SizedBox(width: 8),
-          if (!isTodayTab)
-            _NavStep(
-              icon: CupertinoIcons.chevron_left,
-              tooltip: monthMode ? l.previousPeriod : l.previousDay,
-              onTap: () => _step(ref, browseDate, monthMode, -1),
-            ),
-          Flexible(
-            child: Text(
-              '${DateFormat.MMMMd(locale).format(shownDate)} · '
-              '${DateFormat.E(locale).format(shownDate)}',
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: ds.ink,
-                fontFeatures: AppTypography.tabular,
-                fontFamilyFallback: AppTypography.fallback,
-              ),
-            ),
-          ),
-          if (!isTodayTab)
-            _NavStep(
-              icon: CupertinoIcons.chevron_right,
-              tooltip: monthMode ? l.nextPeriod : l.nextDay,
-              onTap: () => _step(ref, browseDate, monthMode, 1),
-            ),
-          const SizedBox(width: 4),
-          A2Clock(label: DateFormatters.formatTime(now)),
-          const Spacer(),
-          Row(
-            children: [
-              for (final item in items)
-                _DesktopNavItem(
-                  label: item.$1,
-                  icon: item.$2,
-                  iconOnly: iconOnly,
-                  selected: current == item.$3,
-                  onTap: () => onSelect(switch (item.$3) {
-                    AppTab.action => 0,
-                    AppTab.calendar => 1,
-                    AppTab.todos => 2,
-                  }),
-                ),
-            ],
-          ),
-          const SizedBox(width: 8),
-          // R9.1 §4.1: 今天 待办 日历 搜索 AI 账号. Creation lives in the
-          // bottom composer, so the bar carries no second create button.
-          SizedBox(
-            width: 36,
-            height: 36,
-            child: IconButton(
-              key: const ValueKey('nav-search-desktop'),
-              onPressed: () => context.push('/search'),
-              tooltip: l.search,
-              icon: Icon(CupertinoIcons.search, size: 17, color: ds.ink2),
-            ),
-          ),
-          SizedBox(
-            width: 36,
-            height: 36,
-            child: IconButton(
-              key: const ValueKey('nav-ai-desktop'),
-              onPressed: () => context.push('/ai-chat'),
-              tooltip: l.aiAssistant,
-              icon: Icon(CupertinoIcons.sparkles, size: 17, color: ds.ink2),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Tooltip(
-            message: l.accountAndSync,
-            child: GestureDetector(
-              key: const ValueKey('nav-account-desktop'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => context.push('/account'),
-              child: Container(
-                width: 30,
-                height: 30,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: ds.surface2,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: ds.line),
-                ),
-                child: Icon(CupertinoIcons.person, size: 15, color: ds.ink2),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// A day step barely moves the month grid, so on that surface the bar's
-  /// arrows page the month and keep the browsed day (clamped) — the same
-  /// contract the calendar page's own month header uses.
-  void _step(WidgetRef ref, DateTime from, bool monthMode, int direction) {
-    if (!monthMode) {
-      ref.read(viewedDateProvider.notifier).state = from.add(
-        Duration(days: direction),
-      );
-      return;
-    }
-    final first = DateTime(from.year, from.month + direction, 1);
-    final lastDay = DateTime(first.year, first.month + 1, 0).day;
-    ref.read(viewedDateProvider.notifier).state = DateTime(
-      first.year,
-      first.month,
-      from.day.clamp(1, lastDay),
-    );
-  }
-}
-
-class _NavStep extends StatelessWidget {
-  const _NavStep({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: SizedBox(
-          width: 28,
-          height: 28,
-          child: Icon(icon, size: 14, color: ds.ink3),
-        ),
-      ),
-    );
-  }
-}
-
-class _DesktopNavItem extends StatelessWidget {
-  const _DesktopNavItem({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-    this.iconOnly = false,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-  final bool iconOnly;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    final color = selected ? ds.primary : ds.ink2;
-    final item = MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          height: 28,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: selected ? ds.primarySoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 14, color: selected ? ds.primary : ds.ink3),
-              if (!iconOnly) ...[
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: color,
-                    fontFamilyFallback: AppTypography.fallback,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-    final padded = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 1),
-      child: item,
-    );
-    if (!iconOnly) return padded;
-    return Tooltip(message: label, child: padded);
   }
 }
 

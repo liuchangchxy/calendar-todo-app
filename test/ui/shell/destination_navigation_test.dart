@@ -260,4 +260,39 @@ void main() {
     expect(find.text('Load More'), findsNothing);
     await _unmount(tester);
   });
+
+  testWidgets('an auxiliary page keeps the one desktop bar and returns to a '
+      'workspace', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    AppRouter.router.go('/settings');
+    await tester.pumpWidget(_app(db));
+    await _settle(tester);
+
+    // §4.1: Settings is an auxiliary surface, not a second product. The bar
+    // still carries DaySpark, Today, Todo, Calendar, Search, AI and Account;
+    // it just does not highlight a workspace the user is not in.
+    for (final key in [
+      'nav-today-desktop',
+      'nav-todos-desktop',
+      'nav-calendar-desktop',
+      'nav-search-desktop',
+      'nav-ai-desktop',
+      'nav-account-desktop',
+    ]) {
+      expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+    }
+    expect(find.byKey(const ValueKey('workspace-content-2')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('nav-todos-desktop')));
+    await _settle(tester);
+
+    // Choosing a destination leaves Settings and lands on the workspace the
+    // bar named — the tab travels in the URL, so Back does not reopen it.
+    expect(find.byKey(const ValueKey('workspace-content-2')), findsOneWidget);
+    expect(_currentUri(), '/?tab=2');
+    await _unmount(tester);
+  });
 }
