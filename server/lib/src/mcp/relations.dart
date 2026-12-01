@@ -388,7 +388,9 @@ Future<String?> resolveCalendarSyncId(
 ) async {
   if (ref == null) return null;
   final calendars = await listCalendars(db, userId);
-  if (calendars.isEmpty) return null;
+  // A name with no calendars at all is still an unknown name: silently
+  // dropping it would put the record somewhere the caller did not choose.
+  if (calendars.isEmpty && ref is! String) return null;
 
   if (ref is String && ref.trim().isNotEmpty) {
     final needle = ref.trim();

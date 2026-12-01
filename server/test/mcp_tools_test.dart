@@ -1768,6 +1768,18 @@ void main() {
     });
 
     test(
+      'a calendar name on an account with no calendars is rejected',
+      () async {
+        final error = await _toolError(app, token, 'create_task', {
+          'title': 'Nowhere',
+          'calendar': 'Work',
+        });
+        expect(error['code'], 'VALIDATION');
+        expect(error['message'], contains('Work'));
+      },
+    );
+
+    test(
       'an unknown calendar is a validation error naming the source',
       () async {
         await _seed(
