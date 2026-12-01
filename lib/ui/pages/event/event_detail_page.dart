@@ -573,28 +573,106 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
     final ds = context.ds;
     final assigned =
         ref.watch(eventTagsProvider(live.drifId)).valueOrNull ?? const [];
-    // An event with no tags has nothing to show here, and a heading over
-    // nothing reads as content that failed to load.
-    if (assigned.isEmpty) return const SizedBox.shrink();
+    final readOnly = widget.event.isRecurringOccurrence;
+    // R9.1 §12.3: the block is always present so "+ 添加标签" has a place to
+    // live; hiding it when no tag is assigned removed the only way to add one.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 16),
-        Text(l.tags, style: AppTypography.overline.copyWith(color: ds.ink3)),
-        const SizedBox(height: 7),
-        Wrap(
-          spacing: AppSpacing.s2,
-          runSpacing: AppSpacing.s2,
+        Row(
           children: [
-            for (final tag in assigned)
-              DsChip(
-                label: tag.name,
-                solid: true,
-                leading: DsDot(color: ColorUtils.parseHex(tag.color), size: 7),
+            Text(l.tags, style: AppTypography.overline.copyWith(color: ds.ink3)),
+            const Spacer(),
+            if (!readOnly)
+              DsButton(
+                key: const ValueKey('event-detail-add-tag'),
+                label: assigned.isEmpty ? l.addTag : l.editTags,
+                tone: DsButtonTone.ghost,
+                small: true,
+                onPressed: () => _editTags(live),
               ),
           ],
         ),
+        const SizedBox(height: 7),
+        if (assigned.isEmpty)
+          Text(
+            l.noTagsYet,
+            style: AppTypography.small.copyWith(color: ds.ink3),
+          )
+        else
+          Wrap(
+            spacing: AppSpacing.s2,
+            runSpacing: AppSpacing.s2,
+            children: [
+              for (final tag in assigned)
+                DsChip(
+                  label: tag.name,
+                  solid: true,
+                  leading: DsDot(
+                    color: ColorUtils.parseHex(tag.color),
+                    size: 7,
+                  ),
+                ),
+            ],
+          ),
       ],
+    );
+  }
+
+  /// R9.1 §21.1: a light-weight chip sheet — tapping a chip writes at once.
+  Future<void> _editTags(CalendaEventAdapter live) async {
+    final remove = ref.read(removeTagFromEventProvider);
+    final add = ref.read(addTagToEventProvider);
+    await showDsSheet<void>(
+      context: context,
+      title: AppLocalizations.of(context)!.tags,
+      body: Consumer(
+        builder: (ctx, r, _) {
+          final all = r.watch(tagsProvider).valueOrNull ?? const <Tag>[];
+          final assigned =
+              r.watch(eventTagsProvider(live.drifId)).valueOrNull ??
+              const <Tag>[];
+          final ids = assigned.map((tag) => tag.id).toSet();
+          if (all.isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: DsButton(
+                label: AppLocalizations.of(ctx)!.createTag,
+                icon: CupertinoIcons.add,
+                tone: DsButtonTone.ghost,
+                small: true,
+                onPressed: () => context.push('/tags'),
+              ),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            child: Wrap(
+              spacing: AppSpacing.s1 + 2,
+              runSpacing: AppSpacing.s1 + 2,
+              children: [
+                for (final tag in all)
+                  DsChip(
+                    key: ValueKey('event-tag-toggle-${tag.id}'),
+                    label: tag.name,
+                    leading: DsDot(
+                      color: ColorUtils.parseHex(tag.color),
+                    ),
+                    selected: ids.contains(tag.id),
+                    onTap: () {
+                      if (ids.contains(tag.id)) {
+                        unawaited(remove(eventId: live.drifId, tagId: tag.id));
+                      } else {
+                        unawaited(add(eventId: live.drifId, tagId: tag.id));
+                      }
+                    },
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -607,6 +685,14 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
   ) {
     final ds = context.ds;
     final height = mobile ? 48.0 : 36.0;
+    // R9.1 §12.2: the detail *is* the editor; there is no bottom 编辑 button.
+    // The two remaining footer actions are real verbs: for a live event, open
+    // its time block on the calendar; for a series, start the follow-up
+    // occurrence; otherwise nothing pre-empts the ⋯ menu. The series delete
+    // scope question lives in ⋯ (§13.4), and 移到回收站/删除本次 executes with
+    // an Undo rather than a second confirmation.
+    final series = live.rrule != null && live.rrule!.isNotEmpty;
+    final primary = series ? l.eventSeriesAction : l.openInCalendar;
     return Container(
       decoration: BoxDecoration(
         color: widget.embedded ? ds.surface : ds.bg,
@@ -616,29 +702,200 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
       child: SafeArea(
         top: false,
         minimum: EdgeInsets.only(bottom: mobile ? 12 : 16),
-        child: SizedBox(
-          height: height,
-          child: Row(
-            children: [
-              Expanded(
-                child: _PaneButton(
-                  label: l.edit,
-                  height: height,
-                  primary: true,
-                  expand: true,
-                  onPressed: () => context.push('/event/edit', extra: live),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.event.isRecurringOccurrence)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  l.recurringOccurrenceScope,
+                  style: AppTypography.small.copyWith(color: ds.ink3),
                 ),
               ),
-              const SizedBox(width: 8),
-              _PaneButton(
-                label: l.moveToTrash,
-                height: height,
-                danger: true,
-                onPressed: _deleting ? null : () => _delete(live),
+            Row(
+              children: [
+                Expanded(
+                  child: _PaneButton(
+                    key: const ValueKey('event-detail-open'),
+                    label: primary,
+                    height: height,
+                    primary: true,
+                    expand: true,
+                    onPressed: () => _openOnCalendar(live),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: height >= 44 ? 48 : 36,
+                  height: height,
+                  child: _moreActions(l, live, height),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openOnCalendar(CalendaEventAdapter live) {
+    final date = live.seriesStart;
+    context.go(
+      '/calendar?date=${date.year}-${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}',
+    );
+  }
+
+  /// ⋯ — R9.1 §13.4 / §21.1: whole-series delete and this-occurrence delete
+  /// each write on tap; both offer Undo. The occurrence choice is a scope
+  /// question, not a confirmation.
+  Widget _moreActions(
+    AppLocalizations l,
+    CalendaEventAdapter live,
+    double height,
+  ) {
+    final ds = context.ds;
+    final occurrence =
+        live.rrule != null && widget.event.isRecurringOccurrence;
+    final items = <PopupMenuEntry<void>>[
+      PopupMenuItem<void>(
+        key: const ValueKey('event-detail-more-see-series'),
+        height: 44,
+        onTap: () => _openSeries(live),
+        child: Row(
+          children: [
+            Icon(CupertinoIcons.repeat, size: 15, color: ds.ink2),
+            const SizedBox(width: AppSpacing.s2),
+            Flexible(child: Text(l.recurringViewSeries)),
+          ],
+        ),
+      ),
+      if (occurrence)
+        PopupMenuItem<void>(
+          key: const ValueKey('event-detail-more-delete-this'),
+          height: 44,
+          onTap: () => _deleteOccurrence(live),
+          child: Row(
+            children: [
+              Icon(CupertinoIcons.calendar_badge_minus, size: 15,
+                  color: ds.danger),
+              const SizedBox(width: AppSpacing.s2),
+              Flexible(
+                child: Text(
+                  l.deleteThisOccurrence,
+                  style: AppTypography.body.copyWith(color: ds.danger),
+                ),
               ),
             ],
           ),
         ),
+      PopupMenuItem<void>(
+        key: const ValueKey('event-detail-more-trash'),
+        height: 44,
+        onTap: () => _moveToTrash(live),
+        child: Row(
+          children: [
+            Icon(CupertinoIcons.trash, size: 15, color: ds.danger),
+            const SizedBox(width: AppSpacing.s2),
+            Flexible(
+              child: Text(
+                live.rrule != null ? l.deleteWholeSeries : l.moveToTrash,
+                style: AppTypography.body.copyWith(color: ds.danger),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+    return PopupMenuButton<void>(
+      key: const ValueKey('event-detail-more'),
+      tooltip: l.moreActions,
+      position: PopupMenuPosition.over,
+      // The default menu width clips a full Chinese sentence; the scope line
+      // has to read, not ellipsize into a different meaning.
+      constraints: const BoxConstraints(minWidth: 200, maxWidth: 340),
+      itemBuilder: (context) => items,
+      child: SizedBox.expand(
+        child: Center(
+          child: Icon(
+            CupertinoIcons.ellipsis,
+            size: 16,
+            color: _deleting ? ds.ink3 : ds.ink2,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openSeries(CalendaEventAdapter live) {
+    if (!mounted) return;
+    // A series row has no occurrence index, so opening its detail is simply
+    // the same id without the occurrence start.
+    final series = live.copyWithData();
+    if (widget.embedded) return;
+    context.push('/event/detail', extra: series);
+  }
+
+  /// R9.1 §13.4: delete-this writes an EXDATE, never the whole row — and
+  /// because the only row change is one excluded date, the undo is the
+  /// inverse write.
+  Future<void> _deleteOccurrence(CalendaEventAdapter live) async {
+    if (_deleting) return;
+    final l = AppLocalizations.of(context)!;
+    final restart = ref.read(includeEventOccurrenceProvider);
+    final start = widget.event.start;
+    setState(() => _deleting = true);
+    try {
+      await ref.read(excludeEventOccurrenceProvider)(
+        id: live.drifId,
+        occurrenceStart: start,
+      );
+    } on Object catch (error) {
+      debugPrint('event_detail: delete occurrence failed: $error');
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      _showError();
+      return;
+    }
+    if (!mounted) return;
+    _leaveAfterDelete();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(l.deleted),
+        duration: const Duration(seconds: 5),
+        action: SnackBarAction(
+          label: l.undo,
+          onPressed: () => restart(id: live.drifId, occurrenceStart: start),
+        ),
+      ),
+    );
+  }
+
+  /// R9.1 §13.4 / §21.2: whole series → Trash with Undo, no second confirmation.
+  Future<void> _moveToTrash(CalendaEventAdapter row) async {
+    if (_deleting) return;
+    final l = AppLocalizations.of(context)!;
+    final id = row.drifId;
+    final restore = ref.read(restoreEventProvider);
+    setState(() => _deleting = true);
+    try {
+      await ref.read(deleteEventProvider)(id);
+    } on Object catch (error) {
+      debugPrint('event_detail: delete failed: $error');
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      _showError();
+      return;
+    }
+    if (!mounted) return;
+    _leaveAfterDelete();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(l.deleted),
+        duration: const Duration(seconds: 5),
+        action: SnackBarAction(label: l.undo, onPressed: () => restore(id)),
       ),
     );
   }
@@ -859,152 +1116,6 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
     }
   }
 
-  Future<void> _delete(CalendaEventAdapter row) async {
-    if (_deleting) return;
-    final l = AppLocalizations.of(context)!;
-    // A recurring series has two very different deletes; asking which one is
-    // the same question the todo side asks before completing an occurrence.
-    var occurrenceOnly = false;
-    if (row.rrule != null && widget.event.isRecurringOccurrence) {
-      final scope = await showDialog<bool>(
-        animationStyle: AnimationStyle.noAnimation,
-        context: context,
-        builder: (ctx) => DsDialog(
-          title: l.deleteScopeTitle,
-          actions: [
-            Expanded(
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: AppSpacing.s2,
-                runSpacing: AppSpacing.s2,
-                children: [
-                  DsButton(
-                    label: l.cancel,
-                    tone: DsButtonTone.ghost,
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                  DsButton(
-                    label: l.deleteThisOccurrence,
-                    tone: DsButtonTone.ghost,
-                    onPressed: () => Navigator.of(ctx).pop(false),
-                  ),
-                  DsButton(
-                    label: l.deleteWholeSeries,
-                    tone: DsButtonTone.danger,
-                    onPressed: () => Navigator.of(ctx).pop(true),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          child: Text(
-            l.deleteEventConfirm(row.title),
-            style: AppTypography.body.copyWith(color: context.ds.ink2),
-          ),
-        ),
-      );
-      if (scope == null || !mounted) return;
-      occurrenceOnly = !scope;
-      if (occurrenceOnly) {
-        setState(() => _deleting = true);
-        try {
-          await ref.read(excludeEventOccurrenceProvider)(
-            id: row.drifId,
-            occurrenceStart: widget.event.start,
-          );
-        } on Object catch (error) {
-          debugPrint('event_detail: delete occurrence failed: $error');
-          if (!mounted) return;
-          setState(() => _deleting = false);
-          _showError();
-          return;
-        }
-        if (!mounted) return;
-        _leaveAfterDelete();
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l.deleted)));
-        return;
-      }
-    } else if (row.rrule != null) {
-      final confirmed = await showDialog<bool>(
-        animationStyle: AnimationStyle.noAnimation,
-        context: context,
-        builder: (ctx) => DsDialog(
-          title: l.moveToTrash,
-          actions: [
-            const Spacer(),
-            DsButton(
-              label: l.cancel,
-              tone: DsButtonTone.ghost,
-              onPressed: () => Navigator.of(ctx).pop(false),
-            ),
-            const SizedBox(width: AppSpacing.s2),
-            DsButton(
-              label: l.moveToTrash,
-              tone: DsButtonTone.danger,
-              onPressed: () => Navigator.of(ctx).pop(true),
-            ),
-          ],
-          child: Text(
-            l.deleteRecurringEventConfirm(row.title),
-            style: AppTypography.body.copyWith(color: context.ds.ink2),
-          ),
-        ),
-      );
-      if (confirmed != true || !mounted) return;
-    } else {
-      final confirmed = await showDialog<bool>(
-        animationStyle: AnimationStyle.noAnimation,
-        context: context,
-        builder: (ctx) => DsDialog(
-          title: l.moveToTrash,
-          actions: [
-            const Spacer(),
-            DsButton(
-              label: l.cancel,
-              tone: DsButtonTone.ghost,
-              onPressed: () => Navigator.of(ctx).pop(false),
-            ),
-            const SizedBox(width: AppSpacing.s2),
-            DsButton(
-              label: l.moveToTrash,
-              tone: DsButtonTone.danger,
-              onPressed: () => Navigator.of(ctx).pop(true),
-            ),
-          ],
-          child: Text(
-            l.deleteEventConfirm(row.title),
-            style: AppTypography.body.copyWith(color: context.ds.ink2),
-          ),
-        ),
-      );
-      if (confirmed != true || !mounted) return;
-    }
-
-    final id = row.drifId;
-    final restore = ref.read(restoreEventProvider);
-    setState(() => _deleting = true);
-    try {
-      await ref.read(deleteEventProvider)(id);
-    } on Object catch (error) {
-      debugPrint('event_detail: delete failed: $error');
-      if (!mounted) return;
-      setState(() => _deleting = false);
-      _showError();
-      return;
-    }
-    if (!mounted) return;
-    _leaveAfterDelete();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(l.deleted),
-        duration: const Duration(seconds: 5),
-        action: SnackBarAction(label: l.undo, onPressed: () => restore(id)),
-      ),
-    );
-  }
-
   Widget _loadFailure(
     BuildContext context,
     AppLocalizations l,
@@ -1214,11 +1325,11 @@ class _PaneFieldRow extends StatelessWidget {
 
 class _PaneButton extends StatelessWidget {
   const _PaneButton({
+    super.key,
     required this.label,
     required this.onPressed,
     required this.height,
     this.primary = false,
-    this.danger = false,
     this.expand = false,
   });
 
@@ -1226,14 +1337,13 @@ class _PaneButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final double height;
   final bool primary;
-  final bool danger;
   final bool expand;
 
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
     final bg = primary ? ds.primary : ds.surface;
-    final fg = primary ? ds.onPrimary : (danger ? ds.danger : ds.ink2);
+    final fg = primary ? ds.onPrimary : ds.ink2;
     final enabled = onPressed != null;
     return Semantics(
       button: true,

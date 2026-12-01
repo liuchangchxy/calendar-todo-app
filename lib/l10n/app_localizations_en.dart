@@ -286,6 +286,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noTags => 'No tags yet';
 
   @override
+  String get addTag => 'Add tag';
+
+  @override
+  String get editTags => 'Edit';
+
+  @override
+  String get noTagsYet => 'No tags yet';
+
+  @override
+  String get eventSeriesAction => 'Edit series';
+
+  @override
+  String get openInCalendar => 'Open in calendar';
+
+  @override
+  String get recurringOccurrenceScope => 'Changes here apply to this occurrence only. Switch to the series for the rest.';
+
+  @override
+  String get recurringViewSeries => 'View series';
+
+  @override
   String get notConfigured => 'Not configured';
 
   @override

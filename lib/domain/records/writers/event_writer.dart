@@ -83,6 +83,27 @@ final class EventWriter {
     tx.applied(RecordType.event, id, previousReference: existing.startDt);
   }
 
+  /// The Undo inverse of [excludeOccurrence] (§21.2): the EXDATE is removed.
+  static Future<void> includeOccurrence(
+    AppDatabase db,
+    RecordScope tx,
+    int id,
+    DateTime occurrenceStart,
+  ) async {
+    final existing = await _row(db, id);
+    if (existing == null) throw StateError('Event $id does not exist.');
+    final exdates = parseExdates(existing.exdates);
+    if (!exdates.remove(occurrenceStart)) return;
+    await (db.update(db.events)..where((t) => t.id.equals(id))).write(
+      EventsCompanion(
+        exdates: Value(encodeExdates(exdates)),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+    await SyncOutbox.enqueueUpsert(db, RecordType.event, id);
+    tx.applied(RecordType.event, id, previousReference: existing.startDt);
+  }
+
   static Future<void> hardDeleteWithChildren(
     AppDatabase db,
     RecordScope tx,

@@ -114,22 +114,28 @@ void main() {
     );
     await _settle(tester);
 
-    await tester.tap(find.text('Move to Trash'));
+    // R9.1 §12.2 / §13.4: detail is the editor; whole-series delete is a ⋯
+    // action with an Undo, not a confirmation sheet. A failed write keeps the
+    // page and the menu usable.
+    await tester.tap(find.byKey(const ValueKey('event-detail-more')));
     await _settle(tester);
-    await tester.tap(find.widgetWithText(DsButton, 'Move to Trash'));
+    await tester.tap(find.text('Move to Trash'));
     await _settle(tester);
 
     expect(attempts, 1);
     expect(find.text("That didn't work. Please try again."), findsOneWidget);
     expect(find.byKey(const ValueKey('event-detail-title')), findsOneWidget);
+    expect(find.byType(DsDialog), findsNothing,
+        reason: 'moving to Trash is undone, not confirmed');
     expect(tester.takeException(), isNull);
 
     await tester.pump(const Duration(seconds: 5));
     await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('event-detail-more')));
+    await _settle(tester);
     await tester.tap(find.text('Move to Trash'));
     await _settle(tester);
-    expect(find.byType(DsDialog), findsOneWidget);
-    expect(attempts, 1);
+    expect(attempts, 2, reason: 'the second open writes again');
     await _unmount(tester);
   });
 
@@ -194,6 +200,51 @@ void main() {
     // One calendar is still a calendar question; creating another is offered.
     expect(find.text('Personal'), findsWidgets);
     expect(find.text('+ New calendar'), findsOneWidget);
+    await _unmount(tester);
+  });
+
+  testWidgets('the tags block always offers a way to add one', (tester) async {
+    tester.view.physicalSize = const Size(1000, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // R9.1 §12.3: an event with no tags must still show "+ 添加标签"; hiding the
+    // whole block removed the only entry point for adding one.
+    await tester.pumpWidget(
+      _app(
+        EventDetailPage(event: event),
+        overrides: [databaseProvider.overrideWithValue(db)],
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('Tags'), findsWidgets);
+    expect(find.text('Add tag'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('event-detail-add-tag')));
+    await _settle(tester);
+    // No tags exist yet: the sheet offers the real create-tag route.
+    expect(find.text('Create Tag'), findsOneWidget);
+    await _unmount(tester);
+  });
+
+  testWidgets('the detail footer offers no second edit page', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // R9.1 §12.2: Event Detail is the editor; there is no bottom 编辑 button.
+    await tester.pumpWidget(
+      _app(
+        EventDetailPage(event: event),
+        overrides: [databaseProvider.overrideWithValue(db)],
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.widgetWithText(DsButton, 'Edit'), findsNothing);
+    expect(find.text('Open in calendar'), findsOneWidget);
+    expect(find.byKey(const ValueKey('event-detail-more')), findsOneWidget);
     await _unmount(tester);
   });
 }

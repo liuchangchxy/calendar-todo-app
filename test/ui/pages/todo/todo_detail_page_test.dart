@@ -163,6 +163,10 @@ void main() {
       reason: 'the title is a field, not a label',
     );
     expect(find.widgetWithText(TextButton, 'Edit'), findsNothing);
+    // R9.1 §11.4: the footer is 完成 + 安排, with the rare destructive verb
+    // tucked behind ⋯ — no second form route, and no confirm sheet.
+    expect(find.text('Schedule'), findsOneWidget);
+    expect(find.byKey(const ValueKey('todo-detail-more')), findsOneWidget);
     await _unmount(tester);
   });
 

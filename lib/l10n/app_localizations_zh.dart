@@ -274,6 +274,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noTags => '暂无标签';
 
   @override
+  String get addTag => '添加标签';
+
+  @override
+  String get editTags => '编辑';
+
+  @override
+  String get noTagsYet => '暂无标签';
+
+  @override
+  String get eventSeriesAction => '编辑系列';
+
+  @override
+  String get openInCalendar => '在日历中打开';
+
+  @override
+  String get recurringOccurrenceScope => '本次修改只作用于这一次；系列内容请切到系列。';
+
+  @override
+  String get recurringViewSeries => '查看系列';
+
+  @override
   String get notConfigured => '未配置';
 
   @override

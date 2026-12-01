@@ -156,27 +156,12 @@ void main() {
     AppRouter.router.push('/todo/detail', extra: todo);
     await _settle(tester);
 
-    await tester.scrollUntilVisible(
-      find.text('Move to Trash'),
-      300,
-      scrollable: find
-          .descendant(
-            of: find.byType(TodoDetailPage),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
+    // R9.1 §11.4: ⋯ → 移到回收站 writes immediately; the Undo is the back path.
+    await tester.tap(find.byKey(const ValueKey('todo-detail-more')));
     await _settle(tester);
     await tester.tap(find.text('Move to Trash'));
     await _settle(tester);
-    // The confirm button carries the same words as the row that opened it.
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.widgetWithText(TextButton, 'Move to Trash'),
-      ),
-    );
-    await _settle(tester);
+    expect(find.byType(AlertDialog), findsNothing);
 
     expect(
       find.byType(TodoDetailPage),

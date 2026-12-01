@@ -605,6 +605,48 @@ abstract class AppLocalizations {
   /// **'No tags yet'**
   String get noTags;
 
+  /// No description provided for @addTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Add tag'**
+  String get addTag;
+
+  /// No description provided for @editTags.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get editTags;
+
+  /// No description provided for @noTagsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No tags yet'**
+  String get noTagsYet;
+
+  /// No description provided for @eventSeriesAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit series'**
+  String get eventSeriesAction;
+
+  /// No description provided for @openInCalendar.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in calendar'**
+  String get openInCalendar;
+
+  /// No description provided for @recurringOccurrenceScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes here apply to this occurrence only. Switch to the series for the rest.'**
+  String get recurringOccurrenceScope;
+
+  /// No description provided for @recurringViewSeries.
+  ///
+  /// In en, this message translates to:
+  /// **'View series'**
+  String get recurringViewSeries;
+
   /// No description provided for @notConfigured.
   ///
   /// In en, this message translates to:

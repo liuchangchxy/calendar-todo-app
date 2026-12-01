@@ -27,6 +27,7 @@ import 'package:dayspark/ui/widgets/schedule/execution_schedule_section.dart';
 import 'package:dayspark/ui/widgets/schedule/repeat_editor.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_pickers.dart';
 import 'package:dayspark/ui/widgets/tag_chips.dart';
+import 'package:dayspark/ui/widgets/todo/legacy_recurrence_dialog.dart';
 import 'package:dayspark/ui/widgets/todo/todo_completion.dart';
 import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -698,17 +699,11 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
             )
           : null,
     );
-    final edit = _PaneButton(
-      label: l.edit,
-      height: height,
-      onPressed: () => context.push('/todo/edit', extra: live),
-    );
-    final remove = _PaneButton(
-      label: l.moveToTrash,
-      height: height,
-      danger: true,
-      onPressed: _deleting ? null : () => _delete(live),
-    );
+    // R9.1 §11.4: the footer carries 完成 and 安排; the low-frequency move to
+    // Trash lives behind ⋯, executed with an Undo instead of a second
+    // confirmation. The full form is no longer a route the footer offers —
+    // every field on this page writes in place, and the one legacy repair
+    // flow is opened from the notice that explains it (§13.2).
     return Container(
       decoration: BoxDecoration(
         color: widget.embedded ? ds.surface : ds.bg,
@@ -734,55 +729,20 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
                   ),
                 ),
               ),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final fontSize = height >= 44 ? 14.0 : 12.0;
-                final singleRow =
-                    _estimatedWidth(primaryLabel, fontSize) +
-                        _estimatedWidth(l.schedule, fontSize) +
-                        _estimatedWidth(l.edit, fontSize) +
-                        _estimatedWidth(l.moveToTrash, fontSize) +
-                        24 <=
-                    constraints.maxWidth;
-                if (singleRow) {
-                  return SizedBox(
-                    height: height,
-                    child: Row(
-                      children: [
-                        Expanded(child: primary),
-                        const SizedBox(width: 8),
-                        schedule,
-                        const SizedBox(width: 8),
-                        edit,
-                        const SizedBox(width: 8),
-                        remove,
-                      ],
-                    ),
-                  );
-                }
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      height: height,
-                      child: Row(children: [Expanded(child: primary)]),
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      height: height,
-                      child: Row(
-                        children: [
-                          Expanded(child: schedule),
-                          const SizedBox(width: 8),
-                          Expanded(child: edit),
-                          const SizedBox(width: 8),
-                          Expanded(child: remove),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              },
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(height: height, child: primary),
+                ),
+                const SizedBox(width: 8),
+                schedule,
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: height >= 44 ? 48 : 36,
+                  height: height,
+                  child: _moreActions(l, height),
+                ),
+              ],
             ),
           ],
         ),
@@ -790,8 +750,79 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
     );
   }
 
-  double _estimatedWidth(String label, double fontSize) =>
-      label.runes.length * fontSize + 22;
+  /// ⋯ — R9.1 §11.4 / §21.1: the light-weight menu writes on tap, and the one
+  /// item it holds carries an Undo instead of a "are you sure?" sheet.
+  Widget _moreActions(AppLocalizations l, double height) {
+    return PopupMenuButton<void>(
+      key: const ValueKey('todo-detail-more'),
+      tooltip: l.moreActions,
+      position: PopupMenuPosition.over,
+      constraints: const BoxConstraints(minWidth: 180, maxWidth: 320),
+      itemBuilder: (context) => [
+        PopupMenuItem<void>(
+          key: const ValueKey('todo-detail-more-trash'),
+          height: 44,
+          onTap: _moveToTrash,
+          child: Row(
+            children: [
+              Icon(CupertinoIcons.trash, size: 15, color: context.ds.danger),
+              const SizedBox(width: AppSpacing.s2),
+              Flexible(
+                child: Text(
+                  l.moveToTrash,
+                  style: AppTypography.body.copyWith(
+                    color: context.ds.danger,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      child: SizedBox.expand(
+        child: Center(
+          child: Icon(
+            CupertinoIcons.ellipsis,
+            size: 16,
+            color: _deleting ? context.ds.ink3 : context.ds.ink2,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// R9.1 §11.4 / §21.2: move to Trash executes immediately and offers Undo;
+  /// no second confirmation dialog stands between the tap and the write.
+  Future<void> _moveToTrash() async {
+    if (_deleting) return;
+    final id = widget.todo.id;
+    final restore = ref.read(restoreTodoProvider);
+    setState(() => _deleting = true);
+    try {
+      await ref.read(deleteTodoProvider)(id);
+    } on Object catch (error) {
+      debugPrint('todo_detail: delete failed: $error');
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      _showError();
+      return;
+    }
+    if (!mounted) return;
+    _deletedNotified = true;
+    if (widget.onDeleted != null) {
+      widget.onDeleted!();
+    } else {
+      _leaveToSource(context);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(AppLocalizations.of(context)!.deleted),
+        duration: const Duration(seconds: 5),
+        action: SnackBarAction(label: AppLocalizations.of(context)!.undo,
+            onPressed: () => restore(id)),
+      ),
+    );
+  }
 
   Future<void> _pickCalendar(Todo live) async {
     final picked = await pickCalendar(
@@ -810,23 +841,55 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
     }
   }
 
+  /// R9.1 §13.2: a legacy rule is described in natural language and repaired
+  /// in place — the detail never sends the user through the full form or
+  /// shows the stored RRULE string.
   Widget _legacyNotice(BuildContext context, AppLocalizations l, Todo live) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            l.recurringNeedsRepairHint,
+    final supported = legacyRuleIsSupported(live.rrule ?? '');
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.s3),
+      decoration: BoxDecoration(
+        color: context.ds.warnSoft,
+        borderRadius: BorderRadius.circular(AppRadii.sm + 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            supported ? l.recurringNeedsRepair : l.recurringBroken,
             style: AppTypography.caption.copyWith(
-              color: context.semantic.textSecondary,
+              color: context.ds.ink,
+              fontWeight: FontWeight.w500,
             ),
           ),
-        ),
-        TextButton(
-          onPressed: () => context.push('/todo/edit', extra: live),
-          child: Text(l.edit),
-        ),
-      ],
+          const SizedBox(height: AppSpacing.s1),
+          Text(
+            supported ? l.recurringNeedsRepairHint : l.recurringBrokenHint,
+            style: AppTypography.caption.copyWith(color: context.ds.ink2),
+          ),
+          if (supported) ...[
+            const SizedBox(height: AppSpacing.s1),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: DsButton(
+                key: const ValueKey('todo-detail-repair-recurrence'),
+                label: l.recurringNeedsRepair,
+                tone: DsButtonTone.ghost,
+                small: true,
+                onPressed: () => _repairLegacyRecurrence(live),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
+  }
+
+  /// The legacy repair dialogue writes the anchor itself, so the detail needs
+  /// no chip/save step of its own: once the dialog returns true the row is
+  /// already repaired and the live stream redraws it.
+  Future<void> _repairLegacyRecurrence(Todo live) async {
+    await confirmLegacyRecurrence(context, ref, live);
   }
 
   Widget _subtasks(BuildContext context, AppLocalizations l, Todo live) {
@@ -1156,59 +1219,6 @@ class _TodoDetailPaneState extends ConsumerState<TodoDetailPane> {
     }
   }
 
-  Future<void> _delete(Todo live) async {
-    if (_deleting) return;
-    final l = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      animationStyle: AnimationStyle.noAnimation,
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l.moveToTrash),
-        content: Text(l.confirmDelete),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: Text(l.moveToTrash),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final id = live.id;
-    final restore = ref.read(restoreTodoProvider);
-    setState(() => _deleting = true);
-    try {
-      await ref.read(deleteTodoProvider)(id);
-    } on Object catch (error) {
-      debugPrint('todo_detail: delete failed: $error');
-      if (!mounted) return;
-      setState(() => _deleting = false);
-      _showError();
-      return;
-    }
-    if (!mounted) return;
-    _deletedNotified = true;
-    if (widget.onDeleted != null) {
-      widget.onDeleted!();
-    } else {
-      _leaveToSource(context);
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(l.deleted),
-        duration: const Duration(seconds: 5),
-        action: SnackBarAction(label: l.undo, onPressed: () => restore(id)),
-      ),
-    );
-  }
-
   Widget _loadFailure(
     BuildContext context,
     AppLocalizations l,
@@ -1474,20 +1484,18 @@ class _PaneButton extends StatelessWidget {
     required this.onPressed,
     required this.height,
     this.primary = false,
-    this.danger = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final double height;
   final bool primary;
-  final bool danger;
 
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
     final bg = primary ? ds.primary : ds.surface;
-    final fg = primary ? ds.onPrimary : (danger ? ds.danger : ds.ink2);
+    final fg = primary ? ds.onPrimary : ds.ink2;
     final enabled = onPressed != null;
     return Semantics(
       button: true,

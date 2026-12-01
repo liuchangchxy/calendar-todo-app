@@ -235,22 +235,28 @@ void main() {
     );
     await _settle(tester);
 
+    // R9.1 §11.4: ⋯ → 移到回收站 writes immediately. A failed write keeps the
+    // page alive and says so; the menu is usable again, and a second open
+    // writes again rather than leaving the control stuck.
+    await tester.tap(find.byKey(const ValueKey('todo-detail-more')));
+    await _settle(tester);
+    expect(find.text('Move to Trash'), findsOneWidget);
     await tester.tap(find.text('Move to Trash'));
     await _settle(tester);
-    await tester.tap(find.widgetWithText(TextButton, 'Move to Trash'));
-    await _settle(tester);
-
     expect(attempts, 1);
     expect(find.text("That didn't work. Please try again."), findsOneWidget);
     expect(find.byKey(const ValueKey('todo-detail-title')), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing,
+        reason: 'moving to Trash is undone, not confirmed');
     expect(tester.takeException(), isNull);
 
     await tester.pump(const Duration(seconds: 5));
     await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('todo-detail-more')));
+    await _settle(tester);
     await tester.tap(find.text('Move to Trash'));
     await _settle(tester);
-    expect(find.byType(AlertDialog), findsOneWidget);
-    expect(attempts, 1, reason: 'the first attempt failed before a second tap');
+    expect(attempts, 2, reason: 'the second open writes again');
     await _unmount(tester);
   });
 

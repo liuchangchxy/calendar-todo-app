@@ -132,6 +132,24 @@ final excludeEventOccurrenceProvider =
           );
     });
 
+/// Puts a previously excluded occurrence back (R9.1 §21.2 — the Undo of
+/// "delete this occurrence"). The inverse of [excludeEventOccurrenceProvider]:
+/// the EXDATE is removed, so the next expansion renders the occurrence again.
+final includeEventOccurrenceProvider =
+    Provider<
+      Future<void> Function({
+        required int id,
+        required DateTime occurrenceStart,
+      })
+    >((ref) {
+      final db = ref.read(databaseProvider);
+      return ({required int id, required DateTime occurrenceStart}) =>
+          RecordScope.run(
+            db,
+            (tx) => EventWriter.includeOccurrence(db, tx, id, occurrenceStart),
+          );
+    });
+
 final deletedEventsProvider = StreamProvider<List<Event>>((ref) {
   final db = ref.watch(databaseProvider);
   return db.eventsDao.watchDeletedEvents();
