@@ -130,6 +130,16 @@ void main() {
       reason: 'capture is not a deadline, and Today never invents one',
     );
     expect(await db.select(db.taskAllocations).get(), isEmpty);
+    // §7.3: Today does not grow a full Unplanned shelf. A bare capture is
+    // reachable through the weak entry, not inserted into the timeline as if
+    // it had a time.
+    expect(find.text('Book the flights'), findsNothing);
+    final unplannedEntry = find.byKey(
+      const ValueKey('today-unplanned-entry'),
+    );
+    expect(unplannedEntry, findsOneWidget);
+    await tester.tap(unplannedEntry);
+    await settle(tester);
     expect(find.text('Book the flights'), findsWidgets);
 
     await unmount(tester);
