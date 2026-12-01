@@ -548,6 +548,87 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
     );
   }
 
+  /// The phone week's seven-day context: one tap selects, the timeline below
+  /// follows. It deliberately owns no time — a day cell here is a date, and
+  /// the hour axis is the single column under it.
+  Widget _weekContextRow(
+    AppLocalizations l,
+    DateTime weekStart,
+    DateTime selected,
+    DateTime now,
+  ) {
+    final ds = context.ds;
+    final locale = Localizations.localeOf(context).toString();
+    final today = calDayOf(now);
+    return Container(
+      key: const ValueKey('calendar-week-context'),
+      height: 56,
+      decoration: BoxDecoration(
+        color: ds.bg,
+        border: Border(bottom: BorderSide(color: ds.lineSoft)),
+      ),
+      child: Row(
+        children: [
+          for (var index = 0; index < 7; index++)
+            Expanded(
+              child: Builder(
+                builder: (cellContext) {
+                  final day = weekStart.add(Duration(days: index));
+                  final isSelected = calSameDay(day, selected);
+                  final isToday = calSameDay(day, today);
+                  return Semantics(
+                    button: true,
+                    selected: isSelected,
+                    label: DateFormat.yMMMd(locale).format(day),
+                    child: InkWell(
+                      key: ValueKey('calendar-week-day-${day.day}'),
+                      onTap: () => _setBrowse(day),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 2,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected ? ds.primarySoft : null,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              calWeekdayShort(locale, day),
+                              style: _pageText(10, FontWeight.w400, ds.ink3),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${day.day}',
+                              style: _pageText(
+                                15,
+                                isSelected || isToday
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                                isSelected
+                                    ? ds.primary
+                                    : isToday
+                                    ? ds.ink
+                                    : ds.ink2,
+                                tabular: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _phone(
     AppLocalizations l,
     String locale,
@@ -612,6 +693,11 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
           Expanded(flex: 2, child: _agenda(hidden: hidden)),
         ],
       ),
+      // §9.1: a phone's week is not seven squeezed columns. It is a seven-day
+      // context row — tapping a date only moves the selection — above the
+      // selected day's full timeline, which is the same day view the Day mode
+      // draws. That keeps the time axis readable at 360dp and keeps the week
+      // legible as a swipe across days, not a grid under a magnifier.
       CalendarViewMode.week => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -620,13 +706,14 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
             onPrevious: () => _shift(-1),
             onNext: () => _shift(1),
           ),
+          _weekContextRow(l, weekStart, browse, now),
           Expanded(
             child: _timeGrid(
-              days: days,
+              days: [calDayOf(browse)],
               selected: browse,
               now: now,
               names: names,
-              dayMode: false,
+              dayMode: true,
               hidden: hidden,
             ),
           ),

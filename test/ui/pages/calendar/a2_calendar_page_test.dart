@@ -655,7 +655,9 @@ void main() {
   testWidgets('a full week deadline lane folds the overflow into +N', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(390, 844);
+    // §9.1: a phone's week is one selected day, so the seven-day fold is a
+    // desktop behaviour; the fold assertions run at a workspace width.
+    tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
@@ -784,7 +786,9 @@ void main() {
   });
 
   testWidgets('the week all-day lane folds a busy day into +N', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
+    // §9.1: a phone's week is one selected day, so the seven-day fold is a
+    // desktop behaviour; the fold assertions run at a workspace width.
+    tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
@@ -869,6 +873,57 @@ void main() {
 
     // Unmount like every other case here: disposing the provider stops the
     // calendar stream, and the pump after it drains the stream's close timer.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('a phone week is seven context days over the selected day', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final page = A2CalendarPage(
+      events: [
+        CalendaEventAdapter(
+          drifId: 1,
+          calendarId: 1,
+          title: 'Monday standup',
+          start: DateTime(2026, 11, 9, 9),
+          end: DateTime(2026, 11, 9, 10),
+        ),
+        CalendaEventAdapter(
+          drifId: 2,
+          calendarId: 1,
+          title: 'Friday review',
+          start: DateTime(2026, 11, 13, 9),
+          end: DateTime(2026, 11, 13, 10),
+        ),
+      ],
+      allocations: const [],
+      deadlines: const [],
+    );
+    await tester.pumpWidget(_app(page, db: db, browse: DateTime(2026, 11, 9)));
+    await _settle(tester);
+
+    // §9.1: the week on a phone is a seven-day context, not seven columns.
+    final context = find.byKey(const ValueKey('calendar-week-context'));
+    expect(context, findsOneWidget);
+    expect(
+      find.descendant(of: context, matching: find.byType(Expanded)),
+      findsNWidgets(7),
+    );
+
+    // The selected day's timeline is the day view, so only its events show.
+    expect(find.text('Monday standup'), findsOneWidget);
+    expect(find.text('Friday review'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('calendar-week-day-13')));
+    await _settle(tester);
+    expect(find.text('Friday review'), findsOneWidget);
+    expect(find.text('Monday standup'), findsNothing);
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
