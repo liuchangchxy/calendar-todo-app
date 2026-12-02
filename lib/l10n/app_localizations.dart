@@ -1811,6 +1811,12 @@ abstract class AppLocalizations {
   /// **'{month}/{day}'**
   String dateLabel(int month, int day);
 
+  /// No description provided for @pageDateSpaced.
+  ///
+  /// In en, this message translates to:
+  /// **'{month}/{day}'**
+  String pageDateSpaced(String month, String day);
+
   /// No description provided for @openUpdatePage.
   ///
   /// In en, this message translates to:
@@ -4535,12 +4541,6 @@ abstract class AppLocalizations {
   /// **'Save (due {date})'**
   String saveWithDueDate(String date);
 
-  /// No description provided for @composerHintNoSlot.
-  ///
-  /// In en, this message translates to:
-  /// **'Saving without a slot files this under Unplanned.'**
-  String get composerHintNoSlot;
-
   /// No description provided for @composerHintAlloc.
   ///
   /// In en, this message translates to:
@@ -4553,6 +4553,30 @@ abstract class AppLocalizations {
   /// **'Enter creates the event'**
   String get composerEventEnterHint;
 
+  /// No description provided for @composerTodoEnterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter creates the task · fill the rest later'**
+  String get composerTodoEnterHint;
+
+  /// No description provided for @composerCreateTodo.
+  ///
+  /// In en, this message translates to:
+  /// **'Create task'**
+  String get composerCreateTodo;
+
+  /// No description provided for @composerCreateEvent.
+  ///
+  /// In en, this message translates to:
+  /// **'Create event'**
+  String get composerCreateEvent;
+
+  /// No description provided for @composerNoPriority.
+  ///
+  /// In en, this message translates to:
+  /// **'No priority'**
+  String get composerNoPriority;
+
   /// No description provided for @composerHintDue.
   ///
   /// In en, this message translates to:
@@ -4564,12 +4588,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No slot chosen'**
   String get composerNoSlot;
-
-  /// No description provided for @composerUnset.
-  ///
-  /// In en, this message translates to:
-  /// **'Not set'**
-  String get composerUnset;
 
   /// No description provided for @composerCustomSlot.
   ///

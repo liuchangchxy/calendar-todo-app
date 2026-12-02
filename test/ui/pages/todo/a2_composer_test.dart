@@ -110,17 +110,17 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('Not set'), findsOneWidget);
-    expect(find.text('No slot chosen'), findsOneWidget);
+    expect(find.text('Set deadline'), findsOneWidget);
+    expect(find.text('Schedule time'), findsOneWidget);
     expect(
-      find.text('Saving without a slot files this under Unplanned.'),
+      find.text('Enter creates the task · fill the rest later'),
       findsOneWidget,
     );
-    // Nothing typed yet: the disabled button asks for the missing input
-    // instead of promising a save it cannot perform.
+    // Nothing typed yet: the button names the action but stays disabled, so
+    // it never promises a save it cannot perform.
     expect(find.text('Save to Unplanned'), findsNothing);
     expect(
-      find.widgetWithText(FilledButton, 'What needs doing?'),
+      find.widgetWithText(FilledButton, 'Create task'),
       findsOneWidget,
     );
 
@@ -481,7 +481,7 @@ void main() {
     await tester.tap(find.text('14:00–15:00'));
     await tester.pump();
 
-    expect(find.text('No slot chosen'), findsOneWidget);
+    expect(find.text('Schedule time'), findsOneWidget);
     expect(find.text('Save to Unplanned'), findsOneWidget);
 
     await tester.tap(find.text('Save to Unplanned'));
@@ -516,7 +516,7 @@ void main() {
     await tester.tap(find.text('Custom…'));
     await tester.pump();
 
-    expect(find.text('No slot chosen'), findsOneWidget);
+    expect(find.text('Schedule time'), findsOneWidget);
     expect(find.text('10/17 11:00–12:00'), findsNothing);
 
     await _unmount(tester);
@@ -655,6 +655,13 @@ void main() {
     await tester.pumpWidget(_app(db, A2ComposerSheet(contextDate: day)));
     await _settle(tester);
 
+    // The calendar lives in the more-fields block, as in the prototype; open
+    // it before reaching the row.
+    await tester.tap(find.byKey(const ValueKey('a2-composer-more')));
+    await _settle(tester);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('a2-composer-calendar')),
+    );
     await tester.tap(find.byKey(const ValueKey('a2-composer-calendar')));
     await _settle(tester);
 
@@ -1484,7 +1491,7 @@ void main() {
     await _settle(tester);
 
     // The value is there; the picker that set it owns the way back to "unset".
-    // The chip then says "Not set", the same words the field used.
+    // The chip then names the action again, the same words the picker uses.
     expect(find.text('Deadline 10/17'), findsOneWidget);
     // Reopen the picker that owns the value; its ghost "Clear deadline"
     // action is the only way back to "unset".
@@ -1492,7 +1499,7 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('Clear deadline'));
     await _settle(tester);
-    expect(find.text('Not set'), findsOneWidget);
+    expect(find.text('Set deadline'), findsOneWidget);
 
     await tester.tap(find.byType(FilledButton));
     await _settle(tester);

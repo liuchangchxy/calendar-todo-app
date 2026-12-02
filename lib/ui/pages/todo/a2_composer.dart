@@ -1089,14 +1089,17 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
   /// named, and the order is fixed — plan before deadline.
   String _primaryLabel(AppLocalizations l) {
     if (_creatingEvent) {
-      if (_title.text.trim().isEmpty) return l.composerPlaceholder;
+      if (_title.text.trim().isEmpty) return l.composerCreateEvent;
       return '${l.addEventShort} · ${_eventRangeText(l)}';
     }
     final hasSlot = _start != null && _end != null;
     final ready = _scheduling ? hasSlot : _title.text.trim().isNotEmpty;
     // A disabled button must not promise a result it cannot produce: it asks
-    // for the missing input instead. Reuses the field's own prompt.
-    if (!ready) return _scheduling ? l.composerNoSlot : l.composerPlaceholder;
+    // for the missing input instead. The empty create state names the action
+    // the prototype's primary button shows.
+    if (!ready) {
+      return _scheduling ? l.composerNoSlot : l.composerCreateTodo;
+    }
     final due = _due;
     // An existing task's deadline is only part of the promise when it moved;
     // a series carries its deadline in the recurrence spec, so it stays put.
@@ -1262,8 +1265,10 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
                     child: Row(
                       children: [
                         // The hint is the first thing to give way: the actions
-                        // must never be pushed off a 390px footer.
-                        Flexible(flex: 1, child: _draftHint(ds, l)),
+                        // must never be pushed off a 390px footer. The hint
+                        // takes what the buttons leave; a long promise label
+                        // is capped so it cannot swallow the whole line.
+                        Expanded(child: _draftHint(ds, l)),
                         const SizedBox(width: 8),
                         if (_writeFailed) ...[
                           Flexible(child: _writeFailureLabel(ds, l)),
@@ -1275,13 +1280,15 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
                           onPressed: () => Navigator.of(context).maybePop(),
                         ),
                         const SizedBox(width: 8),
-                        Flexible(
-                          flex: 2,
-                          child: _DraftButton(
-                            label: _primaryLabel(l),
-                            primary: true,
-                            height: 38,
-                            onPressed: _canSave ? _save : null,
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 220),
+                          child: IntrinsicWidth(
+                            child: _DraftButton(
+                              label: _primaryLabel(l),
+                              primary: true,
+                              height: 38,
+                              onPressed: _canSave ? _save : null,
+                            ),
                           ),
                         ),
                       ],
@@ -1338,7 +1345,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
         Wrap(
           spacing: mobile ? 6 : 5,
           runSpacing: mobile ? 6 : 5,
-          children: _draftChips(ds, l, calendars, mobile: mobile),
+          children: _draftChips(ds, l, mobile: mobile),
         ),
         if (_planOpen && !_creatingEvent) ...[
           const SizedBox(height: 8),
@@ -1359,8 +1366,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
   /// so it shows only that chip.
   List<Widget> _draftChips(
     DsColors ds,
-    AppLocalizations l,
-    List<Calendar> calendars, {
+    AppLocalizations l, {
     bool mobile = false,
   }) {
     if (_scheduling) {
@@ -1371,7 +1377,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           key: const ValueKey('a2-composer-due'),
           label: _due != null
               ? '${l.deadline} ${_dueLabel(l)}'
-              : l.composerUnset,
+              : l.setDeadline,
           icon: CupertinoIcons.flag,
           active: _due != null,
           mobile: mobile,
@@ -1381,7 +1387,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           key: const ValueKey('a2-composer-plan'),
           label: _start != null
               ? _range(_start!, _end!, includeDate: true)
-              : l.composerNoSlot,
+              : l.scheduleTime,
           icon: CupertinoIcons.clock,
           active: _start != null,
           mobile: mobile,
@@ -1392,7 +1398,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
 
     final chips = <Widget>[];
     if (_creatingEvent) {
-      chips.add(
+      chips.addAll([
         _DraftChip(
           key: const ValueKey('a2-composer-event-time'),
           label: _eventRangeText(l),
@@ -1401,14 +1407,22 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           mobile: mobile,
           onTap: _pickEventTime,
         ),
-      );
+        _DraftChip(
+          key: const ValueKey('a2-composer-repeat'),
+          label: _rrule == null ? l.repeat : l.repeatOn,
+          icon: CupertinoIcons.repeat,
+          active: _rrule != null,
+          mobile: mobile,
+          onTap: _toggleMore,
+        ),
+      ]);
     } else {
       chips.addAll([
         _DraftChip(
           key: const ValueKey('a2-composer-due'),
           label: _due != null
               ? '${l.deadline} ${_dueLabel(l)}'
-              : l.composerUnset,
+              : l.setDeadline,
           icon: CupertinoIcons.flag,
           active: _due != null,
           mobile: mobile,
@@ -1418,7 +1432,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
           key: const ValueKey('a2-composer-plan'),
           label: _start != null
               ? _range(_start!, _end!, includeDate: true)
-              : l.composerNoSlot,
+              : l.scheduleTime,
           icon: CupertinoIcons.clock,
           active: _start != null,
           mobile: mobile,
@@ -1430,7 +1444,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
             1 => l.priorityHigh,
             5 => l.priorityMedium,
             9 => l.priorityLow,
-            _ => l.priorityNone,
+            _ => l.composerNoPriority,
           },
           icon: CupertinoIcons.exclamationmark_triangle,
           active: _priority > 0,
@@ -1448,22 +1462,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       ]);
     }
 
-    final calendarName = calendars
-        .where(
-          (calendar) =>
-              calendar.id == (_calendarId ?? defaultCalendarIdOf(calendars)),
-        )
-        .firstOrNull
-        ?.name;
     chips.addAll([
-      _DraftChip(
-        key: const ValueKey('a2-composer-calendar'),
-        label: calendarName ?? l.calendarField,
-        icon: CupertinoIcons.calendar,
-        active: calendarName != null,
-        mobile: mobile,
-        onTap: _pickCalendar,
-      ),
       _DraftChip(
         key: const ValueKey('a2-composer-tags'),
         label: _tagIds.isEmpty ? l.tags : l.groupCountItems(_tagIds.length),
@@ -1577,7 +1576,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
               child: Row(
                 children: [
-                  Flexible(child: _draftHint(ds, l)),
+                  Expanded(child: _draftHint(ds, l)),
                   const SizedBox(width: 8),
                   if (_writeFailed) ...[
                     Flexible(child: _writeFailureLabel(ds, l)),
@@ -1588,11 +1587,14 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
                     onPressed: () => Navigator.of(context).maybePop(),
                   ),
                   const SizedBox(width: 7),
-                  Flexible(
-                    child: _DraftButton(
-                      label: _primaryLabel(l),
-                      primary: true,
-                      onPressed: _canSave ? _save : null,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    child: IntrinsicWidth(
+                      child: _DraftButton(
+                        label: _primaryLabel(l),
+                        primary: true,
+                        onPressed: _canSave ? _save : null,
+                      ),
                     ),
                   ),
                 ],
@@ -1609,14 +1611,9 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
         ? l.composerEventEnterHint
         : _start != null
         ? l.composerHintAlloc
-        : l.composerHintNoSlot;
+        : l.composerTodoEnterHint;
     return Row(
       children: [
-        if (!_creatingEvent && _start == null && _due == null)
-          Padding(
-            padding: const EdgeInsets.only(right: 5),
-            child: Icon(CupertinoIcons.info, size: 12, color: ds.ink3),
-          ),
         Flexible(
           child: Text(
             hint,
@@ -1883,9 +1880,10 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       color: ds.ink3,
       fontFamilyFallback: AppTypography.fallback,
     );
-    // An event draft may repeat, but the event form rejects a repeating
-    // series that names no calendar: offer only live calendars here and fall
-    // back to the Default Calendar exactly like the event save does.
+    // The calendar belongs to the more-fields block, not the chip row: the
+    // prototype keeps the row for fields that carry a value at a glance. Only
+    // live calendars are offered; the Default Calendar is the fallback, which
+    // is also what a repeating series must name.
     final liveCalendars = [
       for (final calendar in calendars)
         if (calendar.isActive) calendar,
@@ -1950,8 +1948,9 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
                   if (value == null) _todoRrule = null;
                 }),
         ),
-        if (_creatingEvent && repeatCalendarId != null)
+        if (repeatCalendarId != null)
           DsSettingRow(
+            key: const ValueKey('a2-composer-calendar'),
             label: l.calendarField,
             value:
                 (liveCalendars

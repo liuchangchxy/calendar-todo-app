@@ -323,6 +323,8 @@
   "yesterday": "昨天",
   "noDate": "无日期",
   "dateLabel": "{month}月{day}日",
+  "pageDateSpaced": "{month} 月 {day} 日",
+  "@pageDateSpaced": {"placeholders": {"month": {"type": "String"}, "day": {"type": "String"}}},
   "@dateLabel": {
     "placeholders": {
       "month": {
@@ -920,13 +922,16 @@
   "@savePlannedTo": {"placeholders": {"date": {"type": "String"}}},
   "saveWithDueDate": "保存（截止 {date}）",
   "@saveWithDueDate": {"placeholders": {"date": {"type": "String"}}},
-  "composerHintNoSlot": "不选时段直接保存，这条会进「未安排」。",
   "composerHintAlloc": "这是「计划执行」，不是截止；需要截止请单独设置。",
   "composerEventEnterHint": "回车创建日程",
   "@composerEventEnterHint": {"description": "Composer footer hint for an Event draft"},
+  "composerTodoEnterHint": "回车创建待办 · 其余字段可稍后补",
+  "@composerTodoEnterHint": {"description": "Composer footer hint for a Task draft"},
+  "composerCreateTodo": "创建待办",
+  "composerCreateEvent": "创建日程",
+  "composerNoPriority": "无优先级",
   "composerHintDue": "截止 = 最晚完成时间，过了算逾期；计划执行 = 你选定的执行时段。",
   "composerNoSlot": "未选择时段",
-  "composerUnset": "未设置",
   "composerCustomSlot": "自定…",
   "moreActions": "更多",
   "weekNumberLabel": "第 {week} 周",

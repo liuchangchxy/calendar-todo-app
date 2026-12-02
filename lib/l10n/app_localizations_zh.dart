@@ -921,6 +921,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String pageDateSpaced(String month, String day) {
+    return '$month 月 $day 日';
+  }
+
+  @override
   String get openUpdatePage => '查看更新';
 
   @override
@@ -2403,22 +2408,28 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get composerHintNoSlot => '不选时段直接保存，这条会进「未安排」。';
-
-  @override
   String get composerHintAlloc => '这是「计划执行」，不是截止；需要截止请单独设置。';
 
   @override
   String get composerEventEnterHint => '回车创建日程';
 
   @override
+  String get composerTodoEnterHint => '回车创建待办 · 其余字段可稍后补';
+
+  @override
+  String get composerCreateTodo => '创建待办';
+
+  @override
+  String get composerCreateEvent => '创建日程';
+
+  @override
+  String get composerNoPriority => '无优先级';
+
+  @override
   String get composerHintDue => '截止 = 最晚完成时间，过了算逾期；计划执行 = 你选定的执行时段。';
 
   @override
   String get composerNoSlot => '未选择时段';
-
-  @override
-  String get composerUnset => '未设置';
 
   @override
   String get composerCustomSlot => '自定…';

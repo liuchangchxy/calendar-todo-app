@@ -82,6 +82,18 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
 
   String get _locale => Localizations.localeOf(context).toString();
 
+  /// The prototype prints the Chinese date with air around 月 and 日
+  /// ("12 月 2 日"); intl's zh pattern glues them together.
+  String get _pageDate {
+    if (!_locale.startsWith('zh')) {
+      return DateFormat.MMMMd(_locale).format(widget.now);
+    }
+    return AppLocalizations.of(context)!.pageDateSpaced(
+      '${widget.now.month}',
+      '${widget.now.day}',
+    );
+  }
+
   @override
   void dispose() {
     _recentTimer?.cancel();
@@ -492,7 +504,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _MobileDateHead(
-            date: DateFormat.MMMMd(_locale).format(widget.now),
+            date: _pageDate,
             weekday: DateFormat.E(_locale).format(widget.now),
             actions: [
               // A phone has no top bar, so search and settings stay here. The
@@ -583,7 +595,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
             runSpacing: 2,
             children: [
               Text(
-                DateFormat.MMMMd(_locale).format(widget.now),
+                _pageDate,
                 style: R9Type.pageDate.copyWith(color: ds.ink),
               ),
               const _HeadSep(),
@@ -2314,25 +2326,30 @@ class _MobileDateHead extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
         children: [
-          Text(
-            date,
-            style: R9Type.pageContext.copyWith(
-              fontSize: 21,
-              fontWeight: FontWeight.w600,
-              color: ds.ink,
-              height: 1.2,
+          Flexible(
+            child: Text(
+              date,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: R9Type.pageContext.copyWith(
+                fontSize: 26,
+                fontWeight: FontWeight.w600,
+                color: ds.ink,
+                height: 1.2,
+              ),
             ),
           ),
-          const SizedBox(width: 8),
+          const Spacer(),
           Text(
             weekday,
             style: R9Type.pageContext.copyWith(
-              fontSize: 12,
+              fontSize: 13,
               color: ds.ink3,
               height: 1.3,
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: 6),
           ...actions,
         ],
       ),

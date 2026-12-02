@@ -933,6 +933,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String pageDateSpaced(String month, String day) {
+    return '$month/$day';
+  }
+
+  @override
   String get openUpdatePage => 'View release';
 
   @override
@@ -2427,22 +2432,28 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get composerHintNoSlot => 'Saving without a slot files this under Unplanned.';
-
-  @override
   String get composerHintAlloc => 'This is a planned execution, not a deadline. Set the deadline separately.';
 
   @override
   String get composerEventEnterHint => 'Enter creates the event';
 
   @override
+  String get composerTodoEnterHint => 'Enter creates the task · fill the rest later';
+
+  @override
+  String get composerCreateTodo => 'Create task';
+
+  @override
+  String get composerCreateEvent => 'Create event';
+
+  @override
+  String get composerNoPriority => 'No priority';
+
+  @override
   String get composerHintDue => 'A deadline is the latest finish; a planned execution is when you chose to do it.';
 
   @override
   String get composerNoSlot => 'No slot chosen';
-
-  @override
-  String get composerUnset => 'Not set';
 
   @override
   String get composerCustomSlot => 'Custom…';

@@ -422,6 +422,8 @@
   "yesterday": "Yesterday",
   "noDate": "No date",
   "dateLabel": "{month}/{day}",
+  "pageDateSpaced": "{month}/{day}",
+  "@pageDateSpaced": {"placeholders": {"month": {"type": "String"}, "day": {"type": "String"}}},
   "@dateLabel": {
     "placeholders": {
       "month": {
@@ -1158,12 +1160,14 @@
   "@savePlannedTo": {"placeholders": {"date": {"type": "String"}}},
   "saveWithDueDate": "Save (due {date})",
   "@saveWithDueDate": {"placeholders": {"date": {"type": "String"}}},
-  "composerHintNoSlot": "Saving without a slot files this under Unplanned.",
   "composerHintAlloc": "This is a planned execution, not a deadline. Set the deadline separately.",
   "composerEventEnterHint": "Enter creates the event",
+  "composerTodoEnterHint": "Enter creates the task · fill the rest later",
+  "composerCreateTodo": "Create task",
+  "composerCreateEvent": "Create event",
+  "composerNoPriority": "No priority",
   "composerHintDue": "A deadline is the latest finish; a planned execution is when you chose to do it.",
   "composerNoSlot": "No slot chosen",
-  "composerUnset": "Not set",
   "composerCustomSlot": "Custom…",
   "moreActions": "More",
   "weekNumberLabel": "Week {week}",

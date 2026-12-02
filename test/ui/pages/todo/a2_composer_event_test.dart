@@ -163,7 +163,13 @@ void main() {
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
 
-    // Switch the event's calendar to the second one.
+    // Switch the event's calendar to the second one. The row sits in the
+    // more-fields block, as in the prototype.
+    await tester.tap(find.byKey(const ValueKey('a2-composer-more')));
+    await _settle(tester);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('a2-composer-calendar')),
+    );
     await tester.tap(find.byKey(const ValueKey('a2-composer-calendar')));
     await _settle(tester);
     await tester.tap(find.text('Work').last);
