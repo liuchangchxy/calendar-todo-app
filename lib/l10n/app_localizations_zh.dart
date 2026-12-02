@@ -771,6 +771,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get suggestedTimeSlots => '推荐时间段';
 
   @override
+  String get setAsDue => '设为截止';
+
+  @override
+  String get scheduleTime => '安排时间';
+
+  @override
+  String get setAsEventTime => '设为日程时间';
+
+  @override
+  String get ignoreSuggestion => '忽略';
+
+  @override
   String get timeSlotConflict => '所选时间段已被占用或已过期，请重新选择时间。';
 
   @override
@@ -2414,6 +2426,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get composerDetails => '更多信息';
+
+  @override
+  String get composerDraftRestored => '已恢复未完成的草稿';
+
+  @override
+  String get composerDiscardDraft => '放弃草稿';
 
   @override
   String get previousDay => '前一天';

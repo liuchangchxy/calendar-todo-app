@@ -69,22 +69,20 @@ void main() {
   test('dayspark://quick-add translates to the quick-add location', () {
     expect(
       widgetDeepLinkLocation(Uri.parse('dayspark://quick-add')),
-      quickAddLocation,
+      '$quickAddLocation?type=todo',
     );
     expect(quickAddLocation, '/quick-add');
     expect(
-      widgetDeepLinkLocation(
-        Uri.parse('dayspark://quick-add?date=2026-11-07'),
-      ),
-      '/quick-add?date=2026-11-07',
+      widgetDeepLinkLocation(Uri.parse('dayspark://quick-add?date=2026-11-07')),
+      '/quick-add?date=2026-11-07&type=todo',
     );
     expect(
       widgetDeepLinkLocation(Uri.parse('dayspark://quick-add?date=bad')),
-      '/quick-add',
+      '$quickAddLocation?type=todo',
     );
     expect(
       widgetDeepLinkLocation(Uri.parse('dayspark:///quick-add')),
-      quickAddLocation,
+      '$quickAddLocation?type=todo',
     );
     expect(widgetDeepLinkLocation(Uri.parse('dayspark://other')), isNull);
     expect(widgetDeepLinkLocation(Uri.parse('https://quick-add')), isNull);
@@ -147,9 +145,7 @@ void main() {
     // §20.2: a recurring row names the occurrence it drew; the link keeps it.
     expect(
       widgetDeepLinkLocation(
-        Uri.parse(
-          'dayspark://open/event?id=7&occurrenceStart=1797552000000',
-        ),
+        Uri.parse('dayspark://open/event?id=7&occurrenceStart=1797552000000'),
       ),
       '/event/detail?id=7&occurrenceStart=1797552000000',
     );
@@ -159,17 +155,17 @@ void main() {
     );
     expect(
       widgetDeepLinkLocation(Uri.parse('dayspark://open/new-todo')),
-      quickAddLocation,
+      '$quickAddLocation?type=todo',
     );
     expect(
       widgetDeepLinkLocation(
         Uri.parse('dayspark://open/new-event?date=2026-11-07'),
       ),
-      '/event/new?date=2026-11-07',
+      '/quick-add?date=2026-11-07&type=event',
     );
     expect(
       widgetDeepLinkLocation(Uri.parse('dayspark://open/new-event')),
-      '/event/new',
+      '$quickAddLocation?type=event',
     );
     expect(
       widgetDeepLinkLocation(Uri.parse('dayspark://open/unknown')),
@@ -193,11 +189,17 @@ void main() {
       widgetDeepLinkLocation(Uri.parse('/event?id=7')),
       '/event/detail?id=7',
     );
-    expect(widgetDeepLinkLocation(Uri.parse('/new-todo')), quickAddLocation);
-    expect(widgetDeepLinkLocation(Uri.parse('/quick-add')), quickAddLocation);
     expect(
-      widgetDeepLinkLocation(Uri.parse('/quick-add?date=2026-11-07')),
-      '/quick-add?date=2026-11-07',
+      widgetDeepLinkLocation(Uri.parse('/new-todo')),
+      '$quickAddLocation?type=todo',
+    );
+    expect(
+      widgetDeepLinkLocation(Uri.parse('/quick-add')),
+      '$quickAddLocation?type=todo',
+    );
+    expect(
+      widgetDeepLinkLocation(Uri.parse('/quick-add?date=2026-11-07&type=todo')),
+      '/quick-add?date=2026-11-07&type=todo',
     );
     expect(
       widgetDeepLinkLocation(Uri.parse('/todos?view=inbox')),
@@ -205,7 +207,7 @@ void main() {
     );
     expect(
       widgetDeepLinkLocation(Uri.parse('/new-event?date=2026-11-07')),
-      '/event/new?date=2026-11-07',
+      '/quick-add?date=2026-11-07&type=event',
     );
     expect(widgetDeepLinkLocation(Uri.parse('/')), isNull);
     expect(widgetDeepLinkLocation(Uri.parse('/settings')), isNull);

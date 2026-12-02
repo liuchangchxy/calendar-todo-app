@@ -28,7 +28,10 @@ import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 GoRouter _router(int initialTab) => GoRouter(
   initialLocation: '/',
   routes: [
-    GoRoute(path: '/', builder: (_, __) => HomePage(initialTab: initialTab)),
+    GoRoute(
+      path: '/',
+      builder: (_, __) => HomePage(initialTab: initialTab),
+    ),
     GoRoute(
       path: '/todo/detail',
       builder: (_, __) => const Scaffold(
@@ -148,7 +151,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('an event tap on the Todo destination fills the detail pane', (
+  testWidgets('an event tap on Calendar at 1440 fills the shared Inspector', (
     tester,
   ) async {
     final now = DateTime.now();
@@ -166,7 +169,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_app(db, _router(2)));
+    await tester.pumpWidget(_app(db, _router(1)));
     await _settle(tester);
 
     await tester.tap(find.text('Standup'));

@@ -143,8 +143,23 @@ class NotificationService {
 
     await _plugin.initialize(
       settings: settings,
-      onDidReceiveNotificationResponse: _onNotificationTapped,
+      onDidReceiveNotificationResponse: _handleResponse,
     );
+
+    // §20.1: a notification that launched the app is not delivered to the
+    // callback above — the plugin only reports it here, and only once. Keep
+    // it until the UI has attached its handlers; otherwise a cold start
+    // silently drops the tap that started the app.
+    try {
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp == true &&
+          launch?.notificationResponse != null) {
+        _pendingLaunch = launch!.notificationResponse;
+        _flushPendingLaunch();
+      }
+    } catch (error) {
+      debugPrint('notification: launch details failed: $error');
+    }
 
     if (isAndroid) {
       final android = _plugin
@@ -166,8 +181,10 @@ class NotificationService {
     _initialized = true;
   }
 
+  NotificationResponse? _pendingLaunch;
+
   void Function(int parentId, String parentType, {String? occurrenceId})?
-  onNotificationTapped;
+  _onNotificationTapped;
   void Function(
     String actionId,
     int parentId,
@@ -175,9 +192,48 @@ class NotificationService {
     int? reminderId, {
     String? occurrenceId,
   })?
-  onNotificationAction;
+  _onNotificationAction;
 
-  void _onNotificationTapped(NotificationResponse response) {
+  set onNotificationTapped(
+    void Function(int parentId, String parentType, {String? occurrenceId})?
+    handler,
+  ) {
+    _onNotificationTapped = handler;
+    _flushPendingLaunch();
+  }
+
+  set onNotificationAction(
+    void Function(
+      String actionId,
+      int parentId,
+      String parentType,
+      int? reminderId, {
+      String? occurrenceId,
+    })?
+    handler,
+  ) {
+    _onNotificationAction = handler;
+    _flushPendingLaunch();
+  }
+
+  /// Hands the launch tap to whichever handler it needs, then forgets it so a
+  /// later handler swap cannot replay the same open.
+  void _flushPendingLaunch() {
+    final response = _pendingLaunch;
+    if (response == null) return;
+    final isAction =
+        response.actionId == NotificationActions.markComplete ||
+        response.actionId == NotificationActions.snooze;
+    if (isAction
+        ? _onNotificationAction == null
+        : _onNotificationTapped == null) {
+      return;
+    }
+    _pendingLaunch = null;
+    _handleResponse(response);
+  }
+
+  void _handleResponse(NotificationResponse response) {
     final payload = response.payload;
     if (payload == null) return;
 
@@ -185,7 +241,7 @@ class NotificationService {
     if (parsed == null) return;
 
     if (response.actionId == NotificationActions.markComplete) {
-      onNotificationAction?.call(
+      _onNotificationAction?.call(
         NotificationActions.markComplete,
         parsed.parentId,
         parsed.parentType,
@@ -193,7 +249,7 @@ class NotificationService {
         occurrenceId: parsed.occurrenceId,
       );
     } else if (response.actionId == NotificationActions.snooze) {
-      onNotificationAction?.call(
+      _onNotificationAction?.call(
         NotificationActions.snooze,
         parsed.parentId,
         parsed.parentType,
@@ -201,7 +257,7 @@ class NotificationService {
         occurrenceId: parsed.occurrenceId,
       );
     } else {
-      onNotificationTapped?.call(
+      _onNotificationTapped?.call(
         parsed.parentId,
         parsed.parentType,
         occurrenceId: parsed.occurrenceId,

@@ -43,6 +43,7 @@ class A2CalendarPage extends ConsumerStatefulWidget {
     this.onCompose,
     this.onEventChanged,
     this.onAllocationChanged,
+    this.detail,
   });
 
   final List<CalendaEventAdapter> events;
@@ -63,6 +64,11 @@ class A2CalendarPage extends ConsumerStatefulWidget {
   final Future<void> Function(CalendaEventAdapter event)? onEventChanged;
   final Future<void> Function(TaskAllocationCalendarItem item)?
   onAllocationChanged;
+
+  /// §10.3 / §5.7: at the widest breakpoint the right rail is shared by
+  /// Planning and the selected object's Inspector. Passing null shows the
+  /// Planning panel, exactly as before.
+  final Widget? detail;
 
   @override
   ConsumerState<A2CalendarPage> createState() => _A2CalendarPageState();
@@ -897,7 +903,14 @@ class _A2CalendarPageState extends ConsumerState<A2CalendarPage> {
                     Expanded(child: card),
                     if (rail > 0) ...[
                       const SizedBox(width: 16),
-                      SizedBox(width: rail, child: _planningPanel()),
+                      SizedBox(
+                        width: rail,
+                        child:
+                            constraints.maxWidth >= 1440 &&
+                                widget.detail != null
+                            ? widget.detail!
+                            : _planningPanel(),
+                      ),
                     ],
                   ],
                 ),

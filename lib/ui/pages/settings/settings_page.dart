@@ -1,6 +1,5 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -50,60 +49,21 @@ enum SettingsSectionId {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   static bool _loaded = false;
   int _section = 0;
-  final ScrollController _scroll = ScrollController();
-  final List<GlobalKey> _groupKeys = [];
-  bool _jumping = false;
 
   @override
   void initState() {
     super.initState();
     _section = widget.initialSection?.index ?? 0;
-    _scroll.addListener(_syncSectionToScroll);
     if (!_loaded) {
       _loaded = true;
       Future.microtask(() => NotificationsSection.loadSystemAlarmSetting(ref));
     }
   }
 
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  GlobalKey _keyFor(int index) {
-    while (_groupKeys.length <= index) {
-      _groupKeys.add(GlobalKey());
-    }
-    return _groupKeys[index];
-  }
-
-  void _syncSectionToScroll() {
-    if (_jumping || !_scroll.hasClients) return;
-    var current = 0;
-    for (var i = 0; i < _groupKeys.length; i++) {
-      final render = _groupKeys[i].currentContext?.findRenderObject();
-      if (render is! RenderBox) continue;
-      final target = RenderAbstractViewport.of(
-        render,
-      ).getOffsetToReveal(render, 0).offset;
-      if (target <= _scroll.offset + 32) current = i;
-    }
-    if (current != _section) setState(() => _section = current);
-  }
-
-  void _goTo(int index) {
-    setState(() => _section = index);
-    final target = _keyFor(index).currentContext;
-    if (target == null) return;
-    _jumping = true;
-    Scrollable.ensureVisible(
-      target,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      alignment: 0,
-    ).whenComplete(() => _jumping = false);
-  }
+  /// §15.1: the left column selects a section; the content area shows that
+  /// one section. Scrolling through nine stacked groups turned the nav into a
+  /// table of contents and made every setting a scroll away.
+  void _goTo(int index) => setState(() => _section = index);
 
   /// R9.1 §15.1: exactly these nine, in this order. Account & Sync and the AI
   /// assistant are their own pages — putting them here was the "9 becomes 11"
@@ -229,7 +189,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   Container(width: 1, color: context.ds.line),
                   Expanded(
                     child: SingleChildScrollView(
-                      controller: _scroll,
+                      key: ValueKey('settings-section-$selected'),
                       padding: const EdgeInsets.fromLTRB(
                         AppSpacing.s6 + AppSpacing.s3,
                         AppSpacing.s1,
@@ -240,18 +200,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         alignment: Alignment.topLeft,
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 640),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var i = 0; i < sections.length; i++)
-                                KeyedSubtree(
-                                  key: _keyFor(i),
-                                  child: SettingsGroupBlock(
-                                    title: sections[i].$1,
-                                    child: sections[i].$2,
-                                  ),
-                                ),
-                            ],
+                          child: SettingsGroupBlock(
+                            title: sections[selected].$1,
+                            child: sections[selected].$2,
                           ),
                         ),
                       ),

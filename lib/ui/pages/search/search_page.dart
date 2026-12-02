@@ -40,12 +40,15 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
   String _query = '';
-  int _eventPage = 1;
-  int _todoPage = 1;
   int _selected = 0;
   Timer? _debounceTimer;
 
   SearchResults? _shown;
+
+  /// A stable empty answer, so an empty query does not allocate a new value on
+  /// every build and re-trigger the post-frame `_shown` update forever.
+  static final AsyncValue<SearchResults> _emptyResults =
+      AsyncValue<SearchResults>.data(SearchResults([], []));
 
   @override
   void initState() {
@@ -68,24 +71,16 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Future<void> _openDetail(String path, Object extra) async {
     await context.push(path, extra: extra);
     if (!mounted || _query.isEmpty) return;
-    ref.invalidate(searchResultsProvider(_query));
-    ref.invalidate(
-      pagedSearchResultsProvider(
-        SearchQueryState(
-          query: _query,
-          eventPage: _eventPage,
-          todoPage: _todoPage,
-        ),
-      ),
-    );
+    // §14.5: an edit made in Detail must show up in the answer the user
+    // returns to. Refresh the rows this session already loaded in place
+    // instead of invalidating the query and collapsing back to page 1.
+    await ref.read(searchSessionProvider(_query).notifier).refreshLoaded();
   }
 
   void _submitSearch(String query) {
     _debounceTimer?.cancel();
     setState(() {
       _query = query.trim();
-      _eventPage = 1;
-      _todoPage = 1;
       _selected = 0;
     });
   }
@@ -105,8 +100,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _searchController.clear();
     setState(() {
       _query = '';
-      _eventPage = 1;
-      _todoPage = 1;
       _selected = 0;
       _shown = null;
     });
@@ -168,12 +161,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final desktop = isWorkspaceLayout(context);
-    final queryState = SearchQueryState(
-      query: _query,
-      eventPage: _eventPage,
-      todoPage: _todoPage,
-    );
-    final resultsAsync = ref.watch(pagedSearchResultsProvider(queryState));
+    final resultsAsync = _query.isEmpty
+        ? _emptyResults
+        : ref.watch(searchSessionProvider(_query));
     final loading = resultsAsync.isLoading;
     final fresh = resultsAsync.valueOrNull;
     // Keep the previous answer readable while the next query loads, but never
@@ -193,7 +183,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     Widget resultBody({required bool shrinkWrap}) => _query.isEmpty
         ? _suggestions(context, ref, l, desktop, shrinkWrap: shrinkWrap)
         : resultsAsync.hasError && results == null
-        ? _failure(context, l, queryState)
+        ? _failure(context, l, _query)
         : _results(
             context,
             ref,
@@ -396,8 +386,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           if (text.isNotEmpty) {
             setState(() {
               _query = text;
-              _eventPage = 1;
-              _todoPage = 1;
               _selected = 0;
             });
           }
@@ -428,11 +416,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     );
   }
 
-  Widget _failure(
-    BuildContext context,
-    AppLocalizations l,
-    SearchQueryState q,
-  ) {
+  Widget _failure(BuildContext context, AppLocalizations l, String query) {
     final ds = context.ds;
     return Center(
       child: Container(
@@ -464,7 +448,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               label: l.retry,
               tone: DsButtonTone.secondary,
               small: true,
-              onPressed: () => ref.invalidate(pagedSearchResultsProvider(q)),
+              onPressed: () => ref.invalidate(searchSessionProvider(query)),
             ),
           ],
         ),
@@ -555,17 +539,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 hits: hits,
               ),
             if (results.hasMoreEvents)
-              _loadMore(
-                l,
-                () {
-                  setState(() {
-                    _eventPage++;
-                    _selected = 0;
-                  });
-                },
-                desktop,
-                loading,
-              ),
+              _loadMore(l, _loadNext, desktop, loading || results.loadingMore),
           ],
           if (results.todos.isNotEmpty) ...[
             _groupHeader(
@@ -594,33 +568,30 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 },
               ),
             if (results.hasMoreTodos)
-              _loadMore(
-                l,
-                () {
-                  setState(() {
-                    _todoPage++;
-                    _selected = 0;
-                  });
-                },
-                desktop,
-                loading,
-              ),
+              _loadMore(l, _loadNext, desktop, loading || results.loadingMore),
           ],
         ],
       ),
     );
   }
 
+  /// Appends the next page of both groups. The session asks the database for
+  /// the offset it has not read yet (§14.4), and guards repeat triggers while
+  /// that page is in flight.
+  void _loadNext() {
+    if (_query.isEmpty) return;
+    setState(() => _selected = 0);
+    unawaited(ref.read(searchSessionProvider(_query).notifier).loadMore());
+  }
+
   /// Extends whichever groups still have rows beyond the current page.
   ///
-  /// Guarded by [loading]: a page provider for a new key reports loading for
-  /// its whole lifetime, so repeated scroll notifications cannot stack pages.
+  /// Guarded by [loading]: overwriting state while the current page is being
+  /// read would either re-append the same rows or start a second request for
+  /// a page already in flight.
   void _loadMoreFromScroll(SearchResults results, bool loading) {
-    if (loading || !results.hasMore) return;
-    setState(() {
-      if (results.hasMoreEvents) _eventPage++;
-      if (results.hasMoreTodos) _todoPage++;
-    });
+    if (loading || results.loadingMore || !results.hasMore) return;
+    unawaited(ref.read(searchSessionProvider(_query).notifier).loadMore());
   }
 
   Widget _groupHeader(

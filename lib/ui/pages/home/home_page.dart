@@ -420,7 +420,16 @@ class _HomePageState extends ConsumerState<HomePage>
   }) async {
     if (!mounted) return;
     if (parentType == 'event') {
-      context.push('/event/detail?id=$parentId');
+      // §20.1: a recurring event's reminder names the occurrence it fired
+      // for. Opening the series anchor instead would show a different day
+      // than the one the notification was about.
+      final occurrenceStart = _occurrenceStartOf(occurrenceId);
+      context.push(
+        occurrenceStart == null
+            ? '/event/detail?id=$parentId'
+            : '/event/detail?id=$parentId'
+                  '&occurrenceStart=${occurrenceStart.millisecondsSinceEpoch}',
+      );
       return;
     }
     if (parentType != 'todo') return;
@@ -432,6 +441,15 @@ class _HomePageState extends ConsumerState<HomePage>
             .getSingleOrNull();
     if (!mounted || todo == null) return;
     context.push('/todo/detail', extra: (todo, occurrenceId));
+  }
+
+  DateTime? _occurrenceStartOf(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    final milliseconds = int.tryParse(raw);
+    if (milliseconds != null && milliseconds > 0) {
+      return DateTime.fromMillisecondsSinceEpoch(milliseconds);
+    }
+    return DateTime.tryParse(raw);
   }
 
   Future<void> _handleNotificationAction(
@@ -676,6 +694,11 @@ class _HomePageState extends ConsumerState<HomePage>
       events: adapters,
       allocations:
           allocationsAsync.valueOrNull ?? const <TaskAllocationCalendarItem>[],
+      detail:
+          MediaQuery.sizeOf(context).width >= 1440 &&
+              ref.watch(workspaceSelectionProvider) != null
+          ? _buildDetailPane(ref.watch(workspaceSelectionProvider)!)
+          : null,
       deadlines: [
         for (final todo in deadlineTodos)
           CalendarDeadline(
@@ -942,11 +965,17 @@ class _HomePageState extends ConsumerState<HomePage>
     router.push('/search');
   }
 
-  /// Whether a tap can be answered in place. The pane only exists on the Todo
-  /// destination at the master-detail width; every other destination has to
-  /// navigate, or the tap is silently lost.
-  bool _rendersSelectionHere(AppTab tab) =>
-      tab == AppTab.todos && isMasterDetailLayout(context);
+  /// Whether a tap can be answered in place. Todo has a master-detail pane
+  /// from 1180; Calendar shares its right rail with the Inspector from 1440,
+  /// where the rail is wide enough for a real detail rather than a squeeze.
+  /// Every other destination has to navigate, or the tap is silently lost.
+  bool _rendersSelectionHere(AppTab tab) {
+    if (tab == AppTab.todos) return isMasterDetailLayout(context);
+    if (tab == AppTab.calendar) {
+      return MediaQuery.sizeOf(context).width >= 1440;
+    }
+    return false;
+  }
 
   void _openTodo(Todo todo, [String? occurrenceId]) {
     if (_rendersSelectionHere(ref.read(workspaceTabProvider))) {

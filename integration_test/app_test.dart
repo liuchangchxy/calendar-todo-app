@@ -12,6 +12,7 @@ import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/providers/home_widget_provider.dart';
 import 'package:dayspark/main.dart' show DaySparkApp;
 import 'package:dayspark/ui/design/a2.dart';
+import 'package:dayspark/ui/pages/todo/a2_composer.dart';
 import 'package:dayspark/ui/widgets/date/a2_near_date_strip.dart';
 
 /// Real-app flows: the shipped [DaySparkApp], router, providers and database
@@ -200,6 +201,104 @@ void main() {
       reason: 'the list follows the picked day',
     );
     expect(find.text('Today task'), findsNothing);
+
+    await unmount(tester);
+  });
+
+  testWidgets('flow: closing the composer keeps the draft until discard', (
+    tester,
+  ) async {
+    await seedCalendar();
+    await launch(tester);
+
+    Future<void> openComposer() async {
+      await tester.tap(find.byKey(const ValueKey('today-composer-bar')));
+      await settle(tester);
+    }
+
+    await openComposer();
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Draft a launch note',
+    );
+    await tester.pump();
+
+    // §6.7: the barrier only hides the sheet. It does not throw the work away.
+    await tester.tapAt(const Offset(8, 8));
+    await settle(tester);
+    expect(find.byType(A2ComposerSheet), findsNothing);
+
+    await openComposer();
+    expect(
+      find.byKey(const ValueKey('a2-composer-draft-restored')),
+      findsOneWidget,
+    );
+    final title = tester.widget<TextField>(
+      find.byKey(const ValueKey('a2-composer-title')),
+    );
+    expect(title.controller?.text, 'Draft a launch note');
+
+    // The one explicit way out clears it for good.
+    await tester.tap(find.byKey(const ValueKey('a2-composer-discard-draft')));
+    await settle(tester);
+    expect(find.byType(A2ComposerSheet), findsNothing);
+
+    await openComposer();
+    expect(
+      find.byKey(const ValueKey('a2-composer-draft-restored')),
+      findsNothing,
+    );
+    final emptied = tester.widget<TextField>(
+      find.byKey(const ValueKey('a2-composer-title')),
+    );
+    expect(emptied.controller?.text, isEmpty);
+
+    // Back out without creating anything.
+    await tester.tapAt(const Offset(8, 8));
+    await settle(tester);
+    await unmount(tester);
+  });
+
+  testWidgets('flow: the one event time surface writes an all-day event', (
+    tester,
+  ) async {
+    await seedCalendar();
+    await launch(tester);
+
+    await tester.tap(find.byKey(const ValueKey('today-composer-bar')));
+    await settle(tester);
+
+    // §5.7: the composer offers one Event Time surface, not two pickers.
+    await tester.tap(find.text('Events').last);
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('a2-composer-event-time')));
+    await settle(tester);
+    await tester.tap(find.byType(Switch));
+    await settle(tester);
+    await tester.tap(find.text('Apply'));
+    await settle(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Company offsite',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(A2ComposerSheet),
+        matching: find.byType(FilledButton),
+      ),
+    );
+    await settle(tester);
+
+    // Read the row back from the database the shipped app just wrote.
+    final event = (await db.select(db.events).get()).single;
+    expect(event.summary, 'Company offsite');
+    expect(event.isAllDay, isTrue);
+    expect(event.startDt.hour, 0);
+    expect(event.endDt.hour, 0);
+    expect(event.endDt.isAfter(event.startDt), isTrue);
+    expect(await db.select(db.todos).get(), isEmpty);
 
     await unmount(tester);
   });

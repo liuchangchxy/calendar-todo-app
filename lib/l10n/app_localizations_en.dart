@@ -783,6 +783,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get suggestedTimeSlots => 'Suggested Time Slots';
 
   @override
+  String get setAsDue => 'Set as due';
+
+  @override
+  String get scheduleTime => 'Schedule time';
+
+  @override
+  String get setAsEventTime => 'Set as event time';
+
+  @override
+  String get ignoreSuggestion => 'Ignore';
+
+  @override
   String get timeSlotConflict => 'The selected time slot is now occupied or no longer available. Please select another slot.';
 
   @override
@@ -2438,6 +2450,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get composerDetails => 'Details';
+
+  @override
+  String get composerDraftRestored => 'Unsaved draft restored';
+
+  @override
+  String get composerDiscardDraft => 'Discard draft';
 
   @override
   String get previousDay => 'Previous day';

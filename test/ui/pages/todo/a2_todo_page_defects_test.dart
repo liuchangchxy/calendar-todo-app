@@ -137,8 +137,11 @@ void main() {
     );
     await _settle(tester);
     expect(container.read(viewedDateProvider), DateTime(2026, 11, 13));
-    expect(find.text(label(days.first)), findsWidgets,
-        reason: 'the window stayed put; only the selection moved');
+    expect(
+      find.text(label(days.first)),
+      findsWidgets,
+      reason: 'the window stayed put; only the selection moved',
+    );
 
     // Moving past the edge slides it: the new day must be visible.
     await tester.tap(
@@ -170,10 +173,7 @@ void main() {
     final id = await db
         .into(db.todos)
         .insert(
-          TodosCompanion.insert(
-            calendarId: calendarId,
-            summary: 'Buy milk',
-          ),
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Buy milk'),
         );
     final opened = <int>[];
 
@@ -226,10 +226,7 @@ void main() {
     final id = await db
         .into(db.todos)
         .insert(
-          TodosCompanion.insert(
-            calendarId: calendarId,
-            summary: 'Buy milk',
-          ),
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Buy milk'),
         );
     final calls = <(String?, bool)>[];
 
@@ -276,10 +273,7 @@ void main() {
     final id = await db
         .into(db.todos)
         .insert(
-          TodosCompanion.insert(
-            calendarId: calendarId,
-            summary: 'Buy milk',
-          ),
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Buy milk'),
         );
 
     await tester.pumpWidget(
@@ -414,12 +408,14 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('a recurring row undo names its occurrence', (tester) async {
+  testWidgets('Due mode lists deadlines only, never plans or events', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final id = await db
+    final planned = await db
         .into(db.todos)
         .insert(
           TodosCompanion.insert(
@@ -428,14 +424,22 @@ void main() {
             rrule: const Value('FREQ=WEEKLY;BYDAY=SU'),
           ),
         );
+    await db
+        .into(db.todos)
+        .insert(
+          TodosCompanion.insert(
+            calendarId: calendarId,
+            summary: 'Pay rent',
+            dueDate: Value(DateTime(2026, 11, 15)),
+          ),
+        );
     final todo = await (db.select(
       db.todos,
-    )..where((row) => row.id.equals(id))).getSingle();
-    const occurrenceId = 'v2:DATE:2026-11-15';
+    )..where((row) => row.id.equals(planned))).getSingle();
     final allocation = TaskAllocation(
       id: 1,
-      todoId: id,
-      occurrenceId: occurrenceId,
+      todoId: planned,
+      occurrenceId: 'v2:DATE:2026-11-15',
       startAt: DateTime(2026, 11, 15, 9),
       endAt: DateTime(2026, 11, 15, 10),
       state: 'active',
@@ -443,7 +447,6 @@ void main() {
       updatedAt: now,
       serverRev: 0,
     );
-    final calls = <(String?, bool)>[];
 
     await tester.pumpWidget(
       _app(
@@ -456,6 +459,8 @@ void main() {
         dayAgenda: DayAgenda(
           day: DateTime(2026, 11, 15),
           events: const [],
+          // §8.1: a plan and an event on the browsed day are not deadlines;
+          // Due mode must not duplicate them under this heading.
           allocations: [
             DayItem(
               kind: DayItemKind.allocation,
@@ -467,32 +472,19 @@ void main() {
                 allocation: allocation,
                 todo: todo,
               ),
-              occurrenceId: occurrenceId,
+              occurrenceId: 'v2:DATE:2026-11-15',
             ),
           ],
           dueTodos: const [],
           overdueTodos: const [],
           instances: const [],
         ),
-        onToggleTodo: (todo, occurrenceId, completed) async {
-          calls.add((occurrenceId, completed));
-          return true;
-        },
       ),
     );
     await _settle(tester);
 
-    await tester.tap(find.byType(DsCheck).first);
-    await _settle(tester);
-
-    expect(calls, [(occurrenceId, true)]);
-    expect(find.text('Undo · 2026-11-15'), findsOneWidget);
-    final undo = find.byKey(ValueKey('todo-undo-$id-$occurrenceId'));
-    expect(undo, findsOneWidget);
-
-    await tester.tap(undo);
-    await _settle(tester);
-    expect(calls, [(occurrenceId, true), (occurrenceId, false)]);
+    expect(find.text('Pay rent'), findsOneWidget);
+    expect(find.text('Water plants'), findsNothing);
 
     await _unmount(tester);
   });

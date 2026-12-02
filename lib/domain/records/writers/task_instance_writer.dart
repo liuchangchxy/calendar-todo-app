@@ -53,6 +53,7 @@ final class TaskInstanceWriter {
     }
     if (existing == null && !completed) return;
     final now = DateTime.now().toUtc();
+    final previousCompletedAt = existing?.completedAt;
     final completedAt = completed ? (existing?.completedAt ?? now) : null;
     if (existing == null) {
       await db
@@ -80,12 +81,68 @@ final class TaskInstanceWriter {
       );
     }
     await _invalidateAllocations(db, tx, todoId, occurrenceId, completedAt);
+    if (!completed && previousCompletedAt != null) {
+      await _restoreReleasedAllocations(
+        db,
+        tx,
+        todoId,
+        occurrenceId,
+        previousCompletedAt,
+        now,
+      );
+    }
     final state = await (db.select(
       db.taskInstanceStates,
     )..where((row) => row.syncId.equals(syncId))).getSingle();
     await SyncOutbox.enqueueUpsert(db, RecordType.taskInstanceState, state.id);
     tx.taskInstanceStateChanged(state.id);
   }
+
+  /// §8.4: undoing a completion reopens exactly the plan that completion
+  /// released, and only inside the same five-second window the ordinary Todo
+  /// uses. Matching the occurrence and the completion instant (not "every
+  /// invalidated block of this Todo") keeps a sibling instance's released
+  /// plan from coming back.
+  static Future<void> _restoreReleasedAllocations(
+    AppDatabase db,
+    RecordScope tx,
+    int todoId,
+    String occurrenceId,
+    DateTime completedAt,
+    DateTime now,
+  ) async {
+    final completedUtc = completedAt.toUtc();
+    if (!now.toUtc().isBefore(completedUtc.add(_completionUndoWindow))) {
+      return;
+    }
+    final allocations =
+        await (db.select(db.taskAllocations)..where(
+              (row) =>
+                  row.todoId.equals(todoId) &
+                  row.occurrenceId.equals(occurrenceId) &
+                  row.state.equals('invalidatedByCompletion'),
+            ))
+            .get();
+    for (final allocation in allocations) {
+      if (allocation.startAt.toUtc().isBefore(completedUtc)) continue;
+      await (db.update(
+        db.taskAllocations,
+      )..where((row) => row.id.equals(allocation.id))).write(
+        TaskAllocationsCompanion(
+          state: const Value('active'),
+          updatedAt: Value(now),
+        ),
+      );
+      await SyncOutbox.enqueueUpsert(
+        db,
+        RecordType.taskAllocation,
+        allocation.id,
+      );
+      tx.taskAllocationChanged(allocation.id);
+    }
+  }
+
+  static const Duration _completionUndoWindow = Duration(seconds: 5);
 
   static Future<void> _invalidateAllocations(
     AppDatabase db,

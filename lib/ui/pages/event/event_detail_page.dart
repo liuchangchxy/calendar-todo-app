@@ -23,6 +23,7 @@ import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'package:dayspark/ui/widgets/attachment_list.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
 import 'package:dayspark/ui/widgets/reminder/reminders_section.dart';
+import 'package:dayspark/ui/widgets/schedule/event_time_picker.dart';
 import 'package:dayspark/ui/widgets/schedule/repeat_editor.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_pickers.dart';
 
@@ -505,7 +506,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
           value: live.isAllDay
               ? formatDeadline(context, startValue)
               : formatMoment(context, startValue),
-          onTap: readOnly ? null : () => _pickBoundary(live, isStart: true),
+          onTap: readOnly ? null : () => _pickEventTime(live),
           showChevron: !readOnly,
         ),
         _PaneFieldRow(
@@ -519,7 +520,7 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
                   endValue.subtract(const Duration(days: 1)),
                 )
               : formatMoment(context, endValue),
-          onTap: readOnly ? null : () => _pickBoundary(live, isStart: false),
+          onTap: readOnly ? null : () => _pickEventTime(live),
           showChevron: !readOnly,
         ),
         _PaneFieldRow(
@@ -1198,40 +1199,22 @@ class _EventDetailPaneState extends ConsumerState<EventDetailPane> {
     await _saveSchedule(live, start: start, end: validEnd, allDay: allDay);
   }
 
-  Future<void> _pickBoundary(
-    CalendaEventAdapter live, {
-    required bool isStart,
-  }) async {
-    final current = isStart ? live.seriesStart : live.seriesEnd;
-    // An all-day end is displayed as its last covered day, so the picker opens
-    // on that day; the pick is stored as the exclusive next midnight. Storing
-    // the picked midnight verbatim would show a last day one earlier than the
-    // one the user chose.
-    final pickerInitial = live.isAllDay && !isStart
-        ? current.subtract(const Duration(days: 1))
-        : current;
-    final picked = live.isAllDay
-        ? await pickDeadline(context, initial: pickerInitial)
-        : await pickDateTime(context, initial: current);
+  Future<void> _pickEventTime(CalendaEventAdapter live) async {
+    // §5.7: one surface edits the whole range, including All-day. Applying
+    // writes all three fields together; cancelling keeps the series as it was.
+    final picked = await showEventTimePicker(
+      context,
+      start: live.seriesStart,
+      end: live.seriesEnd,
+      isAllDay: live.isAllDay,
+    );
     if (picked == null || !mounted) return;
-    if (isStart) {
-      final length = live.seriesEnd.difference(live.seriesStart);
-      final span = length.isNegative || length == Duration.zero
-          ? const Duration(hours: 1)
-          : length;
-      await _saveSchedule(live, start: picked, end: picked.add(span));
-    } else if (live.isAllDay) {
-      await _saveSchedule(
-        live,
-        end: DateTime(
-          picked.year,
-          picked.month,
-          picked.day,
-        ).add(const Duration(days: 1)),
-      );
-    } else {
-      await _saveSchedule(live, end: picked);
-    }
+    await _saveSchedule(
+      live,
+      start: picked.start,
+      end: picked.end,
+      allDay: picked.isAllDay,
+    );
   }
 
   Future<void> _saveSchedule(

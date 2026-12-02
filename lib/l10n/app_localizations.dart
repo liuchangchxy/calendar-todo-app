@@ -1523,6 +1523,30 @@ abstract class AppLocalizations {
   /// **'Suggested Time Slots'**
   String get suggestedTimeSlots;
 
+  /// No description provided for @setAsDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Set as due'**
+  String get setAsDue;
+
+  /// No description provided for @scheduleTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule time'**
+  String get scheduleTime;
+
+  /// No description provided for @setAsEventTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Set as event time'**
+  String get setAsEventTime;
+
+  /// No description provided for @ignoreSuggestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Ignore'**
+  String get ignoreSuggestion;
+
   /// No description provided for @timeSlotConflict.
   ///
   /// In en, this message translates to:
@@ -4564,6 +4588,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Details'**
   String get composerDetails;
+
+  /// No description provided for @composerDraftRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsaved draft restored'**
+  String get composerDraftRestored;
+
+  /// No description provided for @composerDiscardDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard draft'**
+  String get composerDiscardDraft;
 
   /// No description provided for @previousDay.
   ///

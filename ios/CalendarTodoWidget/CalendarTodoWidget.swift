@@ -510,7 +510,7 @@ enum WidgetLinks {
     }
 
     static func newEvent(_ dateIso: String) -> URL {
-        URL(string: "dayspark://open/new-event?date=\(dateIso)")!
+        URL(string: "dayspark://quick-add?date=\(dateIso)&type=event")!
     }
 
     static func quickAdd(_ dateIso: String?) -> URL {
@@ -1344,6 +1344,7 @@ struct CalendarWidgetView: View {
     private var ui: WidgetUi? { snapshot?.ui }
     private var palette: WidgetPalette { WidgetPalette(snapshot) }
     private var large: Bool { family == .systemLarge }
+    private var small: Bool { family == .systemSmall }
 
     private struct MonthModel {
         let year: Int
@@ -1389,29 +1390,65 @@ struct CalendarWidgetView: View {
     private var selectedIso: String { WidgetCalendarState.selectedIso() }
 
     private var dayMode: Bool {
-        !large && WidgetCalendarState.mode() == "day"
+        !large && !small && WidgetCalendarState.mode() == "day"
     }
 
     var body: some View {
         let model = month
         VStack(alignment: .leading, spacing: 4) {
             header(model: model)
-            if !dayMode {
-                weekdayHeader
-                grid(model)
-            }
-            if large {
-                Divider().overlay(palette.border)
-                selectedDayList(model: model)
-            } else if dayMode {
-                dayHeader
-                selectedDayList(model: model)
+            if small {
+                smallBody(model: model)
+            } else {
+                if !dayMode {
+                    weekdayHeader
+                    grid(model)
+                }
+                if large {
+                    Divider().overlay(palette.border)
+                    selectedDayList(model: model)
+                } else if dayMode {
+                    dayHeader
+                    selectedDayList(model: model)
+                }
             }
         }
-        .padding(large ? 10 : 8)
+        .padding(small ? 10 : (large ? 10 : 8))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .containerBackground(for: .widget) { palette.background }
         .widgetURL(WidgetLinks.calendar(selectedIso))
+    }
+
+    /// §20.2: Calendar · Small is a different information structure — the
+    /// selected day and its nearest items — not a squeezed month grid.
+    private func smallBody(model: MonthModel) -> some View {
+        let day = Calendar.current.component(.day, from: WidgetDates.parse(selectedIso) ?? Date())
+        let mark = model.marks[day]
+        let items = Array((mark?.items ?? []).prefix(2))
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(day)")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+                Text(WidgetDates.dayTitle(selectedIso))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+            }
+            if items.isEmpty {
+                EmptyMessage(
+                    text: model.isCurrent
+                        ? (ui?.selectedDayEmpty ?? WidgetCopy.selectedDayEmpty)
+                        : (ui?.openToUpdate ?? WidgetCopy.openToUpdate),
+                    palette: palette
+                )
+            } else {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    summaryRow(item)
+                }
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     private func header(model: MonthModel) -> some View {
@@ -1623,7 +1660,7 @@ struct CalendarMonthWidget: Widget {
         }
         .configurationDisplayName(WidgetCopy.galleryName(kind))
         .description(WidgetCopy.galleryDescription(kind))
-        .supportedFamilies([.systemMedium, .systemLarge])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 

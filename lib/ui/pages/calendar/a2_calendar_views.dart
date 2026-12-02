@@ -1953,6 +1953,11 @@ class _A2TimeScrollState extends State<_A2TimeScroll> {
       children: [
         Positioned.fill(
           child: SingleChildScrollView(
+            // §4.2 / §22.1: leaving Calendar for a Detail (or another tab)
+            // and coming back must land on the time the reader was looking
+            // at, not at 08:00. Keyed by the visible days so a genuinely
+            // different range still opens above its first item.
+            key: PageStorageKey('calendar-time-${widget.daysKey}'),
             controller: _controller,
             child: widget.child,
           ),

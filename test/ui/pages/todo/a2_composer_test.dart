@@ -545,9 +545,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(
-      find.byKey(const ValueKey('r9-day-2026-10-17')),
-    );
+    await tester.tap(find.byKey(const ValueKey('r9-day-2026-10-17')));
     await tester.pump();
     await tester.tap(find.text('Apply'));
     await _settle(tester);
@@ -742,6 +740,80 @@ void main() {
     await _settle(tester);
 
     expect(find.byType(A2ComposerSheet), findsNothing);
+
+    await _unmount(tester);
+  });
+
+  testWidgets('closing keeps the session draft until discard or create', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, __) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () =>
+                    showA2Composer(context, contextDate: _DayContext.value),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    await tester.pumpWidget(_routerApp(db, router));
+    await _settle(tester);
+
+    await tester.tap(find.text('open'));
+    await _settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Unfinished thought',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    expect(find.byType(A2ComposerSheet), findsNothing);
+
+    // §6.7: dismissing is a collapse, not a discard.
+    await tester.tap(find.text('open'));
+    await _settle(tester);
+    expect(
+      find.byKey(const ValueKey('a2-composer-draft-restored')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('a2-composer-title')))
+          .controller!
+          .text,
+      'Unfinished thought',
+    );
+
+    // The explicit discard is the other way to clear it.
+    await tester.tap(find.byKey(const ValueKey('a2-composer-discard-draft')));
+    await _settle(tester);
+    expect(find.byType(A2ComposerSheet), findsNothing);
+
+    await tester.tap(find.text('open'));
+    await _settle(tester);
+    expect(
+      find.byKey(const ValueKey('a2-composer-draft-restored')),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('a2-composer-title')))
+          .controller!
+          .text,
+      isEmpty,
+    );
 
     await _unmount(tester);
   });
@@ -1017,9 +1089,7 @@ void main() {
     // both: plan first, then the deadline, and no repeated date.
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(
-      find.byKey(const ValueKey('r9-day-2026-10-17')),
-    );
+    await tester.tap(find.byKey(const ValueKey('r9-day-2026-10-17')));
     await tester.pump();
     await tester.tap(find.text('Apply'));
     await _settle(tester);
@@ -1043,9 +1113,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(
-      find.byKey(const ValueKey('r9-day-2026-10-17')),
-    );
+    await tester.tap(find.byKey(const ValueKey('r9-day-2026-10-17')));
     await tester.pump();
     await tester.tap(find.text('Apply'));
     await _settle(tester);
@@ -1199,9 +1267,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(
-      find.byKey(const ValueKey('r9-day-2026-10-17')),
-    );
+    await tester.tap(find.byKey(const ValueKey('r9-day-2026-10-17')));
     await tester.pump();
     await tester.tap(find.text('Apply'));
     await _settle(tester);
@@ -1320,9 +1386,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(
-      find.byKey(const ValueKey('r9-day-2026-10-17')),
-    );
+    await tester.tap(find.byKey(const ValueKey('r9-day-2026-10-17')));
     await tester.pump();
     await tester.tap(find.text('Apply'));
     await _settle(tester);
@@ -1358,9 +1422,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(
-      find.byKey(const ValueKey('r9-day-2026-10-17')),
-    );
+    await tester.tap(find.byKey(const ValueKey('r9-day-2026-10-17')));
     await tester.pump();
     // §5.5: the kind is a switch on the same surface; the proposed
     // 18:00 clock is kept and Apply is the only write.
@@ -1396,9 +1458,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
     await _settle(tester);
-    await tester.tap(
-      find.byKey(const ValueKey('r9-day-2026-10-17')),
-    );
+    await tester.tap(find.byKey(const ValueKey('r9-day-2026-10-17')));
     await tester.pump();
     await tester.tap(find.text('Apply'));
     await _settle(tester);
@@ -1406,9 +1466,7 @@ void main() {
     // The value is there; the clear control is the way back to "unset". It
     // sits inside the row's own hit target, so press it by its position in
     // the row rather than by relying on Tooltip building in a test.
-    await tester.tap(
-      find.byIcon(CupertinoIcons.xmark_circle_fill).first,
-    );
+    await tester.tap(find.byIcon(CupertinoIcons.xmark_circle_fill).first);
     await _settle(tester);
     expect(find.text('Not set'), findsOneWidget);
 

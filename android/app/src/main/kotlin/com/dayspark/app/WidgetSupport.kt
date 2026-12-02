@@ -259,7 +259,7 @@ internal object WidgetSupport {
     }
 
   fun newEventUri(dateIso: String): Uri =
-    Uri.parse("dayspark://open/new-event?date=$dateIso")
+    Uri.parse("dayspark://quick-add?date=$dateIso&type=event")
 
   fun stateIntent(
     context: Context,

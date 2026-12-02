@@ -505,7 +505,7 @@ enum WidgetLinks {
     }
 
     static func newEvent(_ dateIso: String) -> URL {
-        URL(string: "dayspark://open/new-event?date=\(dateIso)")!
+        URL(string: "dayspark://quick-add?date=\(dateIso)&type=event")!
     }
 
     static func quickAdd(_ dateIso: String?) -> URL {

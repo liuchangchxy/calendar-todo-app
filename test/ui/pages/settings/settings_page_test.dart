@@ -111,7 +111,51 @@ void main() {
     );
   });
 
-  testWidgets('a named section opens as its own mobile subpage', (tester) async {
+  testWidgets('desktop shows one section at a time with all nine in the nav', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const SettingsPage(),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    // §15.1: the left column is the index; the content area is one section.
+    expect(find.byType(GeneralSection), findsOneWidget);
+    expect(find.byType(AppearanceSection), findsNothing);
+    expect(find.byType(AboutSection), findsNothing);
+    for (final label in [
+      'General',
+      'Appearance',
+      'Tasks',
+      'Calendar',
+      'Tags',
+      'Data',
+      'Notifications',
+      'Trash',
+      'About',
+    ]) {
+      expect(find.text(label), findsWidgets, reason: '$label missing from nav');
+    }
+
+    await tester.tap(find.text('Appearance').last);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(GeneralSection), findsNothing);
+    expect(find.byType(AppearanceSection), findsOneWidget);
+  });
+
+  testWidgets('a named section opens as its own mobile subpage', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 1400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);

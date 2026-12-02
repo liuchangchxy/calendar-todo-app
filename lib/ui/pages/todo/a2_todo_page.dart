@@ -369,7 +369,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
         allAsync.isLoading && !allAsync.hasValue,
       );
     } else {
-      body = _dayBody(l, names, selection, desktop, visible);
+      body = _dayBody(l, allRows, selection, desktop, visible);
     }
 
     if (desktop) {
@@ -1124,31 +1124,27 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
 
   Widget _dayBody(
     AppLocalizations l,
-    Map<int, String> names,
+    List<Todo> allRows,
     WorkspaceSelection? selection,
     bool desktop,
     bool Function(Todo) visible,
   ) {
-    final agenda = widget.dayAgenda;
-    final allocations = <DayItem>[
-      for (final item in agenda.allocations)
-        if (item.todo == null || visible(item.todo!)) item,
-    ]..sort((a, b) => a.start!.compareTo(b.start!));
-    final events = <DayItem>[...agenda.events]
-      ..sort((a, b) => a.start!.compareTo(b.start!));
-    final dueAll = <DayItem>[
-      for (final item in agenda.dueTodos)
-        if (item.todo == null || visible(item.todo!)) item,
+    final day = _dayOf(ref.watch(viewedDateProvider));
+    // §8.1: Due mode is a view of the deadline axis only. Events and planned
+    // blocks have their own entries in Today, Calendar and Planning; mixing
+    // them in here made a deadline browser read like a day calendar and made
+    // the same Todo appear under two headings.
+    List<Todo> dueOnDay(bool completed) => [
+      for (final todo in allRows)
+        if (todo.status != 'CANCELLED' &&
+            visible(todo) &&
+            todo.dueDate != null &&
+            _sameDay(_dayOf(todo.dueDate!.toLocal()), day) &&
+            (todo.status == 'COMPLETED') == completed)
+          todo,
     ];
-    // Finished work sinks inside the group, exactly as in All; two passes keep
-    // the projection's own order inside each half (List.sort is not stable).
-    final due = <DayItem>[
-      for (final item in dueAll)
-        if (!item.completed) item,
-      for (final item in dueAll)
-        if (item.completed) item,
-    ];
-    if (allocations.isEmpty && due.isEmpty && events.isEmpty) {
+    final due = <Todo>[...dueOnDay(false), ...dueOnDay(true)];
+    if (due.isEmpty) {
       return A2Empty(title: l.emptyDateTitle, hint: l.emptyDateHint);
     }
     final openTodo = widget.onOpenTodo;
@@ -1156,51 +1152,32 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     return ListView(
       padding: EdgeInsets.zero,
       children: [
-        if (due.isNotEmpty) ...[
-          A2GroupHead(label: l.dateDueSection, count: due.length),
-          for (var index = 0; index < due.length; index++)
-            _todoRow(
-              due[index].todo!,
-              meta: _deadlineMeta(l, due[index]),
-              desktop: desktop,
-              selected: _isTodoSelected(selection, due[index].todoId),
-              checked: due[index].completed,
-              onTap: openTodo == null
-                  ? null
-                  : () => openTodo(due[index].todo!, null),
-              slot: _UndoSlot(_UndoGroup.dayDue, index),
+        A2GroupHead(label: l.dateDueSection, count: due.length),
+        for (var index = 0; index < due.length; index++)
+          _todoRow(
+            due[index],
+            meta: _deadlineMeta(
+              l,
+              DayItem(
+                kind: DayItemKind.deadline,
+                title: due[index].summary,
+                start:
+                    dueHasClock(
+                      due[index].dueDate,
+                      explicit: due[index].dueHasTime,
+                    )
+                    ? due[index].dueDate
+                    : null,
+                todo: due[index],
+                completed: due[index].status == 'COMPLETED',
+              ),
             ),
-        ],
-        if (allocations.isNotEmpty) ...[
-          A2GroupHead(label: l.datePlannedSection, count: allocations.length),
-          for (var index = 0; index < allocations.length; index++)
-            _todoRow(
-              allocations[index].todo!,
-              meta: _dayAllocationMeta(l, allocations[index]),
-              desktop: desktop,
-              selected: _isTodoSelected(selection, allocations[index].todoId),
-              checked: allocations[index].completed,
-              occurrenceId:
-                  allocations[index].allocation?.allocation.occurrenceId,
-              onTap: openTodo == null
-                  ? null
-                  : () => openTodo(
-                      allocations[index].todo!,
-                      allocations[index].allocation?.allocation.occurrenceId,
-                    ),
-              slot: _UndoSlot(_UndoGroup.dayPlanned, index),
-            ),
-        ],
-        if (events.isNotEmpty) ...[
-          A2GroupHead(label: l.dateEventsSection, count: events.length),
-          for (final item in events)
-            _eventRow(
-              item,
-              _eventMeta(l, item, names),
-              desktop: desktop,
-              selected: _isEventSelected(selection, item.event),
-            ),
-        ],
+            desktop: desktop,
+            selected: _isTodoSelected(selection, due[index].id),
+            checked: due[index].status == 'COMPLETED',
+            onTap: openTodo == null ? null : () => openTodo(due[index], null),
+            slot: _UndoSlot(_UndoGroup.dayDue, index),
+          ),
       ],
     );
   }
@@ -1259,28 +1236,6 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     );
   }
 
-  Widget _eventRow(
-    DayItem item,
-    List<Widget> meta, {
-    required bool desktop,
-    required bool selected,
-  }) {
-    final event = item.event;
-    final open = widget.onOpenEvent;
-    return _maybeHover(
-      desktop: desktop,
-      selected: selected,
-      builder: (background) => A2Row(
-        title: item.title,
-        showCheck: false,
-        selected: selected,
-        background: background,
-        meta: meta,
-        onTap: event == null || open == null ? null : () => open(event),
-      ),
-    );
-  }
-
   Widget _maybeHover({
     required bool desktop,
     required bool selected,
@@ -1295,14 +1250,6 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
 
   bool _isTodoSelected(WorkspaceSelection? selection, int id) =>
       selection is TodoSelection && selection.todo.id == id;
-
-  bool _isEventSelected(
-    WorkspaceSelection? selection,
-    CalendaEventAdapter? event,
-  ) =>
-      selection is EventSelection &&
-      event != null &&
-      selection.event.drifId == event.drifId;
 
   // -------------------------------------------------------------------- meta
 
@@ -1396,39 +1343,6 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     return parts;
   }
 
-  List<Widget> _dayAllocationMeta(AppLocalizations l, DayItem item) {
-    final parts = <Widget>[];
-    final start = item.start;
-    final end = item.end;
-    if (start != null && end != null) {
-      parts.add(
-        A2MetaText(
-          l.plannedShortRangeLabel(_rangeLabel(start, end, includeDate: false)),
-          color: context.ds.work,
-        ),
-      );
-    }
-    final due = item.todo?.dueDate?.toLocal();
-    if (due != null) {
-      if (parts.isNotEmpty) parts.add(const A2Sep());
-      parts.add(
-        A2DueCapsule(
-          label: l.dueValueLabel(
-            _dueValue(
-              l,
-              due,
-              hasClock: dueHasClock(
-                item.todo?.dueDate,
-                explicit: item.todo?.dueHasTime,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-    return parts;
-  }
-
   List<Widget> _deadlineMeta(AppLocalizations l, DayItem item) {
     final due = item.todo?.dueDate?.toLocal();
     if (due == null) return const [];
@@ -1447,37 +1361,6 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
       ),
       if (item.completed) ...[const A2Sep(), A2MetaText(l.completed)],
     ];
-  }
-
-  List<Widget> _eventMeta(
-    AppLocalizations l,
-    DayItem item,
-    Map<int, String> names,
-  ) {
-    final parts = <Widget>[];
-    final start = item.start;
-    final end = item.end;
-    if (item.allDay) {
-      // §5.7: an all-day event is a date, never a 00:00–00:00 span.
-      parts.add(A2MetaText(l.allDay));
-    } else if (start == null) {
-      parts.add(A2MetaText(l.allDay));
-    } else if (end == null) {
-      parts.add(A2MetaText(DateFormatters.formatTime(start)));
-    } else {
-      parts.add(
-        A2MetaText(
-          '${DateFormatters.formatTime(start)}–'
-          '${DateFormatters.formatTime(end)}',
-        ),
-      );
-    }
-    final name = item.calendarName ?? names[item.event?.calendarId];
-    if (name != null && name.isNotEmpty) {
-      parts.add(const A2Sep());
-      parts.add(A2MetaText(name));
-    }
-    return parts;
   }
 
   String _dueValue(
@@ -1557,7 +1440,6 @@ enum _UndoGroup {
   allLater,
   allNoDue,
   allCompleted,
-  dayPlanned,
   dayDue;
 
   bool get isAllList =>

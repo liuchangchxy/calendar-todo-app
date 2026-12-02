@@ -288,6 +288,7 @@ abstract final class AppRouter {
               contextDate: date == null
                   ? null
                   : DateTime(date.year, date.month, date.day),
+              asEvent: state.uri.queryParameters['type'] == 'event',
             ),
           );
         },

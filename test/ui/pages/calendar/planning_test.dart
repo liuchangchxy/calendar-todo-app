@@ -63,6 +63,49 @@ void main() {
     await db.close();
   });
 
+  testWidgets('at 1440 the right rail is shared by Planning and Inspector', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    Widget page({Widget? detail}) => ProviderScope(
+      overrides: [databaseProvider.overrideWithValue(db)],
+      child: MaterialApp(
+        localizationsDelegates: const [
+          ...AppLocalizations.localizationsDelegates,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        home: Scaffold(
+          body: A2CalendarPage(
+            events: const [],
+            allocations: const [],
+            deadlines: const [],
+            detail: detail,
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(page(detail: const Text('INSPECTOR')));
+    await _settle(tester);
+    // The selected object wins the rail; Planning is not squeezed beside it.
+    expect(find.text('INSPECTOR'), findsOneWidget);
+    expect(find.byType(CalendarPlanningPanel), findsNothing);
+
+    await tester.pumpWidget(page());
+    await _settle(tester);
+    expect(find.text('INSPECTOR'), findsNothing);
+    expect(find.byType(CalendarPlanningPanel), findsOneWidget);
+
+    await _unmount(tester);
+  });
+
   test('planning sorts by the four buckets, then priority', () {
     final now = DateTime(2026, 11, 15, 10);
     Todo todo(int id, String title, {DateTime? due, int priority = 0}) => Todo(
@@ -82,18 +125,8 @@ void main() {
     final sorted = CalendarPlanningPanel.sortForDisplay([
       todo(1, 'no due', priority: 0),
       todo(2, 'later', due: DateTime(2026, 11, 20), priority: 0),
-      todo(
-        3,
-        'overdue low',
-        due: DateTime(2026, 11, 10),
-        priority: 9,
-      ),
-      todo(
-        4,
-        'overdue high',
-        due: DateTime(2026, 11, 9),
-        priority: 1,
-      ),
+      todo(3, 'overdue low', due: DateTime(2026, 11, 10), priority: 9),
+      todo(4, 'overdue high', due: DateTime(2026, 11, 9), priority: 1),
       todo(5, 'due today', due: DateTime(2026, 11, 15), priority: 5),
     ], now);
     expect(
@@ -108,10 +141,7 @@ void main() {
     await db
         .into(db.todos)
         .insert(
-          TodosCompanion.insert(
-            calendarId: calendarId,
-            summary: 'Plan me',
-          ),
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Plan me'),
         );
 
     tester.view.physicalSize = const Size(1300, 900);
@@ -120,7 +150,10 @@ void main() {
     await tester.pumpWidget(_app(db));
     await _settle(tester);
 
-    expect(find.byKey(const ValueKey('calendar-planning-list')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('calendar-planning-list')),
+      findsOneWidget,
+    );
     expect(find.text('Plan me'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('calendar-planning-open')),
@@ -139,7 +172,10 @@ void main() {
 
     await tester.tap(open);
     await _settle(tester);
-    expect(find.byKey(const ValueKey('calendar-planning-list')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('calendar-planning-list')),
+      findsOneWidget,
+    );
     await _unmount(tester);
   });
 
@@ -149,10 +185,7 @@ void main() {
     final id = await db
         .into(db.todos)
         .insert(
-          TodosCompanion.insert(
-            calendarId: calendarId,
-            summary: 'Plan me',
-          ),
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Plan me'),
         );
     tester.view.physicalSize = const Size(1300, 900);
     tester.view.devicePixelRatio = 1;
@@ -236,9 +269,14 @@ void main() {
     await _settle(tester);
     expect(container.read(calendarViewModeProvider), CalendarViewMode.month);
     expect(find.byKey(const ValueKey('calendar-agenda-list')), findsNothing);
-    expect(find.text('Nothing planned for this day. Clicking a date only '
+    expect(
+      find.text(
+        'Nothing planned for this day. Clicking a date only '
         'updates this summary; open Day view or double-click a cell for the '
-        'time grid.'), findsOneWidget);
+        'time grid.',
+      ),
+      findsOneWidget,
+    );
     await _unmount(tester);
   });
 }

@@ -14,6 +14,7 @@ import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/reminders_provider.dart';
+import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
@@ -24,12 +25,16 @@ import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_pickers.dart';
 
 class QuickAddPage extends ConsumerStatefulWidget {
-  const QuickAddPage({super.key, this.contextDate});
+  const QuickAddPage({super.key, this.contextDate, this.asEvent = false});
 
   /// Capture context only. The date the user asks for is parsed from what they
   /// type; inheriting this one as a deadline would invent a fact they never
   /// expressed.
   final DateTime? contextDate;
+
+  /// §6.4: the entry decides the type — Widget +Todo / Widget +Event and the
+  /// new-todo / new-event links carry it. Natural language never flips it.
+  final bool asEvent;
 
   @override
   ConsumerState<QuickAddPage> createState() => _QuickAddPageState();
@@ -44,6 +49,20 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
   int? _reminderMinutes;
   DateTime? _pickedStart;
   Duration? _pickedDuration;
+  late bool _asEvent = widget.asEvent;
+
+  /// Values the user accepted from the parsed suggestion. Nothing parsed is
+  /// written until one of these is set or the manual picker is used.
+  DateTime? _acceptedDue;
+  DateTime? _acceptedStart;
+  Duration? _acceptedDuration;
+  bool _suggestionIgnored = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _asEvent = widget.asEvent;
+  }
 
   @override
   void dispose() {
@@ -87,12 +106,96 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
   Future<void> _save() async {
     final draft = _draft();
     if (_controller.text.trim().isEmpty || _saving) return;
-    if ((_pickedStart ?? draft.start) != null) {
+    if (_asEvent) {
       await _saveEvent(draft);
       return;
     }
     await _saveTodo(draft);
   }
+
+  /// §6.4: the entry's default is a real default, not a hint the parser may
+  /// override. A +Event near now starts in the next half hour; anything on
+  /// another day starts at 09:00.
+  DateTime _eventDefaultStart() {
+    final now = DateTime.now();
+    final day = widget.contextDate;
+    if (day == null ||
+        (day.year == now.year &&
+            day.month == now.month &&
+            day.day == now.day)) {
+      final minutes = now.minute < 30 ? 30 : 60;
+      return DateTime(
+        now.year,
+        now.month,
+        now.day,
+        now.hour,
+      ).add(Duration(minutes: minutes));
+    }
+    return DateTime(day.year, day.month, day.day, 9);
+  }
+
+  DateTime? get _effectiveStart => _acceptedStart ?? _pickedStart;
+
+  bool get _suggestionAvailable {
+    if (_suggestionIgnored || _acceptedDue != null || _acceptedStart != null) {
+      return false;
+    }
+    final draft = _draft();
+    return draft.date != null || draft.start != null;
+  }
+
+  DateTime? _suggestedDate(_QuickAddDraft draft) => draft.start ?? draft.date;
+
+  /// "Set as due" — the parsed moment becomes the deadline, including its
+  /// clock only when the user actually typed one.
+  void _acceptDue() {
+    final date = _suggestedDate(_draft());
+    if (date == null) return;
+    setState(() => _acceptedDue = date);
+  }
+
+  /// "Schedule time" — the parsed moment becomes a TaskAllocation. A
+  /// date-only phrase gets the product's 09:00–10:00 default on that day.
+  void _acceptSchedule() {
+    final draft = _draft();
+    final start =
+        draft.start ??
+        (draft.date == null
+            ? null
+            : DateTime(
+                draft.date!.year,
+                draft.date!.month,
+                draft.date!.day,
+                9,
+              ));
+    if (start == null) return;
+    setState(() {
+      _acceptedStart = start;
+      _acceptedDuration = draft.duration;
+    });
+  }
+
+  /// "Set as event time" — the only suggestion an Event accepts; it never
+  /// turns the capture into a task.
+  void _acceptEventTime() {
+    final draft = _draft();
+    final start =
+        draft.start ??
+        (draft.date == null
+            ? _eventDefaultStart()
+            : DateTime(
+                draft.date!.year,
+                draft.date!.month,
+                draft.date!.day,
+                9,
+              ));
+    setState(() {
+      _acceptedStart = start;
+      _acceptedDuration = draft.duration;
+    });
+  }
+
+  void _ignoreSuggestion() => setState(() => _suggestionIgnored = true);
 
   Future<void> _saveTodo(_QuickAddDraft draft) async {
     final text = _controller.text.trim();
@@ -114,11 +217,11 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
         return;
       }
       final summary = draft.title.isEmpty ? text : draft.title;
-      // A parsed time describes an Event, not a deadline. Saving the task
-      // alternative must not silently turn that time (or its date) into a due
-      // date; only a date-only capture becomes a deadline.
-      final timed = (_pickedStart ?? draft.start) != null;
-      final dueDate = timed ? null : draft.date;
+      // §6.6: only an accepted proposal is written. A parsed time that the
+      // user ignored stays in the input, not in the database.
+      final dueDate = _acceptedDue;
+      final acceptedStart = _acceptedStart;
+      final duration = _acceptedDuration ?? draft.duration;
       final reminder = _reminderMinutes;
       await RecordScope.run(ref.read(databaseProvider), (tx) async {
         final id = await ref.read(createTodoProvider)(
@@ -127,14 +230,25 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
           priority: 0,
           status: 'NEEDS-ACTION',
           dueDate: dueDate,
+          dueHasTime: dueDate == null
+              ? null
+              : (dueDate.hour != 0 || dueDate.minute != 0),
         );
+        if (acceptedStart != null) {
+          await ref.read(createTaskAllocationProvider)(
+            todoId: id,
+            startAt: acceptedStart,
+            endAt: acceptedStart.add(duration),
+          );
+        }
         // Reminders are written only when the user asked for one and there is
         // a real anchor to count back from.
-        if (reminder != null && reminder >= 0 && dueDate != null) {
+        final anchor = acceptedStart ?? dueDate;
+        if (reminder != null && reminder >= 0 && anchor != null) {
           await ref.read(createReminderProvider)(
             parentType: 'todo',
             parentId: id,
-            triggerTime: dueDate.subtract(Duration(minutes: reminder)),
+            triggerTime: anchor.subtract(Duration(minutes: reminder)),
           );
         }
       });
@@ -169,8 +283,10 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
         });
         return;
       }
-      final start = _pickedStart ?? draft.start!;
-      final duration = _pickedDuration ?? draft.duration;
+      // §6.4/§6.6: the entry type is explicit; an unaccepted parse never
+      // supplies the time. With no accepted time the entry default applies.
+      final start = _effectiveStart ?? _eventDefaultStart();
+      final duration = _acceptedDuration ?? _pickedDuration ?? draft.duration;
       final summary = draft.title.isEmpty ? text : draft.title;
       final reminder = _reminderMinutes;
       await RecordScope.run(ref.read(databaseProvider), (tx) async {
@@ -210,18 +326,16 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
     if (picked == null || !mounted) return;
     setState(() {
       _pickedStart = picked;
+      _acceptedStart = picked;
       _pickedDuration = _pickedDuration ?? draft.duration;
+      _acceptedDuration = _acceptedDuration ?? draft.duration;
     });
   }
 
   Future<void> _pickCalendar(List<Calendar> calendars) async {
     // One picker for the whole app: it opens even with a single calendar and
     // can create a new one without leaving the sheet.
-    final picked = await pickCalendar(
-      context,
-      ref,
-      selectedId: _calendarId,
-    );
+    final picked = await pickCalendar(context, ref, selectedId: _calendarId);
     if (picked == null || !mounted) return;
     setState(() => _calendarId = picked);
   }
@@ -275,8 +389,9 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
     final draft = _draft();
     final calendars = ref.watch(calendarsProvider).valueOrNull ?? const [];
     final calendar = _calendarFor(calendars, draft);
-    final start = _pickedStart ?? draft.start;
-    final duration = _pickedDuration ?? draft.duration;
+    final start = _effectiveStart ?? (_asEvent ? _eventDefaultStart() : null);
+    final due = _acceptedDue;
+    final duration = _acceptedDuration ?? _pickedDuration ?? draft.duration;
     final hasText = _controller.text.trim().isNotEmpty;
     // The sheet only has something to float over when it was pushed from a
     // page. A cold start from the widget deep link arrives with an empty
@@ -288,9 +403,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
       return Scaffold(
         backgroundColor: backdrop,
         body: CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.escape): _close,
-          },
+          bindings: {const SingleActivator(LogicalKeyboardKey.escape): _close},
           child: Focus(
             child: Stack(
               fit: StackFit.expand,
@@ -326,17 +439,28 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
                           padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
                           child: _input(context, l, 18),
                         ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                          child: _kindSwitcher(l),
+                        ),
                         if (_error != null) _errorText(l),
                         if (hasText)
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                            child: _suggestionRow(l, draft),
+                          ),
+                        if (hasText)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
                             child: _card(
                               context,
                               l,
                               draft,
-                              start,
-                              duration,
-                              calendar,
+                              asEvent: _asEvent,
+                              start: start,
+                              due: due,
+                              duration: duration,
+                              calendar: calendar,
                               desktop: true,
                             ),
                           )
@@ -419,6 +543,15 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
                             children: [
                               _input(context, l, 15),
                               if (_error != null) _errorText(l),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: _kindSwitcher(l),
+                              ),
+                              if (hasText)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: _suggestionRow(l, draft),
+                                ),
                               if (hasText)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 10),
@@ -426,9 +559,11 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
                                     context,
                                     l,
                                     draft,
-                                    start,
-                                    duration,
-                                    calendar,
+                                    asEvent: _asEvent,
+                                    start: start,
+                                    due: due,
+                                    duration: duration,
+                                    calendar: calendar,
                                     desktop: false,
                                   ),
                                 ),
@@ -450,17 +585,6 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
                                 expand: true,
                                 loading: _saving,
                                 onPressed: _saving ? null : _save,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: DsButton(
-                                label: l.quickAddTodo,
-                                tone: DsButtonTone.secondary,
-                                expand: true,
-                                onPressed: _saving
-                                    ? null
-                                    : () => _saveTodo(_draft()),
                               ),
                             ),
                           ],
@@ -566,6 +690,10 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
       onChanged: (_) => setState(() {
         _pickedStart = null;
         _pickedDuration = null;
+        _acceptedDue = null;
+        _acceptedStart = null;
+        _acceptedDuration = null;
+        _suggestionIgnored = false;
       }),
       decoration: InputDecoration(
         hintText: l.quickCreateHint,
@@ -575,10 +703,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
         contentPadding: EdgeInsets.zero,
-        hintStyle: AppTypography.body.copyWith(
-          color: ds.faint,
-          fontSize: size,
-        ),
+        hintStyle: AppTypography.body.copyWith(color: ds.faint, fontSize: size),
       ),
     );
     if (desktop) return field;
@@ -605,23 +730,104 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
     );
   }
 
+  /// §6.4: the capture type is chosen, not inferred. Switching keeps the
+  /// typed text and whatever the user already accepted.
+  Widget _kindSwitcher(AppLocalizations l) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: DsSegmented<bool>(
+        selected: _asEvent,
+        onSelected: (value) => setState(() => _asEvent = value),
+        options: [
+          DsSegmentOption(false, l.todos),
+          DsSegmentOption(true, l.events),
+        ],
+      ),
+    );
+  }
+
+  /// §6.6: the parser only proposes. A date/time is written when the user
+  /// picks one of these verbs ("set as due" and "schedule" stay distinct for a
+  /// Todo; an Event only offers "set as event time"), or dismisses the row.
+  Widget _suggestionRow(AppLocalizations l, _QuickAddDraft draft) {
+    if (!_suggestionAvailable) return const SizedBox.shrink();
+    final ds = context.ds;
+    return Container(
+      key: const ValueKey('quick-add-suggestion'),
+      padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+      decoration: BoxDecoration(
+        color: ds.primarySoft,
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (_asEvent)
+            DsButton(
+              key: const ValueKey('quick-add-set-event-time'),
+              label: l.setAsEventTime,
+              tone: DsButtonTone.secondary,
+              small: true,
+              onPressed: _acceptEventTime,
+            )
+          else ...[
+            DsButton(
+              key: const ValueKey('quick-add-set-due'),
+              label: l.setAsDue,
+              tone: DsButtonTone.secondary,
+              small: true,
+              onPressed: _acceptDue,
+            ),
+            DsButton(
+              key: const ValueKey('quick-add-schedule'),
+              label: l.scheduleTime,
+              tone: DsButtonTone.secondary,
+              small: true,
+              onPressed: _acceptSchedule,
+            ),
+          ],
+          TextButton(
+            key: const ValueKey('quick-add-ignore-suggestion'),
+            onPressed: _ignoreSuggestion,
+            style: TextButton.styleFrom(
+              foregroundColor: ds.ink2,
+              minimumSize: const Size(0, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              l.ignoreSuggestion,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                fontFamilyFallback: AppTypography.fallback,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _card(
     BuildContext context,
     AppLocalizations l,
-    _QuickAddDraft draft,
-    DateTime? start,
-    Duration duration,
-    Calendar? calendar, {
+    _QuickAddDraft draft, {
+    required bool asEvent,
+    required DateTime? start,
+    required DateTime? due,
+    required Duration duration,
+    required Calendar? calendar,
     required bool desktop,
   }) {
     final ds = context.ds;
     final accent = calendar == null
         ? ds.work
         : ColorUtils.parseHex(calendar.color);
-    final event = start != null;
-    final day = event
-        ? DateTime(start.year, start.month, start.day)
-        : draft.date;
+    final event = asEvent;
+    final day = event ? DateTime(start!.year, start.month, start.day) : due;
     final main = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -630,10 +836,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
           children: [
             Text(
               event ? l.events : l.todos,
-              style: AppTypography.small.copyWith(
-                color: ds.ink3,
-                fontSize: 11,
-              ),
+              style: AppTypography.small.copyWith(color: ds.ink3, fontSize: 11),
             ),
             if (event) ...[
               Text(
@@ -665,7 +868,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
               children: [
                 TextSpan(
                   text:
-                      '${DateFormatters.formatTime(start)} – '
+                      '${DateFormatters.formatTime(start!)} – '
                       '${DateFormatters.formatTime(start.add(duration))}',
                 ),
                 TextSpan(
@@ -705,10 +908,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
             '${l.todos} · ${l.noDueDate}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: AppTypography.small.copyWith(
-              color: ds.ink3,
-              fontSize: 11,
-            ),
+            style: AppTypography.small.copyWith(color: ds.ink3, fontSize: 11),
           ),
         ],
         const SizedBox(height: 8),
@@ -789,7 +989,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
                 child: _mobileField(
                   context,
                   l.executionWhen,
-                  event ? DateFormatters.formatTime(start) : l.notSet,
+                  event ? DateFormatters.formatTime(start!) : l.notSet,
                   () => _pickTime(draft),
                 ),
               ),
@@ -799,7 +999,9 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
                   context,
                   l.calendar,
                   calendar?.name ?? l.noCalendar,
-                  () => _pickCalendar(ref.read(calendarsProvider).valueOrNull ?? const []),
+                  () => _pickCalendar(
+                    ref.read(calendarsProvider).valueOrNull ?? const [],
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
@@ -840,7 +1042,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
                         _field(
                           context,
                           l.executionWhen,
-                          event ? DateFormatters.formatTime(start) : l.notSet,
+                          event ? DateFormatters.formatTime(start!) : l.notSet,
                           () => _pickTime(draft),
                           focused: true,
                         ),
@@ -867,10 +1069,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
               ],
             ),
           )
-        : Padding(
-            padding: const EdgeInsets.all(12),
-            child: main,
-          );
+        : Padding(padding: const EdgeInsets.all(12), child: main);
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadii.md),
@@ -956,10 +1155,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
           children: [
             Text(
               label,
-              style: AppTypography.small.copyWith(
-                color: fg,
-                fontSize: 11,
-              ),
+              style: AppTypography.small.copyWith(color: fg, fontSize: 11),
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -981,10 +1177,7 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
     );
   }
 
-  Widget _footer(
-    BuildContext context,
-    AppLocalizations l,
-  ) {
+  Widget _footer(BuildContext context, AppLocalizations l) {
     final ds = context.ds;
     return Container(
       height: 58,
@@ -1000,13 +1193,6 @@ class _QuickAddPageState extends ConsumerState<QuickAddPage> {
             small: true,
             loading: _saving,
             onPressed: _saving ? null : _save,
-          ),
-          const SizedBox(width: 10),
-          DsButton(
-            label: l.addTodoShort,
-            tone: DsButtonTone.secondary,
-            small: true,
-            onPressed: _saving ? null : () => _saveTodo(_draft()),
           ),
           const Spacer(),
           const DsKeyCap('esc'),
@@ -1093,9 +1279,7 @@ _QuickAddDraft _parseQuickAdd(String raw, DateTime now) {
     duration = const Duration(minutes: 30);
     work = work.replaceFirst(halfHour.group(0)!, ' ');
   } else {
-    final hours = RegExp(
-      r'(\d+(?:\.\d+)?)\s*(?:个)?\s*小时',
-    ).firstMatch(work);
+    final hours = RegExp(r'(\d+(?:\.\d+)?)\s*(?:个)?\s*小时').firstMatch(work);
     if (hours != null) {
       final value = double.tryParse(hours.group(1) ?? '');
       if (value != null && value > 0) {
@@ -1116,9 +1300,7 @@ _QuickAddDraft _parseQuickAdd(String raw, DateTime now) {
 
   var date = DateTime(now.year, now.month, now.day);
   var hasDate = false;
-  final explicitDate = RegExp(
-    r'(\d{4})-(\d{1,2})-(\d{1,2})',
-  ).firstMatch(work);
+  final explicitDate = RegExp(r'(\d{4})-(\d{1,2})-(\d{1,2})').firstMatch(work);
   if (explicitDate != null) {
     date = DateTime(
       int.parse(explicitDate.group(1)!),
@@ -1153,14 +1335,11 @@ _QuickAddDraft _parseQuickAdd(String raw, DateTime now) {
       hasDate = true;
       work = work.replaceAll(RegExp('今天|今日'), ' ');
     } else {
-      final weekday = RegExp(
-        r'(下)?(?:周|星期)([一二三四五六日天])',
-      ).firstMatch(work);
+      final weekday = RegExp(r'(下)?(?:周|星期)([一二三四五六日天])').firstMatch(work);
       if (weekday != null) {
         const names = ['一', '二', '三', '四', '五', '六', '日'];
-        final target = names.indexOf(
-              weekday.group(2) == '天' ? '日' : weekday.group(2)!,
-            ) +
+        final target =
+            names.indexOf(weekday.group(2) == '天' ? '日' : weekday.group(2)!) +
             1;
         var delta = (target - date.weekday + 7) % 7;
         if (weekday.group(1) != null) {
@@ -1193,8 +1372,7 @@ _QuickAddDraft _parseQuickAdd(String raw, DateTime now) {
       if (rest == '半') {
         minute = 30;
       } else if (rest != null && rest.isNotEmpty) {
-        minute =
-            _number(rest.replaceAll('分', '')) ?? 0;
+        minute = _number(rest.replaceAll('分', '')) ?? 0;
       }
       hasTime = true;
       work = work.replaceFirst(clock.group(0)!, ' ');
@@ -1214,9 +1392,7 @@ _QuickAddDraft _parseQuickAdd(String raw, DateTime now) {
   }
 
   final participants = <String>[];
-  for (final match in RegExp(
-    r'(?:和|跟|与)([一-龥]{1,6})',
-  ).allMatches(work)) {
+  for (final match in RegExp(r'(?:和|跟|与)([一-龥]{1,6})').allMatches(work)) {
     final rawName = match.group(1) ?? '';
     final name = rawName.replaceFirst(
       RegExp('(开会|吃饭|讨论|见面|电话|聊天|碰面|午餐|晚餐|散步|运动|出差)\$'),

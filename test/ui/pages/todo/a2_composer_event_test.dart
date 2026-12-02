@@ -244,12 +244,23 @@ void main() {
       'Conference',
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
+    // §5.7: All-day lives inside the one Event Time surface.
+    await tester.tap(find.byKey(const ValueKey('a2-composer-event-time')));
+    await _settle(tester);
     await tester.tap(find.byType(Switch));
+    await _settle(tester);
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
 
     // The promise on the button names the inclusive end day — the day the
     // row covers — not the exclusive midnight it is stored as.
-    expect(find.textContaining('10/17 · All day'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('a2-composer-event-time')),
+        matching: find.textContaining('10/17 · All day'),
+      ),
+      findsOneWidget,
+    );
     expect(find.textContaining('10/18 · All day'), findsNothing);
 
     await tester.tap(find.byType(FilledButton));
@@ -366,7 +377,12 @@ void main() {
     await _settle(tester);
 
     // Event draft: an all-day event.
+    // §5.7: All-day lives inside the one Event Time surface.
+    await tester.tap(find.byKey(const ValueKey('a2-composer-event-time')));
+    await _settle(tester);
     await tester.tap(find.byType(Switch));
+    await _settle(tester);
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
     expect(find.byKey(const ValueKey('a2-composer-location')), findsOneWidget);
 
@@ -380,31 +396,19 @@ void main() {
     // Back to event: all-day is still on and the chosen range survived.
     await tester.tap(find.text('Events').last);
     await _settle(tester);
-    expect(find.byType(Switch), findsOneWidget);
-    expect(
-      tester.widget<Switch>(find.byType(Switch)).value,
-      isTrue,
-      reason: 'the event draft must survive a round trip through todo',
-    );
+    // §6.5: the all-day choice survives the round trip and is reflected in
+    // the one time row (the switch itself now lives in the picker surface).
+    expect(find.textContaining('All day'), findsOneWidget);
     expect(find.textContaining('14:00'), findsNothing);
-    expect(
-      tester.widget<Switch>(find.byType(Switch)).value,
-      isTrue,
-      reason: 'the all-day choice must survive the round trip',
-    );
 
     await _unmount(tester);
   });
-  testWidgets('a tag picked in the expansion lands on the row', (
-    tester,
-  ) async {
+  testWidgets('a tag picked in the expansion lands on the row', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await db
-        .into(db.tags)
-        .insert(TagsCompanion.insert(name: 'Deep work'));
+    await db.into(db.tags).insert(TagsCompanion.insert(name: 'Deep work'));
     await tester.pumpWidget(
       _app(
         db,
@@ -503,11 +507,22 @@ void main() {
       'Offsite',
     );
     await tester.pump();
+    // §5.7: All-day lives inside the one Event Time surface.
+    await tester.tap(find.byKey(const ValueKey('a2-composer-event-time')));
+    await _settle(tester);
     await tester.tap(find.byType(Switch));
+    await _settle(tester);
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
     // Same-day all-day event: the promise names one day, stored as the next
     // midnight, so the last day it covers is the start day itself.
-    expect(find.textContaining('10/17 · All day'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('a2-composer-event-time')),
+        matching: find.textContaining('10/17 · All day'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byType(FilledButton));
     await _settle(tester);
@@ -517,5 +532,4 @@ void main() {
 
     await _unmount(tester);
   });
-
 }

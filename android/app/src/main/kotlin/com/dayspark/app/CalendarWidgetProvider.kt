@@ -84,12 +84,17 @@ class CalendarWidgetProvider : AppWidgetProvider() {
       val snapshot = WidgetSnapshot.read(context)
       val ui = snapshot?.ui()
       val theme = snapshot?.theme()
-      val height = WidgetSupport.dimensionsOf(manager, appWidgetId).second
-      val large = WidgetSupport.calendarIsLarge(height)
-      val layout = if (large) {
-        R.layout.widget_calendar_large
-      } else {
-        R.layout.widget_calendar_medium
+      val (widgetWidth, widgetHeight) =
+        WidgetSupport.dimensionsOf(manager, appWidgetId)
+      val height = widgetHeight
+      // §20.2: a 2-column pin is Calendar · Small. It gets the selected day
+      // and its nearest items, never a compressed month grid.
+      val small = widgetWidth in 1..219
+      val large = !small && WidgetSupport.calendarIsLarge(height)
+      val layout = when {
+        small -> R.layout.widget_calendar_small
+        large -> R.layout.widget_calendar_large
+        else -> R.layout.widget_calendar_medium
       }
       val views = RemoteViews(context.packageName, layout)
       WidgetSupport.applyRoot(context, views, R.id.calendar_root, theme)
@@ -143,7 +148,7 @@ class CalendarWidgetProvider : AppWidgetProvider() {
       } else {
         emptyMap()
       }
-      val compact = !large && height > 0 && height < 230
+      val compact = !large && !small && height > 0 && height < 230
       val dayMode = compact && state.calendarMode == "day"
 
       views.setTextViewText(R.id.calendar_title, WidgetSupport.monthTitle(year, monthNumber))
@@ -262,10 +267,10 @@ class CalendarWidgetProvider : AppWidgetProvider() {
         row++
       }
 
-      val dayBarVisible = dayMode
+      val dayBarVisible = dayMode || small
       views.setViewVisibility(
         R.id.calendar_month_page,
-        if (dayMode) View.GONE else View.VISIBLE,
+        if (dayMode || small) View.GONE else View.VISIBLE,
       )
       if (large) {
         views.setViewVisibility(R.id.calendar_day_bar, View.GONE)
@@ -275,19 +280,24 @@ class CalendarWidgetProvider : AppWidgetProvider() {
           if (dayBarVisible) View.VISIBLE else View.GONE,
         )
         if (dayBarVisible) {
-          val back = WidgetSupport.stateIntent(
-            context,
-            appWidgetId,
-            WidgetActionReceiver.ACTION_SET_CALENDAR_MODE,
-            WidgetActionReceiver.EXTRA_CALENDAR_MODE,
-            "month",
-          )
-          views.setTextViewText(
-            R.id.calendar_back_month,
-            "‹ ${ui?.backToMonth ?: context.getString(R.string.widget_back_to_month)}",
-          )
-          WidgetSupport.textColor(views, R.id.calendar_back_month, theme, "accent", accent)
-          views.setOnClickPendingIntent(R.id.calendar_back_month, back)
+          if (small) {
+            // Small has no room for a second navigation affordance.
+            views.setViewVisibility(R.id.calendar_back_month, View.GONE)
+          } else {
+            val back = WidgetSupport.stateIntent(
+              context,
+              appWidgetId,
+              WidgetActionReceiver.ACTION_SET_CALENDAR_MODE,
+              WidgetActionReceiver.EXTRA_CALENDAR_MODE,
+              "month",
+            )
+            views.setTextViewText(
+              R.id.calendar_back_month,
+              "‹ ${ui?.backToMonth ?: context.getString(R.string.widget_back_to_month)}",
+            )
+            WidgetSupport.textColor(views, R.id.calendar_back_month, theme, "accent", accent)
+            views.setOnClickPendingIntent(R.id.calendar_back_month, back)
+          }
           views.setTextViewText(
             R.id.calendar_day_title,
             WidgetSupport.formatDayTitle(selectedIso) + staleSuffix,
@@ -296,7 +306,7 @@ class CalendarWidgetProvider : AppWidgetProvider() {
         }
       }
 
-      val showSummaryTitle = !dayMode
+      val showSummaryTitle = !dayMode && !small
       views.setViewVisibility(
         R.id.calendar_summary_title,
         if (showSummaryTitle) View.VISIBLE else View.GONE,
@@ -307,10 +317,10 @@ class CalendarWidgetProvider : AppWidgetProvider() {
       val dayMark = marks[selectedDay]
       // Exactly the rows the card can hold: the old nominal 2/6 rows were added
       // regardless and the overflow was silently clipped by the launcher.
-      val maxRows = if (dayMode) {
-        WidgetSupport.calendarDayRows(height)
-      } else {
-        WidgetSupport.calendarSummaryRows(height, cellDp, weekRows, large)
+      val maxRows = when {
+        small -> 2
+        dayMode -> WidgetSupport.calendarDayRows(height)
+        else -> WidgetSupport.calendarSummaryRows(height, cellDp, weekRows, large)
       }
       val showEmpty = dayMark == null || dayMark.items.isEmpty()
       if (!dayMode) {
