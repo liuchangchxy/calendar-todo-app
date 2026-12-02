@@ -379,6 +379,47 @@ void main() {
     await tester.pump(Duration.zero);
   });
 
+  testWidgets('returning to the time grid keeps the scroll position', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final page = A2CalendarPage(
+      events: const <CalendaEventAdapter>[],
+      allocations: const [],
+      deadlines: const [],
+    );
+    await tester.pumpWidget(_app(page, db: db));
+    await _settle(tester);
+
+    final scrollFinder = find.byType(SingleChildScrollView);
+    final controller = tester
+        .widget<SingleChildScrollView>(scrollFinder)
+        .controller!;
+    await tester.drag(scrollFinder, const Offset(0, -260));
+    await _settle(tester);
+    final scrolled = controller.offset;
+    expect(scrolled, greaterThan(300));
+
+    // Leaving Calendar for a detail unmounts the grid. Coming back to the
+    // same range must land where the reader was, not at 08:00 (§4.2/§22.1).
+    await tester.pumpWidget(_app(const SizedBox.shrink(), db: db));
+    await _settle(tester);
+    await tester.pumpWidget(_app(page, db: db));
+    await _settle(tester);
+
+    final restored = tester
+        .widget<SingleChildScrollView>(find.byType(SingleChildScrollView))
+        .controller!
+        .offset;
+    expect(restored, closeTo(scrolled, 1));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
   testWidgets('an item before 08:00 pulls the viewport above itself', (
     tester,
   ) async {
