@@ -142,10 +142,7 @@ void main() {
 
     // §5.7: the form carries one time row that opens the one Event Time
     // surface; it no longer prints separate Start/End boundary rows.
-    expect(
-      find.byKey(const ValueKey('event-form-time')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('event-form-time')), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Description'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Location'), findsOneWidget);
     expect(find.text('Save'), findsOneWidget);

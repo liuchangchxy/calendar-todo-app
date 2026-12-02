@@ -136,9 +136,7 @@ void main() {
     // reachable through the weak entry, not inserted into the timeline as if
     // it had a time.
     expect(find.text('Book the flights'), findsNothing);
-    final unplannedEntry = find.byKey(
-      const ValueKey('today-unplanned-entry'),
-    );
+    final unplannedEntry = find.byKey(const ValueKey('today-unplanned-entry'));
     expect(unplannedEntry, findsOneWidget);
     await tester.tap(unplannedEntry);
     await settle(tester);
@@ -191,7 +189,9 @@ void main() {
     await settle(tester);
     await tester.tap(
       find.byKey(
-        ValueKey('month-day-${otherDay.year}-${otherDay.month}-${otherDay.day}'),
+        ValueKey(
+          'month-day-${otherDay.year}-${otherDay.month}-${otherDay.day}',
+        ),
       ),
     );
     await settle(tester);
