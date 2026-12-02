@@ -54,7 +54,11 @@ Future<void> _seed(ProviderContainer container, AppDatabase db) async {
     summary: title,
     priority: priority,
     status: status,
+    // §5.5: the fixtures below pass clocked deadlines; without the explicit
+    // kind the writer stores them at midnight, and a 09:00 start of a
+    // recurring series would then sit after its own deadline.
     dueDate: due,
+    dueHasTime: due != null && (due.hour != 0 || due.minute != 0),
   );
   await todo(
     '续签 dayspark.dev 域名',
@@ -84,6 +88,7 @@ Future<void> _seed(ProviderContainer container, AppDatabase db) async {
     status: 'NEEDS-ACTION',
     startDate: anchor,
     dueDate: at(18),
+    dueHasTime: true,
     recurrenceSpec: RecurrenceSpec.parse(
       anchor: RecurrenceAnchor(
         source: RecurrenceAnchorSource.start,
