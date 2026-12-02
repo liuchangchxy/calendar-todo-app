@@ -1,9 +1,10 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import 'package:dayspark/core/theme/app_colors.dart';
 import 'package:dayspark/core/theme/app_theme.dart';
@@ -22,6 +23,7 @@ import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/ui/design/ds.dart';
+import 'package:dayspark/ui/design/r9.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'package:dayspark/domain/providers/tags_provider.dart';
 import 'package:dayspark/domain/providers/attachments_provider.dart';
@@ -66,14 +68,29 @@ Future<void> showA2Composer(
     initialEnd: initialEnd,
     initialKind: todo == null ? initialKind : ComposerKind.todo,
   );
-  // Desktop keeps its own overlay language: a centred dialog, not a phone
-  // sheet stretched across the window. The composer chooses its chrome from
-  // the same breakpoint, so the two calls cannot disagree.
+  // Desktop keeps its own overlay language: the prototype's draft card sits
+  // at the bottom centre of the page — 680px, above the bar it replaced, with
+  // the page still visible behind it — rather than a centred dialog. The
+  // composer chooses its chrome from the same breakpoint, so the two calls
+  // cannot disagree.
+  //
+  // A modal barrier would be a second scrim over the page for a surface that
+  // is deliberately anchored to the bottom bar; the shell draws its own scrim
+  // and the draft keeps the page's paper around it. Dismissing outside is
+  // still a cancel, which must keep the draft (§6.7).
   if (isWorkspaceLayout(context)) {
-    return showDialog<void>(
+    return showGeneralDialog<void>(
       context: context,
-      barrierColor: Theme.of(context).extension<DsColors>()?.scrim,
-      builder: (_) => composer,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 160),
+      pageBuilder: (dialogContext, animation, secondaryAnimation) {
+        return const SizedBox.shrink();
+      },
+      transitionBuilder: (dialogContext, animation, secondaryAnimation, child) {
+        return composer;
+      },
     );
   }
   return showModalBottomSheet<void>(
@@ -223,6 +240,10 @@ class A2ComposerSheet extends ConsumerStatefulWidget {
 
 class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
   late final TextEditingController _title;
+
+  /// Owns Enter on the title field. A multiline TextField does not expose
+  /// "submit", so the key is handled on the Focus attached to it.
+  late final FocusNode _titleFocus;
   late final TextEditingController _location;
   DateTime? _due;
 
@@ -357,6 +378,12 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     super.initState();
     _draftStore = ref.read(composerDraftProvider.notifier);
     _title = TextEditingController();
+    // Scoped to the title field: the IME composing state lives on this
+    // controller, and Enter must only create when no candidate is open.
+    _titleFocus = FocusNode(
+      debugLabel: 'a2-composer-title',
+      onKeyEvent: _onTitleKey,
+    );
     _location = TextEditingController();
     _notes = TextEditingController();
     _boundTodo = widget.todo;
@@ -491,6 +518,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       final draft = _snapshot();
       Future.microtask(() => _draftStore.keep(draft));
     }
+    _titleFocus.dispose();
     _title.dispose();
     _location.dispose();
     _notes.dispose();
@@ -550,13 +578,6 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     });
   }
 
-  /// Clears the deadline and its kind together — a kind without a date is
-  /// the exact ambiguity this model exists to remove.
-  void _clearDue() => setState(() {
-    _due = null;
-    _dueHasTime = null;
-  });
-
   Future<void> _pickCustomSlot() async {
     final picked = await showSchedulePicker(
       context,
@@ -614,6 +635,8 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     );
     if (picked == null || !mounted) return;
     if (picked.offset == null) {
+      // The picker renders the empty choice as "No reminder"; the state it
+      // writes is the same empty set the sheet started with.
       _setReminderOffsets(const []);
       return;
     }
@@ -700,19 +723,31 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
   /// and the spec forbids a second Full Form outright.
   void _toggleMore() => setState(() => _moreOpen = !_moreOpen);
 
-  /// The reminder row's value: one row, one alarm (§6.5). The list is kept so
-  /// the domain's multi-reminder shape can grow without a second control.
-  String _reminderValue(AppLocalizations l) {
-    final first = _reminderOffsets.isEmpty ? null : _reminderOffsets.first;
-    if (first == null) return l.remindNone;
-    if (first == Duration.zero) return l.remindOnTime;
-    return l.remindMinutesBefore(first.inMinutes);
-  }
-
   void _toast(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// The draft's promise is literal: the footer says Enter creates. In a
+  /// multiline title field Enter would otherwise insert a newline, so it is
+  /// handled here — except while an IME is composing, where Enter commits the
+  /// candidate and must never create anything (the prototype's U74 rule).
+  KeyEventResult _onTitleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final enter =
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (!enter) return KeyEventResult.ignored;
+    final composing = _title.value.composing.isValid;
+    if (composing) return KeyEventResult.ignored;
+    if (HardwareKeyboard.instance.isShiftPressed) return KeyEventResult.ignored;
+    if (_canSave) {
+      unawaited(_save());
+    } else if (_title.text.trim().isEmpty) {
+      _toast(AppLocalizations.of(context)!.composerNeedTitle);
+    }
+    return KeyEventResult.handled;
   }
 
   Future<void> _save() async {
@@ -1104,97 +1139,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     final l = AppLocalizations.of(context)!;
     final ds = context.ds;
     final desktop = isWorkspaceLayout(context);
-    final dateText = DateFormat.MMMd(
-      Localizations.localeOf(context).toString(),
-    ).format(widget.contextDate);
-    final weekday = DateFormat.E(
-      Localizations.localeOf(context).toString(),
-    ).format(widget.contextDate);
     final calendars = ref.watch(calendarsProvider).valueOrNull ?? const [];
-    String? calendarName;
-    for (final calendar in calendars) {
-      if (calendar.id == (_calendarId ?? defaultCalendarIdOf(calendars))) {
-        calendarName = calendar.name;
-      }
-    }
-    final fields = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_restoredDraft) ...[
-          _draftBanner(ds, l),
-          const SizedBox(height: 10),
-        ],
-        // The schedule/create switch only exists where both readings are
-        // possible: a sheet that already carries a task can schedule it or
-        // branch into a new one. A fresh sheet switches object kind instead.
-        if (widget.todo != null) ...[
-          _modeSwitcher(l),
-          const SizedBox(height: 10),
-        ] else ...[
-          _kindSwitcher(l),
-          const SizedBox(height: 10),
-        ],
-        _titleField(ds, l),
-        if (_scheduling) ...[const SizedBox(height: 6), _boundNote(ds, l)],
-        const SizedBox(height: 10),
-        if (_creatingEvent) ...[
-          _eventTimeField(ds, l),
-        ] else ...[
-          _fieldPair(ds, l),
-          if (_planOpen) ...[const SizedBox(height: 8), _slotChips(ds, l)],
-          const SizedBox(height: 6),
-          _hintLine(ds, l),
-        ],
-        const SizedBox(height: 8),
-        if (!_scheduling) ...[
-          _subRow(
-            ds,
-            l.reminder,
-            _reminderValue(l),
-            key: const ValueKey('a2-composer-reminder'),
-            onTap: _pickReminder,
-          ),
-          _subRow(
-            ds,
-            l.calendarField,
-            calendarName ??
-                (calendars.isEmpty
-                    ? ''
-                    : defaultCalendarOf(calendars)?.name ?? ''),
-            key: const ValueKey('a2-composer-calendar'),
-            strong: calendarName != null,
-            onTap: _pickCalendar,
-          ),
-          if (!_creatingEvent)
-            _subRow(
-              ds,
-              l.priority,
-              switch (_priority) {
-                1 => l.priorityHigh,
-                5 => l.priorityMedium,
-                9 => l.priorityLow,
-                _ => l.priorityNone,
-              },
-              key: const ValueKey('a2-composer-priority'),
-              onTap: _pickPriority,
-            ),
-          _subRow(
-            ds,
-            _moreOpen ? l.composerDetails : l.composerMore,
-            _moreOpen ? l.notes : l.composerOptional,
-            key: const ValueKey('a2-composer-more'),
-            last: !_moreOpen,
-            onTap: _toggleMore,
-          ),
-          if (_moreOpen) _moreFields(ds, l, calendars),
-        ],
-        if (_creatingEvent) ...[
-          const SizedBox(height: 8),
-          _locationField(ds, l),
-        ],
-        const SizedBox(height: 12),
-      ],
-    );
     final shortcuts = <ShortcutActivator, VoidCallback>{
       // Escape is the desktop way out of a sheet. The create field already
       // owns focus; scheduling mode has no field, so the wrapper takes it.
@@ -1203,33 +1148,42 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     };
 
     if (desktop) {
-      // DsDialog owns the 560px width, the content-height cap and the modal
-      // route's focus scope (Tab cannot reach the page behind it). Keeping the
-      // fields in one Column also fixes the Tab order: title, deadline, plan,
-      // secondary rows, then the actions.
+      // The prototype's draft card: 680px, anchored to the bottom centre over
+      // the bar it replaced, with the page still visible around it. It is a
+      // draft, not a dialog — no title row, no 50px field rows. The kind
+      // switch, the title, the field chips, "更多" and the two actions are the
+      // whole surface, and the primary button names what it will write.
+      //
+      // A modal route still owns the focus scope, so Tab cannot wander into
+      // the page behind the draft, and Escape keeps the draft and closes.
       return CallbackShortcuts(
         bindings: shortcuts,
         child: Focus(
-          autofocus: _scheduling,
-          canRequestFocus: _scheduling,
-          skipTraversal: !_scheduling,
-          child: DsDialog(
-            title: _headline(l, dateText, weekday),
-            actions: [
-              _ellipsisButton(ds, l),
-              const Spacer(),
-              if (_writeFailed) ...[
-                Flexible(child: _writeFailureLabel(ds, l)),
-                const SizedBox(width: 8),
-              ],
-              _primaryButton(ds, l),
-            ],
-            child: fields,
+          autofocus: true,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: 26,
+                right: 26,
+                bottom: 18 + MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: R9Size.composerWidth,
+                ),
+                child: _desktopDraft(ds, l, calendars),
+              ),
+            ),
           ),
         ),
       );
     }
 
+    // The phone's draft is the same surface as the desktop's, one density
+    // step up: 16px title, 30px chips, 38px actions, and a sheet radius. The
+    // prototype's `m-cdraft` has no title row either — the kind switch, the
+    // input, the chips and the actions are the whole draft.
     return CallbackShortcuts(
       bindings: shortcuts,
       child: Focus(
@@ -1253,51 +1207,53 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 8),
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: ds.surface3,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 6, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 6, 0),
                   child: Row(
                     children: [
-                      Expanded(
-                        child: Text(
-                          _headline(l, dateText, weekday),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                            height: 1.4,
-                            color: ds.ink,
-                            fontFamilyFallback: AppTypography.fallback,
-                          ),
+                      if (widget.todo != null)
+                        _ModeSwitch(
+                          ds: ds,
+                          l: l,
+                          scheduling: _scheduling,
+                          onMode: _setMode,
+                        )
+                      else
+                        _DraftKindSwitch(
+                          ds: ds,
+                          l: l,
+                          kind: _kind,
+                          onKind: _setKind,
                         ),
+                      const Spacer(),
+                      _DraftIcon(
+                        key: const ValueKey('a2-composer-more'),
+                        icon: _moreOpen
+                            ? CupertinoIcons.chevron_down
+                            : CupertinoIcons.ellipsis,
+                        tooltip: _scheduling
+                            ? l.scheduleTodoDesc
+                            : l.composerMore,
+                        onPressed: _scheduling ? null : _toggleMore,
+                        mobile: true,
                       ),
-                      _SheetIcon(
+                      _DraftIcon(
                         icon: CupertinoIcons.xmark,
                         tooltip: l.cancel,
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        mobile: true,
                       ),
                     ],
                   ),
                 ),
                 Flexible(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-                    child: fields,
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                    child: _draftBody(ds, l, calendars, mobile: true),
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
                   decoration: BoxDecoration(
                     border: Border(top: BorderSide(color: ds.lineSoft)),
                   ),
@@ -1305,21 +1261,27 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
                     top: false,
                     child: Row(
                       children: [
-                        _ellipsisButton(ds, l),
+                        // The hint is the first thing to give way: the actions
+                        // must never be pushed off a 390px footer.
+                        Flexible(flex: 1, child: _draftHint(ds, l)),
                         const SizedBox(width: 8),
-                        Expanded(
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              if (_writeFailed) ...[
-                                Flexible(child: _writeFailureLabel(ds, l)),
-                                const SizedBox(width: 8),
-                              ],
-                              // The label names every value it will write, so
-                              // it can outgrow a phone's action row; shrink and
-                              // ellipsize instead of overflowing.
-                              Flexible(child: _primaryButton(ds, l)),
-                            ],
+                        if (_writeFailed) ...[
+                          Flexible(child: _writeFailureLabel(ds, l)),
+                          const SizedBox(width: 8),
+                        ],
+                        _DraftButton(
+                          label: l.cancel,
+                          height: 38,
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          flex: 2,
+                          child: _DraftButton(
+                            label: _primaryLabel(l),
+                            primary: true,
+                            height: 38,
+                            onPressed: _canSave ? _save : null,
                           ),
                         ),
                       ],
@@ -1334,34 +1296,346 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     );
   }
 
-  String _headline(AppLocalizations l, String dateText, String weekday) {
-    if (_creatingEvent) return '${l.newEvent} · $dateText';
-    if (!_scheduling) return '${l.newTodo} · $dateText';
-    return l.planToDate('$dateText · $weekday');
+  /// One reminder is named by its own offset ("On time", "10 minutes
+  /// before"); several become a count so the chip stays one line.
+  String _reminderValue(AppLocalizations l) {
+    final offsets = _reminderOffsets;
+    if (offsets.isEmpty) return l.reminder;
+    if (offsets.length > 1) return l.groupCountItems(offsets.length);
+    final offset = offsets.single;
+    if (offset == Duration.zero) return l.remindOnTime;
+    if (offset.inMinutes < 60) return l.remindMinutesBefore(offset.inMinutes);
+    if (offset.inHours < 24) return l.remindHoursBefore(offset.inHours);
+    return l.remindDaysBefore(offset.inDays);
   }
 
-  /// §6.5: "…" expands the rest of the same draft; it never leaves the sheet.
-  Widget _ellipsisButton(DsColors ds, AppLocalizations l) {
-    return Tooltip(
-      message: _scheduling ? l.scheduleTodoDesc : l.composerMore,
-      child: SizedBox(
-        height: 44,
-        child: TextButton(
-          onPressed: _scheduling ? null : _toggleMore,
-          style: TextButton.styleFrom(
-            foregroundColor: ds.primary,
-            disabledForegroundColor: ds.faint,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(6),
+  /// The draft's one body: banner, mode, title, the chip row that names every
+  /// field, the quick slots when the plan chip is open, the event's location,
+  /// and the expanded fields. Both platforms draw the same content; only the
+  /// metrics change.
+  Widget _draftBody(
+    DsColors ds,
+    AppLocalizations l,
+    List<Calendar> calendars, {
+    bool mobile = false,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_restoredDraft) ...[
+          _draftBanner(ds, l),
+          const SizedBox(height: 10),
+        ],
+        if (widget.todo != null) ...[
+          // The draft's kind switch becomes schedule/create for an existing
+          // task: both readings are possible, and the second would drop the
+          // bind. A second row above this switch was the old sheet's chrome.
+          const SizedBox(height: 2),
+        ],
+        _titleField(ds, l, mobile: mobile),
+        if (_scheduling) ...[const SizedBox(height: 6), _boundNote(ds, l)],
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: mobile ? 6 : 5,
+          runSpacing: mobile ? 6 : 5,
+          children: _draftChips(ds, l, calendars, mobile: mobile),
+        ),
+        if (_planOpen && !_creatingEvent) ...[
+          const SizedBox(height: 8),
+          _slotChips(ds, l),
+        ],
+        if (_creatingEvent) ...[
+          const SizedBox(height: 8),
+          _locationField(ds, l),
+        ],
+        if (_moreOpen) _moreFields(ds, l, calendars),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  /// The prototype's chip row. Each chip opens the field it names; a chip with
+  /// a value says the value. Scheduling an existing task only writes a slot,
+  /// so it shows only that chip.
+  List<Widget> _draftChips(
+    DsColors ds,
+    AppLocalizations l,
+    List<Calendar> calendars, {
+    bool mobile = false,
+  }) {
+    if (_scheduling) {
+      // Scheduling writes the slot and, when it moved, the deadline. The
+      // other chips would promise writes the save does not perform.
+      return [
+        _DraftChip(
+          key: const ValueKey('a2-composer-due'),
+          label: _due != null
+              ? '${l.deadline} ${_dueLabel(l)}'
+              : l.composerUnset,
+          icon: CupertinoIcons.flag,
+          active: _due != null,
+          mobile: mobile,
+          onTap: _pickDue,
+        ),
+        _DraftChip(
+          key: const ValueKey('a2-composer-plan'),
+          label: _start != null
+              ? _range(_start!, _end!, includeDate: true)
+              : l.composerNoSlot,
+          icon: CupertinoIcons.clock,
+          active: _start != null,
+          mobile: mobile,
+          onTap: () => setState(() => _planOpen = !_planOpen),
+        ),
+      ];
+    }
+
+    final chips = <Widget>[];
+    if (_creatingEvent) {
+      chips.add(
+        _DraftChip(
+          key: const ValueKey('a2-composer-event-time'),
+          label: _eventRangeText(l),
+          icon: CupertinoIcons.calendar,
+          active: true,
+          mobile: mobile,
+          onTap: _pickEventTime,
+        ),
+      );
+    } else {
+      chips.addAll([
+        _DraftChip(
+          key: const ValueKey('a2-composer-due'),
+          label: _due != null
+              ? '${l.deadline} ${_dueLabel(l)}'
+              : l.composerUnset,
+          icon: CupertinoIcons.flag,
+          active: _due != null,
+          mobile: mobile,
+          onTap: _pickDue,
+        ),
+        _DraftChip(
+          key: const ValueKey('a2-composer-plan'),
+          label: _start != null
+              ? _range(_start!, _end!, includeDate: true)
+              : l.composerNoSlot,
+          icon: CupertinoIcons.clock,
+          active: _start != null,
+          mobile: mobile,
+          onTap: () => setState(() => _planOpen = !_planOpen),
+        ),
+        _DraftChip(
+          key: const ValueKey('a2-composer-priority'),
+          label: switch (_priority) {
+            1 => l.priorityHigh,
+            5 => l.priorityMedium,
+            9 => l.priorityLow,
+            _ => l.priorityNone,
+          },
+          icon: CupertinoIcons.exclamationmark_triangle,
+          active: _priority > 0,
+          mobile: mobile,
+          onTap: _pickPriority,
+        ),
+        _DraftChip(
+          key: const ValueKey('a2-composer-repeat'),
+          label: _rrule == null ? l.repeat : l.repeatOn,
+          icon: CupertinoIcons.repeat,
+          active: _rrule != null,
+          mobile: mobile,
+          onTap: _toggleMore,
+        ),
+      ]);
+    }
+
+    final calendarName = calendars
+        .where(
+          (calendar) =>
+              calendar.id == (_calendarId ?? defaultCalendarIdOf(calendars)),
+        )
+        .firstOrNull
+        ?.name;
+    chips.addAll([
+      _DraftChip(
+        key: const ValueKey('a2-composer-calendar'),
+        label: calendarName ?? l.calendarField,
+        icon: CupertinoIcons.calendar,
+        active: calendarName != null,
+        mobile: mobile,
+        onTap: _pickCalendar,
+      ),
+      _DraftChip(
+        key: const ValueKey('a2-composer-tags'),
+        label: _tagIds.isEmpty ? l.tags : l.groupCountItems(_tagIds.length),
+        icon: CupertinoIcons.tag,
+        active: _tagIds.isNotEmpty,
+        mobile: mobile,
+        onTap: _toggleMore,
+      ),
+      _DraftChip(
+        key: const ValueKey('a2-composer-reminder'),
+        label: _reminderOffsets.isEmpty ? l.reminder : _reminderValue(l),
+        icon: CupertinoIcons.bell,
+        active: _reminderOffsets.isNotEmpty,
+        mobile: mobile,
+        onTap: _pickReminder,
+      ),
+      _DraftChip(
+        key: const ValueKey('a2-composer-attachment'),
+        label: _attachments.isEmpty
+            ? l.attachments
+            : l.groupCountItems(_attachments.length),
+        icon: CupertinoIcons.paperclip,
+        active: _attachments.isNotEmpty,
+        mobile: mobile,
+        onTap: _toggleMore,
+      ),
+    ]);
+    return chips;
+  }
+
+  /// The prototype's desktop draft (`cdraft`).
+  ///
+  /// One surface, one draft: the 待办/日程 segment and the ⌄/× controls on the
+  /// top row, the title at 15/500, the field chips, "更多" in place, and the
+  /// footer that says what Enter will do next to 取消/创建. It is deliberately
+  /// shorter than the phone sheet: a window already shows the page behind it,
+  /// so the draft spends its height on fields, not on a title row.
+  Widget _desktopDraft(
+    DsColors ds,
+    AppLocalizations l,
+    List<Calendar> calendars,
+  ) {
+    return Material(
+      key: const ValueKey('a2-composer-desktop-draft'),
+      color: Colors.transparent,
+      child: Container(
+        constraints: const BoxConstraints(maxHeight: 620),
+        decoration: BoxDecoration(
+          color: ds.surface,
+          borderRadius: BorderRadius.circular(R9Size.r6),
+          border: Border.all(color: ds.line),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF141410).withValues(alpha: 0.18),
+              blurRadius: 48,
+              offset: const Offset(0, 18),
             ),
-          ),
-          child: const Icon(CupertinoIcons.ellipsis, size: 17),
+            BoxShadow(
+              color: const Color(0xFF141410).withValues(alpha: 0.06),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 8, 0),
+              child: Row(
+                children: [
+                  if (widget.todo != null)
+                    _ModeSwitch(
+                      ds: ds,
+                      l: l,
+                      scheduling: _scheduling,
+                      onMode: _setMode,
+                    )
+                  else
+                    _DraftKindSwitch(
+                      ds: ds,
+                      l: l,
+                      kind: _kind,
+                      onKind: _setKind,
+                    ),
+                  const Spacer(),
+                  _DraftIcon(
+                    key: const ValueKey('a2-composer-more'),
+                    icon: _moreOpen
+                        ? CupertinoIcons.chevron_down
+                        : CupertinoIcons.ellipsis,
+                    tooltip: _scheduling ? l.scheduleTodoDesc : l.composerMore,
+                    onPressed: _scheduling ? null : _toggleMore,
+                  ),
+                  _DraftIcon(
+                    icon: CupertinoIcons.xmark,
+                    tooltip: l.cancel,
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                child: _draftBody(ds, l, calendars),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              child: Row(
+                children: [
+                  Flexible(child: _draftHint(ds, l)),
+                  const SizedBox(width: 8),
+                  if (_writeFailed) ...[
+                    Flexible(child: _writeFailureLabel(ds, l)),
+                    const SizedBox(width: 8),
+                  ],
+                  _DraftButton(
+                    label: l.cancel,
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: _DraftButton(
+                      label: _primaryLabel(l),
+                      primary: true,
+                      onPressed: _canSave ? _save : null,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
+  Widget _draftHint(DsColors ds, AppLocalizations l) {
+    final hint = _creatingEvent
+        ? l.composerEventEnterHint
+        : _start != null
+        ? l.composerHintAlloc
+        : l.composerHintNoSlot;
+    return Row(
+      children: [
+        if (!_creatingEvent && _start == null && _due == null)
+          Padding(
+            padding: const EdgeInsets.only(right: 5),
+            child: Icon(CupertinoIcons.info, size: 12, color: ds.ink3),
+          ),
+        Flexible(
+          child: Text(
+            hint,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: R9Type.hint.copyWith(color: ds.ink3),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _dueLabel(AppLocalizations l) {
+    final due = _due;
+    if (due == null) return '';
+    return _hasClock(due) ? _mdhm(due) : _md(due);
+  }
+
+  /// §6.5: "…" expands the rest of the same draft; it never leaves the sheet.
   /// A failed write leaves the draft intact, so the button has to say that the
   /// next tap is a retry of something that did not land. Kept outside the
   /// button so neither chrome has to give the button unbounded width.
@@ -1375,45 +1649,6 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
         fontSize: 12,
         color: ds.danger,
         fontFamilyFallback: AppTypography.fallback,
-      ),
-    );
-  }
-
-  Widget _primaryButton(DsColors ds, AppLocalizations l) {
-    return SizedBox(
-      height: 44,
-      child: FilledButton(
-        onPressed: _canSave ? _save : null,
-        style: FilledButton.styleFrom(
-          backgroundColor: ds.primary,
-          disabledBackgroundColor: ds.surface3,
-          disabledForegroundColor: ds.faint,
-          foregroundColor: ds.onPrimary,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-        ),
-        child: Text(
-          _primaryLabel(l),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          // Values are inline in the label, so they line up like the field
-          // rows above them rather than jittering with proportional digits.
-          style: const TextStyle(fontFeatures: AppTypography.tabular),
-        ),
-      ),
-    );
-  }
-
-  Widget _modeSwitcher(AppLocalizations l) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: DsSegmented<bool>(
-        selected: _scheduling,
-        onSelected: _setMode,
-        options: [
-          DsSegmentOption(false, l.create),
-          DsSegmentOption(true, l.scheduleTodo),
-        ],
       ),
     );
   }
@@ -1469,75 +1704,8 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     );
   }
 
-  Widget _kindSwitcher(AppLocalizations l) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: DsSegmented<ComposerKind>(
-        selected: _kind,
-        onSelected: _setKind,
-        options: [
-          DsSegmentOption(ComposerKind.todo, l.todos),
-          DsSegmentOption(ComposerKind.event, l.events),
-        ],
-      ),
-    );
-  }
-
   /// One row, one surface (§5.7). The range says whether it is all-day; the
   /// picker is where that flag and both boundaries are edited.
-  Widget _eventTimeField(DsColors ds, AppLocalizations l) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        key: const ValueKey('a2-composer-event-time'),
-        onTap: _pickEventTime,
-        borderRadius: BorderRadius.circular(6),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: ds.primarySoft,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                _allDay ? CupertinoIcons.sun_max : CupertinoIcons.time,
-                size: 14,
-                color: ds.primary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                l.executionWhen,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: ds.primary,
-                  fontFamilyFallback: AppTypography.fallback,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  _eventRangeText(l),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: ds.ink,
-                    fontFeatures: AppTypography.tabular,
-                    fontFamilyFallback: AppTypography.fallback,
-                  ),
-                ),
-              ),
-              Icon(CupertinoIcons.chevron_down, size: 12, color: ds.ink3),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _locationField(DsColors ds, AppLocalizations l) {
     return Container(
       constraints: const BoxConstraints(minHeight: 44),
@@ -1602,21 +1770,17 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
     );
   }
 
-  Widget _titleField(DsColors ds, AppLocalizations l) {
+  Widget _titleField(DsColors ds, AppLocalizations l, {bool mobile = false}) {
     final readOnly = _scheduling;
+    final size = mobile ? 16.0 : 15.0;
     return Container(
-      constraints: const BoxConstraints(minHeight: 44),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      decoration: BoxDecoration(
-        color: ds.surface,
-        border: Border.all(color: ds.line),
-        borderRadius: BorderRadius.circular(8),
-      ),
+      constraints: BoxConstraints(minHeight: mobile ? 34 : 30),
+      padding: EdgeInsets.zero,
       child: readOnly
           ? Text(
               _boundTodo!.summary,
               style: TextStyle(
-                fontSize: 15,
+                fontSize: size,
                 height: 1.45,
                 color: ds.ink,
                 fontFamilyFallback: AppTypography.fallback,
@@ -1627,10 +1791,15 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
               controller: _title,
               autofocus: true,
               maxLines: null,
+              // The prototype's draft submits on Enter and keeps Shift+Enter
+              // for a line break. A multiline field cannot own that key in
+              // Flutter, so the shortcut lives on the field's own Focus.
+              focusNode: _titleFocus,
               cursorColor: ds.primary,
               style: TextStyle(
-                fontSize: 15,
+                fontSize: size,
                 height: 1.45,
+                fontWeight: FontWeight.w500,
                 color: ds.ink,
                 fontFamilyFallback: AppTypography.fallback,
               ),
@@ -1643,56 +1812,14 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
                 contentPadding: EdgeInsets.zero,
                 hintText: l.composerPlaceholder,
                 hintStyle: TextStyle(
-                  fontSize: 15,
+                  fontSize: size,
                   height: 1.45,
+                  fontWeight: FontWeight.w400,
                   color: ds.ink3,
                   fontFamilyFallback: AppTypography.fallback,
                 ),
               ),
             ),
-    );
-  }
-
-  Widget _fieldPair(DsColors ds, AppLocalizations l) {
-    final dueOn = _due != null;
-    final allocOn = _start != null;
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        _FieldRow(
-          key: const ValueKey('a2-composer-due'),
-          icon: CupertinoIcons.flag,
-          label: l.deadline,
-          value: dueOn
-              ? (dueHasClock(_due, explicit: _dueHasTime)
-                    ? _mdhm(_due!)
-                    : _md(_due!))
-              : l.composerUnset,
-          tone: dueOn ? ds.warn : null,
-          filled: dueOn,
-          fillColor: ds.warnSoft,
-          // A series keeps its deadline inside the recurrence spec, so the
-          // row stays read-only there instead of promising a write it refuses.
-          onTap: _scheduling && _isRecurring(_boundTodo) ? null : _pickDue,
-          onClear: _due == null || (_scheduling && _isRecurring(_boundTodo))
-              ? null
-              : _clearDue,
-          clearTooltip: l.clearDeadline,
-        ),
-        _FieldRow(
-          key: const ValueKey('a2-composer-plan'),
-          icon: CupertinoIcons.clock,
-          label: l.executionSchedule,
-          value: allocOn
-              ? _range(_start!, _end!, includeDate: true)
-              : l.composerNoSlot,
-          tone: allocOn ? ds.primary : null,
-          filled: allocOn,
-          fillColor: ds.primarySoft,
-          onTap: () => setState(() => _planOpen = !_planOpen),
-        ),
-      ],
     );
   }
 
@@ -1842,231 +1969,6 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       ],
     );
   }
-
-  Widget _hintLine(DsColors ds, AppLocalizations l) {
-    final (text, color) = _start != null
-        ? (l.composerHintAlloc, ds.primary)
-        : _due != null
-        ? (l.composerHintDue, ds.warn)
-        : (l.composerHintNoSlot, ds.ink3);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(CupertinoIcons.info_circle, size: 12, color: color),
-        const SizedBox(width: 5),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.5,
-              color: color,
-              fontFamilyFallback: AppTypography.fallback,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _subRow(
-    DsColors ds,
-    String label,
-    String value, {
-    Key? key,
-    VoidCallback? onTap,
-    bool strong = false,
-    bool last = false,
-  }) {
-    final row = Container(
-      key: key,
-      constraints: const BoxConstraints(minHeight: 48),
-      decoration: BoxDecoration(
-        border: last ? null : Border(bottom: BorderSide(color: ds.lineSoft)),
-      ),
-      child: Row(
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              color: ds.ink2,
-              fontFamilyFallback: AppTypography.fallback,
-            ),
-          ),
-          const Spacer(),
-          Flexible(
-            child: Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 12,
-                color: strong ? ds.ink : ds.ink3,
-                fontWeight: strong ? FontWeight.w500 : FontWeight.w400,
-                fontFeatures: AppTypography.tabular,
-                fontFamilyFallback: AppTypography.fallback,
-              ),
-            ),
-          ),
-          if (onTap != null) ...[
-            const SizedBox(width: 4),
-            Icon(CupertinoIcons.chevron_down, size: 14, color: ds.ink3),
-          ],
-        ],
-      ),
-    );
-    if (onTap == null) return row;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        mouseCursor: SystemMouseCursors.click,
-        hoverColor: ds.surface2,
-        focusColor: ds.surface2,
-        child: row,
-      ),
-    );
-  }
-}
-
-class _SheetIcon extends StatelessWidget {
-  const _SheetIcon({
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(8),
-        child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Icon(icon, size: 20, color: ds.ink3),
-        ),
-      ),
-    );
-  }
-}
-
-class _FieldRow extends StatelessWidget {
-  const _FieldRow({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.tone,
-    this.filled = false,
-    this.fillColor,
-    this.onTap,
-    this.onClear,
-    this.clearTooltip,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color? tone;
-  final bool filled;
-  final Color? fillColor;
-  final VoidCallback? onTap;
-
-  /// Shown only when the field has a value: the way back to "unset" has to
-  /// exist or the only way to remove a deadline is to close the sheet.
-  final VoidCallback? onClear;
-  final String? clearTooltip;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    final color = tone ?? ds.ink3;
-    final row = Container(
-      constraints: const BoxConstraints(minHeight: 32),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: filled ? fillColor ?? ds.surface2 : ds.surface,
-        borderRadius: BorderRadius.circular(6),
-        border: filled ? null : Border.all(color: ds.line),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              color: color,
-              fontFamilyFallback: AppTypography.fallback,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                color: filled ? color : ds.ink2,
-                fontFeatures: AppTypography.tabular,
-                fontFamilyFallback: AppTypography.fallback,
-              ),
-            ),
-          ),
-          if (onClear != null) ...[
-            const SizedBox(width: 2),
-            Semantics(
-              button: true,
-              label: clearTooltip ?? label,
-              child: InkWell(
-                key: ValueKey('a2-composer-clear-field'),
-                onTap: onClear,
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Icon(
-                    CupertinoIcons.xmark_circle_fill,
-                    size: 14,
-                    color: color,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-    final target = SizedBox(
-      height: 48,
-      child: Center(widthFactor: 1, child: row),
-    );
-    if (onTap == null) return target;
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(6),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        mouseCursor: SystemMouseCursors.click,
-        hoverColor: ds.surface2,
-        focusColor: ds.surface2,
-        child: target,
-      ),
-    );
-  }
 }
 
 class _SlotChip extends StatelessWidget {
@@ -2119,6 +2021,329 @@ class _SlotChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The draft's 待办/日程 switch: a 24-high segmented control on a surface-3
+/// tray, as in the prototype. It is the same state as the phone sheet's
+/// switcher, so switching here and there cannot diverge.
+class _DraftKindSwitch extends StatelessWidget {
+  const _DraftKindSwitch({
+    required this.ds,
+    required this.l,
+    required this.kind,
+    required this.onKind,
+  });
+
+  final DsColors ds;
+  final AppLocalizations l;
+  final ComposerKind kind;
+  final ValueChanged<ComposerKind> onKind;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option(ComposerKind value, String label) {
+      final on = kind == value;
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onKind(value),
+          child: Container(
+            height: 24,
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            decoration: BoxDecoration(
+              color: on ? ds.surface : Colors.transparent,
+              borderRadius: BorderRadius.circular(4),
+              boxShadow: on
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x0D141410),
+                        blurRadius: 2,
+                        offset: Offset(0, 1),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Center(
+              child: Text(
+                label,
+                style: R9Type.meta.copyWith(
+                  color: on ? ds.ink : ds.ink3,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Semantics(
+      container: true,
+      label: l.composerKindLabel,
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: ds.surface3,
+          borderRadius: BorderRadius.circular(R9Size.r3),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            option(ComposerKind.todo, l.todos),
+            const SizedBox(width: 2),
+            option(ComposerKind.event, l.events),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The same 24-high segment as the kind switch, for an existing task: create
+/// a new one, or schedule this one. It replaces the old 44px row so the draft
+/// keeps one row of chrome.
+class _ModeSwitch extends StatelessWidget {
+  const _ModeSwitch({
+    required this.ds,
+    required this.l,
+    required this.scheduling,
+    required this.onMode,
+  });
+
+  final DsColors ds;
+  final AppLocalizations l;
+  final bool scheduling;
+  final ValueChanged<bool> onMode;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option(bool value, String label) {
+      final on = scheduling == value;
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => onMode(value),
+          borderRadius: BorderRadius.circular(4),
+          child: Container(
+            height: 24,
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            decoration: BoxDecoration(
+              color: on ? ds.surface : Colors.transparent,
+              borderRadius: BorderRadius.circular(4),
+              boxShadow: on
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x0D141410),
+                        blurRadius: 2,
+                        offset: Offset(0, 1),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Center(
+              child: Text(
+                label,
+                style: R9Type.meta.copyWith(
+                  color: on ? ds.ink : ds.ink3,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Semantics(
+      container: true,
+      label: l.composerKindLabel,
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: ds.surface3,
+          borderRadius: BorderRadius.circular(R9Size.r3),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            option(false, l.create),
+            const SizedBox(width: 2),
+            option(true, l.scheduleTodo),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A 27-high draft field chip: paper with a hairline, or `accent-soft` once
+/// the field carries a value. The icon is 11px and muted; the label is 11.5.
+class _DraftChip extends StatelessWidget {
+  const _DraftChip({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.active = false,
+    this.mobile = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool active;
+  final bool mobile;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(R9Size.r2),
+        hoverColor: ds.surface2,
+        focusColor: ds.surface2,
+        child: Container(
+          height: mobile ? 30 : 27,
+          padding: EdgeInsets.symmetric(horizontal: mobile ? 10 : 9),
+          decoration: BoxDecoration(
+            color: active ? ds.primarySoft : ds.surface,
+            borderRadius: BorderRadius.circular(R9Size.r2),
+            border: active ? null : Border.all(color: ds.line),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: mobile ? 12 : 11,
+                color: active ? ds.primary : ds.ink3,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: R9Type.meta.copyWith(
+                  fontSize: mobile ? 12 : 11.5,
+                  color: active ? ds.primary : ds.ink2,
+                  fontWeight: active ? FontWeight.w500 : FontWeight.w400,
+                  fontFeatures: AppTypography.tabular,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The draft's small icon: 28 square (32 on a phone), muted, and a real
+/// button so Tab reaches it and Enter/Space activate it.
+class _DraftIcon extends StatelessWidget {
+  const _DraftIcon({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.mobile = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final bool mobile;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    final size = mobile ? 32.0 : 28.0;
+    return Tooltip(
+      message: tooltip,
+      child: TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          minimumSize: Size(size, size),
+          maximumSize: Size(size, size),
+          padding: EdgeInsets.zero,
+          foregroundColor: ds.ink3,
+          disabledForegroundColor: ds.faint,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(R9Size.r2),
+          ),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Icon(icon, size: mobile ? 15 : 13),
+      ),
+    );
+  }
+}
+
+/// The draft footer's two buttons. Secondary is a hairline ghost; primary is
+/// ink with the paper label — the prototype's `btn.primary`, not the accent,
+/// because the accent belongs to "now" on the page behind it.
+class _DraftButton extends StatelessWidget {
+  const _DraftButton({
+    required this.label,
+    required this.onPressed,
+    this.primary = false,
+    this.height = 28,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool primary;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    final padding = EdgeInsets.symmetric(horizontal: primary ? 12 : 10);
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(R9Size.r2),
+    );
+    final textStyle = R9Type.button.copyWith(
+      fontWeight: primary ? FontWeight.w600 : FontWeight.w400,
+      fontFeatures: AppTypography.tabular,
+    );
+    final labelWidget = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: textStyle,
+    );
+    if (primary) {
+      return FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: ds.ink,
+          foregroundColor: ds.bg,
+          disabledBackgroundColor: ds.surface3,
+          disabledForegroundColor: ds.faint,
+          minimumSize: Size(0, height),
+          maximumSize: Size(double.infinity, height),
+          padding: padding,
+          shape: shape,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: labelWidget,
+      );
+    }
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: ds.ink3,
+        minimumSize: Size(0, height),
+        padding: padding,
+        shape: shape,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: labelWidget,
     );
   }
 }

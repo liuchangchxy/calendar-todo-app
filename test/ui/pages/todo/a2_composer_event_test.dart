@@ -203,7 +203,8 @@ void main() {
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
 
-    await tester.tap(find.text('No reminder').first);
+    // The reminder is a chip in R9.1; the picker still owns the choices.
+    await tester.tap(find.byKey(const ValueKey('a2-composer-reminder')));
     await _settle(tester);
     await tester.tap(find.text('30 min before').last);
     await _settle(tester);

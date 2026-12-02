@@ -794,6 +794,8 @@ class DsCheck extends StatelessWidget {
     this.label,
     this.size = 20,
     this.compact = false,
+    this.fillColor,
+    this.borderColor,
   });
 
   final bool checked;
@@ -802,10 +804,21 @@ class DsCheck extends StatelessWidget {
   final double size;
   final bool compact;
 
+  /// The checked fill. Null keeps the accent, which is what most surfaces use;
+  /// a list row takes ink instead, because in R9.1 the accent is reserved for
+  /// "now", the selected date and the one primary action.
+  final Color? fillColor;
+  final Color? borderColor;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
     final target = compact ? 36.0 : 48.0;
+    // R9.1: a 19px ring on `line`, filled with ink (or the caller's colour)
+    // and a paper check. The accent is reserved for "now", the selected date
+    // and the one primary action, so a list tick must not use it.
+    final ring = fillColor ?? ds.ink;
+    final idleEdge = borderColor ?? ds.line;
     return Semantics(
       checked: checked,
       label: label,
@@ -826,17 +839,17 @@ class DsCheck extends StatelessWidget {
                 height: size,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: checked ? ds.primary : Colors.transparent,
+                  color: checked ? ring : ds.surface,
                   border: Border.all(
-                    color: checked ? ds.primary : ds.ink3,
+                    color: checked ? ring : idleEdge,
                     width: 1.5,
                   ),
                 ),
                 child: checked
                     ? Icon(
                         CupertinoIcons.checkmark,
-                        size: size * 0.62,
-                        color: ds.onPrimary,
+                        size: size * 0.58,
+                        color: ds.bg,
                       )
                     : null,
               ),

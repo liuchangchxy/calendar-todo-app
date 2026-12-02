@@ -1662,6 +1662,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get execution => '执行';
 
   @override
+  String get repeat => '重复';
+
+  @override
+  String get repeatOn => '重复中';
+
+  @override
   String get repeatAdvanced => '重复选项';
 
   @override
@@ -2226,6 +2232,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sectionOverdueLabel => '已逾期';
 
   @override
+  String todayDueCount(int count) {
+    return '$count 项今天截止';
+  }
+
+  @override
+  String todayOverdueCount(int count) {
+    return '$count 项逾期';
+  }
+
+  @override
+  String get activeNow => '正在进行';
+
+  @override
+  String get startingNext => '接下来';
+
+  @override
+  String nowClock(String time) {
+    return '现在 $time';
+  }
+
+  @override
+  String get planLabel => '计划';
+
+  @override
   String get scheduleAction => '去安排';
 
   @override
@@ -2351,6 +2381,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get yearLabel => '年';
 
   @override
+  String get composerKindLabel => '对象类型：待办或日程';
+
+  @override
+  String get composerNeedTitle => '先写一个标题';
+
+  @override
   String get composerPlaceholder => '要做什么？';
 
   @override
@@ -2371,6 +2407,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get composerHintAlloc => '这是「计划执行」，不是截止；需要截止请单独设置。';
+
+  @override
+  String get composerEventEnterHint => '回车创建日程';
 
   @override
   String get composerHintDue => '截止 = 最晚完成时间，过了算逾期；计划执行 = 你选定的执行时段。';

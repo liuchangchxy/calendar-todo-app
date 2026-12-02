@@ -11,7 +11,6 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:dayspark/core/theme/app_theme.dart';
-import 'package:dayspark/core/theme/app_typography.dart';
 import 'package:dayspark/core/utils/color_utils.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/models/calendar_event_adapter.dart';
@@ -35,6 +34,7 @@ import 'package:dayspark/infrastructure/platform/notification_service.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/a2.dart';
 import 'package:dayspark/ui/design/ds.dart';
+import 'package:dayspark/ui/design/r9.dart';
 import 'package:dayspark/ui/pages/calendar/a2_calendar_page.dart';
 import 'package:dayspark/ui/pages/home/day_agenda.dart';
 import 'package:dayspark/ui/pages/home/today_page.dart';
@@ -1193,10 +1193,13 @@ class _MobileDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final ds = context.ds;
+    // §2.1/§16: 今天 / 待办 / 日历 in the prototype's order, then 我的. The old
+    // order put 日历 before 待办, which made the dock disagree with the desktop
+    // bar's reading order and with the three-workspace model itself.
     final items = [
-      (l.today, CupertinoIcons.house, AppTab.action),
-      (l.calendar, CupertinoIcons.calendar, AppTab.calendar),
-      (l.todos, CupertinoIcons.checkmark_circle, AppTab.todos),
+      (l.today, CupertinoIcons.house, AppTab.action, 0),
+      (l.todos, CupertinoIcons.checkmark_circle, AppTab.todos, 2),
+      (l.calendar, CupertinoIcons.calendar, AppTab.calendar, 1),
     ];
     return Container(
       key: const ValueKey('mobile-tab-bar'),
@@ -1204,7 +1207,7 @@ class _MobileDock extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Container(
-          height: 56,
+          height: R9Size.dockHeight,
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: ds.line)),
           ),
@@ -1216,11 +1219,7 @@ class _MobileDock extends StatelessWidget {
                     label: item.$1,
                     icon: item.$2,
                     selected: current == item.$3,
-                    onTap: () => onSelect(switch (item.$3) {
-                      AppTab.action => 0,
-                      AppTab.calendar => 1,
-                      AppTab.todos => 2,
-                    }),
+                    onTap: () => onSelect(item.$4),
                   ),
                 ),
               // 我的 is a hub route, not a fourth workspace: it never reads as
@@ -1260,7 +1259,10 @@ class _MobileDockSlot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
-    final tint = selected ? ds.primary : ds.ink3;
+    // The prototype's dock is ink, not accent: the selected tab darkens its
+    // glyph and label rather than tinting them, so the cinnabar stays for
+    // "now" on the page above.
+    final tint = selected ? ds.ink : ds.ink3;
     return Semantics(
       button: true,
       selected: selected,
@@ -1271,25 +1273,29 @@ class _MobileDockSlot extends StatelessWidget {
           onTap: onTap,
           splashFactory: NoSplash.splashFactory,
           overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(height: 26, child: Icon(icon, size: 21, color: tint)),
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  height: 1.2,
-                  fontWeight: FontWeight.w500,
-                  color: tint,
-                  fontFamilyFallback: AppTypography.fallback,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  height: 24,
+                  child: Icon(icon, size: 21, color: tint),
                 ),
-              ),
-            ],
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: R9Type.dockLabel.copyWith(
+                    color: tint,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

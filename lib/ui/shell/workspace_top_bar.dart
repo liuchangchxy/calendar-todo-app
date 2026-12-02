@@ -2,19 +2,17 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
-import 'package:dayspark/core/theme/app_spacing.dart';
 import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/core/theme/app_typography.dart';
 import 'package:dayspark/core/utils/date_formatters.dart';
-import 'package:dayspark/domain/providers/calendar_view_provider.dart';
 import 'package:dayspark/domain/providers/default_tab_provider.dart';
 import 'package:dayspark/domain/providers/sync_client_provider.dart';
 import 'package:dayspark/domain/sync/sync_engine.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
-import 'package:dayspark/ui/design/a2.dart';
-import 'package:dayspark/ui/widgets/calendar/view_switcher.dart';
+import 'package:dayspark/domain/providers/account_provider.dart';
+import 'package:dayspark/domain/providers/theme_provider.dart';
+import 'package:dayspark/ui/design/r9.dart';
 
 /// R9.1 §4.1: the one desktop bar — DaySpark · Today · Todo · Calendar ·
 /// Search · AI · Account.
@@ -48,30 +46,26 @@ class WorkspaceTopBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context)!;
     final ds = context.ds;
-    final locale = Localizations.localeOf(context).toLanguageTag();
-    final browse = ref.watch(viewedDateProvider);
     final now = (clock ?? DateTime.now)();
-    final today = current == AppTab.action;
-    final monthMode =
-        current == AppTab.calendar &&
-        ref.watch(calendarViewModeProvider) == CalendarViewMode.month;
+
+    final themeMode = ref.watch(themeModeProvider);
+    final account = ref.watch(
+      accountAuthProvider.select((state) => state.valueOrNull?.email),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // A narrow desktop window keeps every destination and drops the
-        // words that only repeat the icon; the design's own breakpoint is
-        // where the timeline loses usable width if the bar keeps them.
-        final labelled = constraints.maxWidth >= 1180;
-        final showDate = current != null;
+        // The prototype's bar is one row at any width: brand, three text
+        // destinations, then the utility group. Below 1180 the shortcut hint
+        // drops and the sync word becomes a dot; the destinations never turn
+        // into icons, because the words are how a first-time user learns the
+        // three workspaces.
+        final showHint = constraints.maxWidth >= 1180;
         final showSyncLabel = constraints.maxWidth >= 1300;
-        // Today answers to the clock: its date is a read-out, not a browsable
-        // day, so the arrows never appear there (§7.1).
-        final shownDate = today
-            ? DateTime(now.year, now.month, now.day)
-            : browse;
+        final narrow = constraints.maxWidth < 1180;
         return Container(
-          height: 56,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s5),
+          height: 54,
+          padding: const EdgeInsets.symmetric(horizontal: 26),
           decoration: BoxDecoration(
             color: ds.bg,
             border: Border(bottom: BorderSide(color: ds.line)),
@@ -79,117 +73,92 @@ class WorkspaceTopBar extends ConsumerWidget {
           child: Row(
             children: [
               const _Brand(),
-              if (showDate) ...[
-                const SizedBox(width: AppSpacing.s3),
-                Container(width: 1, height: 20, color: ds.line),
-                const SizedBox(width: AppSpacing.s2),
-                if (!today)
-                  _NavStep(
-                    icon: CupertinoIcons.chevron_back,
-                    tooltip: monthMode ? l.previousPeriod : l.previousDay,
-                    onPressed: () => _step(ref, browse, monthMode, -1),
-                  ),
-                Flexible(
-                  child: Text(
-                    '${DateFormat.MMMd(locale).format(shownDate)} · '
-                    '${DateFormat.E(locale).format(shownDate)}',
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: ds.ink,
-                      fontFeatures: AppTypography.tabular,
-                      fontFamilyFallback: AppTypography.fallback,
-                    ),
-                  ),
-                ),
-                if (!today)
-                  _NavStep(
-                    icon: CupertinoIcons.chevron_forward,
-                    tooltip: monthMode ? l.nextPeriod : l.nextDay,
-                    onPressed: () => _step(ref, browse, monthMode, 1),
-                  ),
-              ],
-              const SizedBox(width: AppSpacing.s3),
-              A2Clock(label: DateFormatters.formatTime(now)),
-              const Spacer(),
-              _NavItem(
+              const SizedBox(width: 26),
+              _BarLink(
                 key: const ValueKey('nav-today-desktop'),
                 label: l.today,
-                icon: CupertinoIcons.house,
                 selected: current == AppTab.action,
-                labelled: labelled,
                 onTap: () => onSelect(AppTab.action),
               ),
-              _NavItem(
+              const SizedBox(width: 24),
+              _BarLink(
                 key: const ValueKey('nav-todos-desktop'),
                 label: l.todos,
-                icon: CupertinoIcons.checkmark_circle,
                 selected: current == AppTab.todos,
-                labelled: labelled,
                 onTap: () => onSelect(AppTab.todos),
               ),
-              _NavItem(
+              const SizedBox(width: 24),
+              _BarLink(
                 key: const ValueKey('nav-calendar-desktop'),
                 label: l.calendar,
-                icon: CupertinoIcons.calendar,
                 selected: current == AppTab.calendar,
-                labelled: labelled,
                 onTap: () => onSelect(AppTab.calendar),
               ),
-              const SizedBox(width: AppSpacing.s3),
-              _BarAction(
+              // The page owns its date. A bar-wide date read-out would put a
+              // third reading of "when" on one screen; the prototype keeps the
+              // day in the page head and the clock only here.
+              const Spacer(),
+              _BarSearch(
                 key: const ValueKey('nav-search-desktop'),
-                icon: CupertinoIcons.search,
                 label: l.search,
-                hint: labelled ? '⌘K' : null,
-                labelled: labelled,
+                hint: showHint ? '⌘K' : null,
                 onTap: () => _open(context, '/search'),
               ),
-              const SizedBox(width: AppSpacing.s1),
-              _BarAction(
+              const SizedBox(width: 10),
+              _BarButton(
                 key: const ValueKey('nav-ai-desktop'),
                 icon: CupertinoIcons.sparkles,
+                accentIcon: true,
                 label: l.aiShort,
-                labelled: labelled,
                 onTap: () => _open(context, '/ai-chat'),
               ),
-              const SizedBox(width: AppSpacing.s3),
-              _SyncBadge(showLabel: showSyncLabel),
-              const SizedBox(width: AppSpacing.s2),
-              Tooltip(
-                message: l.accountAndSync,
-                child: GestureDetector(
-                  key: const ValueKey('nav-account-desktop'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _open(context, '/account'),
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: ds.surface2,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: ds.line),
-                    ),
-                    child: Text(
-                      l.meLabel,
-                      style: AppTypography.small.copyWith(
-                        color: ds.ink2,
-                        fontWeight: FontWeight.w500,
-                        height: 1,
-                      ),
-                    ),
-                  ),
+              const SizedBox(width: 10),
+              Text(
+                DateFormatters.formatTime(now),
+                style: R9Type.meta.copyWith(
+                  color: ds.ink2,
+                  fontFeatures: AppTypography.tabular,
                 ),
+              ),
+              const SizedBox(width: 10),
+              _SyncBadge(showLabel: showSyncLabel && !narrow),
+              const SizedBox(width: 10),
+              _Avatar(
+                key: const ValueKey('nav-account-desktop'),
+                label: _initial(account),
+                onTap: () => _open(context, '/account'),
+              ),
+              const SizedBox(width: 4),
+              _BarIcon(
+                icon: CupertinoIcons.settings,
+                tooltip: l.settings,
+                onTap: () => _open(context, '/settings'),
+              ),
+              _BarIcon(
+                icon: themeMode == ThemeMode.dark
+                    ? CupertinoIcons.sun_max
+                    : CupertinoIcons.moon,
+                tooltip:
+                    themeMode == ThemeMode.dark ? l.themeLight : l.themeDark,
+                onTap: () => ref
+                    .read(themeModeProvider.notifier)
+                    .setThemeMode(
+                      themeMode == ThemeMode.dark
+                          ? ThemeMode.light
+                          : ThemeMode.dark,
+                    ),
               ),
             ],
           ),
         );
       },
     );
+  }
+
+  String _initial(String? email) {
+    final trimmed = email?.trim() ?? '';
+    if (trimmed.isEmpty) return '?';
+    return trimmed.characters.first.toUpperCase();
   }
 
   /// The active page can already be the destination; opening it again would
@@ -203,24 +172,6 @@ class WorkspaceTopBar extends ConsumerWidget {
     router.push(location);
   }
 
-  /// A day step barely moves the month grid, so on that surface the arrows
-  /// page the month and keep the browsed day (clamped) — the same contract
-  /// the calendar page's own month header uses.
-  void _step(WidgetRef ref, DateTime from, bool monthMode, int direction) {
-    if (!monthMode) {
-      ref.read(viewedDateProvider.notifier).state = from.add(
-        Duration(days: direction),
-      );
-      return;
-    }
-    final first = DateTime(from.year, from.month + direction, 1);
-    final lastDay = DateTime(first.year, first.month + 1, 0).day;
-    ref.read(viewedDateProvider.notifier).state = DateTime(
-      first.year,
-      first.month,
-      from.day.clamp(1, lastDay),
-    );
-  }
 }
 
 class _Brand extends StatelessWidget {
@@ -233,37 +184,38 @@ class _Brand extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // The prototype's mark is an ink tile with a paper "D", not an accent
+        // tile: the accent in this bar is reserved for the AI spark.
         Container(
           width: 22,
           height: 22,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: ds.primary,
-            borderRadius: BorderRadius.circular(5),
+            color: ds.ink,
+            borderRadius: BorderRadius.circular(6),
           ),
           child: Text(
             'D',
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: FontWeight.w600,
               height: 1,
-              color: ds.onPrimary,
+              color: ds.bg,
               fontFamilyFallback: AppTypography.fallback,
             ),
           ),
         ),
-        const SizedBox(width: AppSpacing.s3),
+        const SizedBox(width: 9),
         Flexible(
           child: Text(
             l.appName,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 15,
+            style: R9Type.pageContext.copyWith(
+              fontSize: 13.5,
               fontWeight: FontWeight.w600,
-              letterSpacing: 0.2,
+              letterSpacing: 0.14,
               color: ds.ink,
-              fontFamilyFallback: AppTypography.fallback,
             ),
           ),
         ),
@@ -272,65 +224,34 @@ class _Brand extends StatelessWidget {
   }
 }
 
-class _NavStep extends StatelessWidget {
-  const _NavStep({
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(6),
-        child: SizedBox(
-          width: 28,
-          height: 28,
-          child: Icon(icon, size: 14, color: ds.ink3),
-        ),
-      ),
-    );
-  }
-}
-
-/// The underlined destination of §4.1. The design marks the current
-/// workspace with an ink rule under its label, not a second background chip.
-class _NavItem extends StatelessWidget {
-  const _NavItem({
+/// The prototype's text destination: 13.5/400 muted, 600 ink when active with
+/// a 2px ink rule sitting on the bar's bottom border. No icon beside the word:
+/// three words are faster to scan than three icon+word pairs, and the old
+/// bar's glyphs were the main thing that made it read as a different product.
+class _BarLink extends StatelessWidget {
+  const _BarLink({
     super.key,
     required this.label,
-    required this.icon,
     required this.selected,
-    required this.labelled,
     required this.onTap,
   });
 
   final String label;
-  final IconData icon;
   final bool selected;
-  final bool labelled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
-    final color = selected ? ds.ink : ds.ink2;
-    final item = MouseRegion(
+    return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          height: 56,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          height: 54,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 2),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
@@ -339,97 +260,224 @@ class _NavItem extends StatelessWidget {
               ),
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: color),
-              if (labelled) ...[
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: color,
-                    fontFamilyFallback: AppTypography.fallback,
-                  ),
-                ),
-              ],
-            ],
+          child: Text(
+            label,
+            maxLines: 1,
+            style: R9Type.pageContext.copyWith(
+              color: selected ? ds.ink : ds.ink3,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            ),
           ),
         ),
       ),
     );
-    if (labelled) return item;
-    return Tooltip(message: label, child: item);
   }
 }
 
-/// Search and AI keep the design's labelled entry when the bar has room; the
-/// shortcut hint only rides search, where it is the existing muscle memory.
-class _BarAction extends StatelessWidget {
-  const _BarAction({
+/// The bar's search affordance: a 32-high paper box with a 12px glyph, the
+/// word, and the shortcut key. It is the only rounded control on the left half
+/// of the bar, which is what makes it read as an entry rather than a tab.
+class _BarSearch extends StatelessWidget {
+  const _BarSearch({
     super.key,
-    required this.icon,
     required this.label,
-    required this.labelled,
     required this.onTap,
     this.hint,
   });
 
-  final IconData icon;
   final String label;
-  final bool labelled;
-  final VoidCallback onTap;
   final String? hint;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
-    final content = MouseRegion(
+    return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          height: 28,
-          padding: EdgeInsets.symmetric(horizontal: labelled ? 9 : 7),
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
             color: ds.surface,
             border: Border.all(color: ds.line),
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(R9Size.r4),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 14, color: ds.ink2),
-              if (labelled) ...[
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: AppTypography.small.copyWith(
-                    color: ds.ink2,
-                    height: 1,
+              Icon(CupertinoIcons.search, size: 12, color: ds.ink3),
+              const SizedBox(width: 7),
+              Text(
+                label,
+                style: R9Type.meta.copyWith(color: ds.ink3),
+              ),
+              if (hint != null) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 1,
                   ),
-                ),
-                if (hint != null) ...[
-                  const SizedBox(width: 6),
-                  Text(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: ds.line),
+                    borderRadius: BorderRadius.circular(R9Size.r1),
+                    color: ds.bg,
+                  ),
+                  child: Text(
                     hint!,
-                    style: AppTypography.small.copyWith(
-                      color: ds.ink3,
-                      height: 1,
+                    style: R9Type.hint.copyWith(
+                      fontSize: 9.5,
+                      color: ds.faint,
                     ),
                   ),
-                ],
+                ),
               ],
             ],
           ),
         ),
       ),
     );
-    if (labelled) return content;
-    return Tooltip(message: label, child: content);
+  }
+}
+
+/// The AI entry: same box as search, with the spark glyph in the accent. That
+/// is the one accent use the bar is allowed — it marks the assistant, not a
+/// second primary action.
+class _BarButton extends StatelessWidget {
+  const _BarButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.accentIcon = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool accentIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: ds.surface,
+            border: Border.all(color: ds.line),
+            borderRadius: BorderRadius.circular(R9Size.r4),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 12,
+                color: accentIcon ? ds.primary : ds.ink2,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: R9Type.meta.copyWith(color: ds.ink2),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A 30px account avatar: a paper circle with a hairline, the email's initial
+/// inside. Signed out, it says "?" rather than pretending to be a user.
+class _Avatar extends StatelessWidget {
+  const _Avatar({super.key, required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    return Tooltip(
+      message: AppLocalizations.of(context)!.accountAndSync,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: ds.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: ds.line),
+            ),
+            child: Text(
+              label,
+              style: R9Type.meta.copyWith(
+                fontSize: 11,
+                color: ds.ink3,
+                height: 1,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A bare 32px icon in the bar's utility group: settings and the theme
+/// switch. No frame — the framed boxes are search and AI, and a third framed
+/// box would flatten the difference between an entry and a toggle.
+class _BarIcon extends StatelessWidget {
+  const _BarIcon({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(R9Size.r3),
+              ),
+              child: Icon(icon, size: 14, color: ds.ink3),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

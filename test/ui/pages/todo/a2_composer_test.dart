@@ -357,27 +357,21 @@ void main() {
       await tester.tap(find.text('14:00–15:00'));
       await tester.pump();
 
-      // The full form cannot carry the chosen slot for an existing todo, so the
-      // exit is disabled rather than silently discarding it.
-      final ellipsis = tester.widget<TextButton>(
+      // The full form cannot carry the chosen slot for an existing todo, so
+      // the "更多" control is disabled rather than silently dropping it.
+      final more = tester.widget<TextButton>(
         find.descendant(
-          of: find.byType(A2ComposerSheet),
+          of: find.byKey(const ValueKey('a2-composer-more')),
           matching: find.byType(TextButton),
         ),
       );
-      expect(ellipsis.onPressed, isNull);
+      expect(more.onPressed, isNull);
       expect(
         find.byTooltip('Give an existing task a time here'),
         findsOneWidget,
       );
 
-      await tester.tap(
-        find.descendant(
-          of: find.byType(A2ComposerSheet),
-          matching: find.byType(TextButton),
-        ),
-      );
-      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('a2-composer-more')));
       expect(router.state.uri.path, '/');
       expect(find.byType(A2ComposerSheet), findsOneWidget);
       expect(find.text('Plan to 10/17 14:00–15:00'), findsOneWidget);
@@ -633,11 +627,14 @@ void main() {
       expect(find.text('On time'), findsOneWidget);
 
       // Choosing "No reminder" is a choice, and it must survive the pop.
+      // The chip goes back to its empty label, which is the design's way of
+      // saying the draft carries no reminder.
       await tester.tap(find.byKey(const ValueKey('a2-composer-reminder')));
       await _settle(tester);
       await tester.tap(find.text('No reminder'));
       await _settle(tester);
-      expect(find.text('No reminder'), findsOneWidget);
+      expect(find.text('Reminder'), findsOneWidget);
+      expect(find.text('On time'), findsNothing);
 
       await tester.tap(find.text('Plan for 10/17 14:00–15:00'));
       await _settle(tester);
@@ -885,8 +882,10 @@ void main() {
       ),
       findsOneWidget,
     );
+    // The chip's own key now sits on the InkWell wrapper, so it is the target.
+    expect(find.byKey(const ValueKey('a2-composer-reminder')), findsOneWidget);
     expect(
-      find.ancestor(
+      find.descendant(
         of: find.byKey(const ValueKey('a2-composer-reminder')),
         matching: find.byType(InkWell),
       ),
@@ -945,55 +944,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets(
-    'desktop presents a centred dialog with a keyboard path to save',
-    (tester) async {
-      tester.view.physicalSize = const Size(1440, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-
-      final router = GoRouter(
-        initialLocation: '/',
-        routes: [_openComposerRoute()],
-      );
-      await tester.pumpWidget(_routerApp(db, router));
-      await _settle(tester);
-      await tester.tap(find.text('open'));
-      await _settle(tester);
-
-      // Desktop gets a dialog, not a phone sheet stretched across the window.
-      expect(find.byType(Dialog), findsOneWidget);
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(
-        find.widgetWithText(FilledButton, 'What needs doing?'),
-        findsOneWidget,
-      );
-
-      await tester.enterText(
-        find.byKey(const ValueKey('a2-composer-title')),
-        'Desktop task',
-      );
-      await tester.pump();
-
-      // Title -> deadline -> plan -> reminder -> calendar -> priority -> notes
-      // -> more -> primary. Each stop has to exist, or Enter lands elsewhere.
-      for (var i = 0; i < 8; i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-        await tester.pump();
-      }
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await _settle(tester);
-
-      expect(find.byType(A2ComposerSheet), findsNothing);
-      final todos = await db.select(db.todos).get();
-      expect(todos, hasLength(1));
-      expect(todos.single.summary, 'Desktop task');
-
-      await _unmount(tester);
-    },
-  );
-
-  testWidgets('desktop dialog keeps Tab inside and closes on Escape', (
+  testWidgets('desktop opens the bottom draft card, not a dialog', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -1009,25 +960,94 @@ void main() {
     await tester.tap(find.text('open'));
     await _settle(tester);
 
-    await tester.tap(find.byKey(const ValueKey('a2-composer-title')));
+    // R9.1: the desktop composer is a 680px draft card anchored to the bottom,
+    // over the page it will return to — not a centred dialog and not a phone
+    // sheet stretched across the window.
+    expect(
+      find.byKey(const ValueKey('a2-composer-desktop-draft')),
+      findsOneWidget,
+    );
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
+
+    // The card is 680 wide and sits below the page's midpoint.
+    final card = tester.getRect(
+      find.byKey(const ValueKey('a2-composer-desktop-draft')),
+    );
+    expect(card.width, lessThanOrEqualTo(680));
+    expect(card.bottom, greaterThan(900 * 0.6));
+    expect(card.center.dx, closeTo(720, 1));
+
+    // Capture is the whole surface: the title, the kind switch and the two
+    // actions are there, and the disabled primary asks for the title.
+    expect(find.byType(A2ComposerSheet), findsOneWidget);
+    expect(find.text('What needs doing?'), findsWidgets);
+    expect(find.text('Cancel'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Desktop task',
+    );
     await tester.pump();
-    // The stop before the title is the dialog's close button. If Tab had
-    // escaped to the page behind the dialog, Enter would re-open the composer
-    // instead of closing it.
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.pump();
+    expect(find.text('Save to Unplanned'), findsOneWidget);
+
+    // Enter on the title is the promise the footer makes.
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await _settle(tester);
-    expect(find.byType(A2ComposerSheet), findsNothing);
 
+    expect(find.byType(A2ComposerSheet), findsNothing);
+    final todos = await db.select(db.todos).get();
+    expect(todos, hasLength(1));
+    expect(todos.single.summary, 'Desktop task');
+
+    await _unmount(tester);
+  });
+
+  testWidgets('desktop draft keeps Tab inside and Escape closes it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [_openComposerRoute()],
+    );
+    await tester.pumpWidget(_routerApp(db, router));
+    await _settle(tester);
     await tester.tap(find.text('open'));
     await _settle(tester);
-    expect(find.byType(A2ComposerSheet), findsOneWidget);
+
+    // A modal route still owns the focus scope, so Tab cannot reach the page
+    // behind the draft. If it could, typing would land in the page's button.
+    await tester.enterText(
+      find.byKey(const ValueKey('a2-composer-title')),
+      'Half-typed',
+    );
+    await tester.pump();
+    for (var i = 0; i < 12; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await _settle(tester);
     expect(find.byType(A2ComposerSheet), findsNothing);
+
+    // Dismissing keeps the draft: reopening shows the half-typed title.
+    await tester.tap(find.text('open'));
+    await _settle(tester);
+    expect(find.byType(A2ComposerSheet), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('a2-composer-desktop-draft')),
+      findsOneWidget,
+    );
+    expect(find.text('Half-typed'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('a2-composer-draft-restored')),
+      findsOneWidget,
+    );
 
     await _unmount(tester);
   });
@@ -1463,10 +1483,14 @@ void main() {
     await tester.tap(find.text('Apply'));
     await _settle(tester);
 
-    // The value is there; the clear control is the way back to "unset". It
-    // sits inside the row's own hit target, so press it by its position in
-    // the row rather than by relying on Tooltip building in a test.
-    await tester.tap(find.byIcon(CupertinoIcons.xmark_circle_fill).first);
+    // The value is there; the picker that set it owns the way back to "unset".
+    // The chip then says "Not set", the same words the field used.
+    expect(find.text('Deadline 10/17'), findsOneWidget);
+    // Reopen the picker that owns the value; its ghost "Clear deadline"
+    // action is the only way back to "unset".
+    await tester.tap(find.byKey(const ValueKey('a2-composer-due')));
+    await _settle(tester);
+    await tester.tap(find.text('Clear deadline'));
     await _settle(tester);
     expect(find.text('Not set'), findsOneWidget);
 

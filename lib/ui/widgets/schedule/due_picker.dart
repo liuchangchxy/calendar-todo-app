@@ -47,17 +47,24 @@ Future<DuePickerResult?> showDuePicker(
       context: context,
       title: title ?? l.deadline,
       body: _DuePickerBody(controller: controller),
+      // Three actions must fit a 390px sheet: "Clear deadline" is the longest
+      // and only appears when a value exists, so it takes the flexible slot
+      // and ellipsizes instead of pushing Cancel/Apply off the row.
       actions: [
         if (allowClear)
-          Builder(
-            builder: (ctx) => DsButton(
-              label: l.clearDeadline,
-              tone: DsButtonTone.ghost,
-              onPressed: () =>
-                  Navigator.of(ctx).pop(const DuePickerResult.cleared()),
+          Flexible(
+            child: Builder(
+              builder: (ctx) => DsButton(
+                label: l.clearDeadline,
+                tone: DsButtonTone.ghost,
+                onPressed: () =>
+                    Navigator.of(ctx).pop(const DuePickerResult.cleared()),
+              ),
             ),
-          ),
-        const Spacer(),
+          )
+        else
+          const Spacer(),
+        if (allowClear) const SizedBox(width: AppSpacing.s2),
         Builder(
           builder: (ctx) => DsButton(
             label: l.cancel,
@@ -158,13 +165,9 @@ class _DuePickerBody extends StatelessWidget {
                 _QuickChip(
                   key: const ValueKey('due-quick-tomorrow'),
                   label: l.tomorrow,
-                  selected: _sameDay(
-                    date,
-                    today.add(const Duration(days: 1)),
-                  ),
-                  onTap: () => controller.setDate(
-                    today.add(const Duration(days: 1)),
-                  ),
+                  selected: _sameDay(date, today.add(const Duration(days: 1))),
+                  onTap: () =>
+                      controller.setDate(today.add(const Duration(days: 1))),
                 ),
                 _QuickChip(
                   key: const ValueKey('due-quick-weekend'),
@@ -174,9 +177,8 @@ class _DuePickerBody extends StatelessWidget {
                 _QuickChip(
                   key: const ValueKey('due-quick-next-week'),
                   label: l.nextWeek,
-                  onTap: () => controller.setDate(
-                    today.add(const Duration(days: 7)),
-                  ),
+                  onTap: () =>
+                      controller.setDate(today.add(const Duration(days: 7))),
                 ),
               ],
             ),
@@ -301,9 +303,7 @@ class _QuickChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? ds.primaryTint : ds.surface2,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected ? ds.primary : ds.lineSoft,
-          ),
+          border: Border.all(color: selected ? ds.primary : ds.lineSoft),
         ),
         // Wrap gives loose width; without a widthFactor the Container would
         // take the whole row and stack the four quick days vertically.

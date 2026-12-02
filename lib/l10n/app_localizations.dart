@@ -3209,6 +3209,18 @@ abstract class AppLocalizations {
   /// **'Execution'**
   String get execution;
 
+  /// No description provided for @repeat.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat'**
+  String get repeat;
+
+  /// No description provided for @repeatOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeating'**
+  String get repeatOn;
+
   /// No description provided for @repeatAdvanced.
   ///
   /// In en, this message translates to:
@@ -4241,6 +4253,42 @@ abstract class AppLocalizations {
   /// **'Overdue'**
   String get sectionOverdueLabel;
 
+  /// No description provided for @todayDueCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} due today'**
+  String todayDueCount(int count);
+
+  /// No description provided for @todayOverdueCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} overdue'**
+  String todayOverdueCount(int count);
+
+  /// No description provided for @activeNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get activeNow;
+
+  /// No description provided for @startingNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next up'**
+  String get startingNext;
+
+  /// No description provided for @nowClock.
+  ///
+  /// In en, this message translates to:
+  /// **'Now {time}'**
+  String nowClock(String time);
+
+  /// No description provided for @planLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan'**
+  String get planLabel;
+
   /// No description provided for @scheduleAction.
   ///
   /// In en, this message translates to:
@@ -4298,7 +4346,7 @@ abstract class AppLocalizations {
   /// No description provided for @todaySchedule.
   ///
   /// In en, this message translates to:
-  /// **'Today\'s schedule'**
+  /// **'Today\'s time'**
   String get todaySchedule;
 
   /// No description provided for @emptyTodayHint.
@@ -4451,6 +4499,18 @@ abstract class AppLocalizations {
   /// **'Year'**
   String get yearLabel;
 
+  /// No description provided for @composerKindLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Object type: task or event'**
+  String get composerKindLabel;
+
+  /// No description provided for @composerNeedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Write a title first'**
+  String get composerNeedTitle;
+
   /// No description provided for @composerPlaceholder.
   ///
   /// In en, this message translates to:
@@ -4486,6 +4546,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This is a planned execution, not a deadline. Set the deadline separately.'**
   String get composerHintAlloc;
+
+  /// No description provided for @composerEventEnterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter creates the event'**
+  String get composerEventEnterHint;
 
   /// No description provided for @composerHintDue.
   ///

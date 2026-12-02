@@ -1680,6 +1680,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get execution => 'Execution';
 
   @override
+  String get repeat => 'Repeat';
+
+  @override
+  String get repeatOn => 'Repeating';
+
+  @override
   String get repeatAdvanced => 'Repeat options';
 
   @override
@@ -2244,6 +2250,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sectionOverdueLabel => 'Overdue';
 
   @override
+  String todayDueCount(int count) {
+    return '$count due today';
+  }
+
+  @override
+  String todayOverdueCount(int count) {
+    return '$count overdue';
+  }
+
+  @override
+  String get activeNow => 'Now';
+
+  @override
+  String get startingNext => 'Next up';
+
+  @override
+  String nowClock(String time) {
+    return 'Now $time';
+  }
+
+  @override
+  String get planLabel => 'Plan';
+
+  @override
   String get scheduleAction => 'Schedule';
 
   @override
@@ -2279,7 +2309,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get todayNeedsAttention => 'Needs attention';
 
   @override
-  String get todaySchedule => 'Today\'s schedule';
+  String get todaySchedule => 'Today\'s time';
 
   @override
   String get emptyTodayHint => 'Write it down anytime — Enter files it under Unplanned';
@@ -2375,6 +2405,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get yearLabel => 'Year';
 
   @override
+  String get composerKindLabel => 'Object type: task or event';
+
+  @override
+  String get composerNeedTitle => 'Write a title first';
+
+  @override
   String get composerPlaceholder => 'What needs doing?';
 
   @override
@@ -2395,6 +2431,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get composerHintAlloc => 'This is a planned execution, not a deadline. Set the deadline separately.';
+
+  @override
+  String get composerEventEnterHint => 'Enter creates the event';
 
   @override
   String get composerHintDue => 'A deadline is the latest finish; a planned execution is when you chose to do it.';

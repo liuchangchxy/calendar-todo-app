@@ -225,7 +225,7 @@ void main() {
     await _settle(tester);
 
     expect(find.textContaining('Now '), findsOneWidget);
-    expect(find.text("Today's schedule"), findsOneWidget);
+    expect(find.text("Today's time"), findsOneWidget);
     expect(find.text('Due today'), findsOneWidget);
     expect(find.text('Overdue'), findsOneWidget);
 
@@ -284,7 +284,7 @@ void main() {
     // §7.5: a phone answers "what is due" before it draws the whole day, so a
     // long timeline cannot push the deadline below the fold.
     final dueTop = tester.getTopLeft(find.text('Due today')).dy;
-    final scheduleTop = tester.getTopLeft(find.text("Today's schedule")).dy;
+    final scheduleTop = tester.getTopLeft(find.text("Today's time")).dy;
     expect(dueTop, lessThan(scheduleTop));
 
     // §5.7: all-day is a date, not a 00:00–00:00 span.
@@ -367,9 +367,11 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('Standup'), findsOneWidget);
+    // R9.1: the Now card names what is next, and the schedule keeps the row
+    // itself — the same object, said twice on purpose.
+    expect(find.text('Standup'), findsNWidgets(2));
     expect(find.text('Other day'), findsNothing);
-    expect(find.text("Today's schedule"), findsOneWidget);
+    expect(find.text("Today's time"), findsOneWidget);
     await _unmount(tester);
   });
 
@@ -651,46 +653,45 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets(
-    'desktop unplanned is one weak entry, not a shelf (§7.3)',
-    (tester) async {
-      tester.view.physicalSize = const Size(1440, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+  testWidgets('desktop unplanned is one weak entry, not a shelf (§7.3)', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
 
-      for (var i = 1; i <= 5; i++) {
-        await db
-            .into(db.todos)
-            .insert(
-              TodosCompanion.insert(calendarId: calendarId, summary: 'Task $i'),
-            );
-      }
-      var openedUnplanned = 0;
+    for (var i = 1; i <= 5; i++) {
+      await db
+          .into(db.todos)
+          .insert(
+            TodosCompanion.insert(calendarId: calendarId, summary: 'Task $i'),
+          );
+    }
+    var openedUnplanned = 0;
 
-      await tester.pumpWidget(
-        _app(
-          overrides: [
-            databaseProvider.overrideWithValue(db),
-            actionDateProvider.overrideWith((ref) => day),
-          ],
-          onOpenUnplanned: () => openedUnplanned++,
-        ),
-      );
-      await _settle(tester);
+    await tester.pumpWidget(
+      _app(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          actionDateProvider.overrideWith((ref) => day),
+        ],
+        onOpenUnplanned: () => openedUnplanned++,
+      ),
+    );
+    await _settle(tester);
 
-      // §7.3 forbids a large Unplanned shelf on Today: the count is the only
-      // visible fact, and the entry is the way to the Unplanned view.
-      expect(find.textContaining('5 unplanned'), findsOneWidget);
-      expect(find.text('Task 1'), findsNothing);
-      expect(find.text('Task 5'), findsNothing);
+    // §7.3 forbids a large Unplanned shelf on Today: the count is the only
+    // visible fact, and the entry is the way to the Unplanned view.
+    expect(find.textContaining('5 unplanned'), findsOneWidget);
+    expect(find.text('Task 1'), findsNothing);
+    expect(find.text('Task 5'), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('today-unplanned-entry')));
-      await _settle(tester);
-      expect(openedUnplanned, 1);
+    await tester.tap(find.byKey(const ValueKey('today-unplanned-entry')));
+    await _settle(tester);
+    expect(openedUnplanned, 1);
 
-      await _unmount(tester);
-    },
-  );
+    await _unmount(tester);
+  });
 
   testWidgets('a lone overdue item keeps its section and no empty box', (
     tester,
@@ -761,9 +762,14 @@ void main() {
 
     // §7.4: the day's timeline is not capped. Upcoming work stays visible
     // in clock order instead of borrowing the shelf's three-row preview.
-    expect(find.text("Today's schedule"), findsOneWidget);
+    expect(find.text("Today's time"), findsOneWidget);
+    // The first upcoming item is also the Now card's "接下来"; the rest live
+    // only on the schedule.
     for (var i = 1; i <= 5; i++) {
-      expect(find.text('Meeting $i'), findsOneWidget);
+      expect(
+        find.text('Meeting $i'),
+        i == 1 ? findsNWidgets(2) : findsOneWidget,
+      );
     }
     expect(find.textContaining('more · Show all'), findsNothing);
     expect(find.text('Show less'), findsNothing);
@@ -894,7 +900,9 @@ void main() {
       );
       await _settle(tester);
 
-      expect(find.text('Weekly notes'), findsOneWidget);
+      // Now card + timeline block: the plan is both "what is next" and a
+      // row on the schedule.
+      expect(find.text('Weekly notes'), findsNWidgets(2));
       final check = find.byWidgetPredicate(
         (widget) => widget is DsCheck && widget.label == 'Weekly notes',
       );
@@ -908,7 +916,7 @@ void main() {
         db.todos,
       )..where((table) => table.id.equals(id))).getSingle();
       expect(row.status, 'COMPLETED');
-      expect(find.text('Weekly notes'), findsOneWidget);
+      expect(find.text('Weekly notes'), findsWidgets);
       expect(find.text('Undo'), findsOneWidget);
       // T3 also keeps the moment it was completed, not just the fact.
       expect(
@@ -1046,41 +1054,40 @@ void main() {
     },
   );
 
-  testWidgets(
-    'the unplanned count is the only unplanned surface on Today',
-    (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+  testWidgets('the unplanned count is the only unplanned surface on Today', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
 
-      await db
-          .into(db.todos)
-          .insert(
-            TodosCompanion.insert(calendarId: calendarId, summary: 'Task A'),
-          );
-      await db
-          .into(db.todos)
-          .insert(
-            TodosCompanion.insert(calendarId: calendarId, summary: 'Task B'),
-          );
+    await db
+        .into(db.todos)
+        .insert(
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Task A'),
+        );
+    await db
+        .into(db.todos)
+        .insert(
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Task B'),
+        );
 
-      await tester.pumpWidget(
-        _app(
-          overrides: [
-            databaseProvider.overrideWithValue(db),
-            actionDateProvider.overrideWith((ref) => day),
-          ],
-        ),
-      );
-      await _settle(tester);
+    await tester.pumpWidget(
+      _app(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          actionDateProvider.overrideWith((ref) => day),
+        ],
+      ),
+    );
+    await _settle(tester);
 
-      expect(find.textContaining('2 unplanned'), findsOneWidget);
-      expect(find.text('Task A'), findsNothing);
-      expect(find.text('Task B'), findsNothing);
+    expect(find.textContaining('2 unplanned'), findsOneWidget);
+    expect(find.text('Task A'), findsNothing);
+    expect(find.text('Task B'), findsNothing);
 
-      await _unmount(tester);
-    },
-  );
+    await _unmount(tester);
+  });
 
   testWidgets('ticking an ended allocation keeps it in Earlier today only', (
     tester,
@@ -1121,7 +1128,7 @@ void main() {
 
     // §7.4: an ended allocation stays on the day's timeline; there is no
     // separate "Earlier today" section to move it to.
-    expect(find.text("Today's schedule"), findsOneWidget);
+    expect(find.text("Today's time"), findsOneWidget);
     final check = find.byWidgetPredicate(
       (widget) => widget is DsCheck && widget.label == 'Morning review',
     );
