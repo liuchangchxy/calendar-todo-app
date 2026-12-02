@@ -12,6 +12,7 @@ import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/providers/home_widget_provider.dart';
 import 'package:dayspark/main.dart' show DaySparkApp;
 import 'package:dayspark/ui/design/a2.dart';
+import 'package:dayspark/ui/pages/event/event_form_page.dart';
 import 'package:dayspark/ui/pages/todo/a2_composer.dart';
 import 'package:dayspark/ui/widgets/date/a2_near_date_strip.dart';
 
@@ -296,6 +297,58 @@ void main() {
     expect(event.summary, 'Company offsite');
     expect(event.isAllDay, isTrue);
     expect(event.startDt.hour, 0);
+    expect(event.endDt.hour, 0);
+    expect(event.endDt.isAfter(event.startDt), isTrue);
+    expect(await db.select(db.todos).get(), isEmpty);
+
+    await unmount(tester);
+  });
+
+  testWidgets('flow: an event created from the calendar form reads back its '
+      'one time range', (tester) async {
+    await seedCalendar();
+    await launch(tester, size: const Size(390, 844));
+
+    // Calendar's "+" opens the create form in the browsed day's context.
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('mobile-tab-bar')),
+        matching: find.text('Calendar'),
+      ),
+    );
+    await settle(tester);
+    // The month grid is the one view with the create FAB; the default view is
+    // week, so switch the way a reader does before creating.
+    await tester.tap(find.byKey(const ValueKey('calendar-view-menu')));
+    await settle(tester);
+    await tester.tap(find.text('Month').last);
+    await settle(tester);
+    await tester.tap(find.byType(A2Fab));
+    await settle(tester);
+    expect(find.byType(EventFormPage), findsOneWidget);
+
+    // The first field on the form is the title.
+    await tester.enterText(find.byType(TextField).first, 'Design review');
+    await tester.pump();
+
+    // §5.7: start, end and All-day are edited in the one Event Time surface.
+    await tester.tap(find.byKey(const ValueKey('event-form-time')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('event-time-all-day')));
+    await settle(tester);
+    await tester.tap(find.text('Apply'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('event-form-time')), findsOneWidget);
+
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+
+    // Read the row back from the database the shipped app just wrote.
+    final event = (await db.select(db.events).get()).single;
+    expect(event.summary, 'Design review');
+    expect(event.isAllDay, isTrue);
+    expect(event.startDt.hour, 0);
+    expect(event.startDt.minute, 0);
     expect(event.endDt.hour, 0);
     expect(event.endDt.isAfter(event.startDt), isTrue);
     expect(await db.select(db.todos).get(), isEmpty);
