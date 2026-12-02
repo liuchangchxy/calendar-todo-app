@@ -133,30 +133,33 @@ Future<void> _save(WidgetTester tester) async {
   await _settle(tester);
 }
 
-/// Picks [day] in the date picker, scoped to the dialog: the recurrence editor
-/// on the page behind it also renders bare numbers like "5".
-Future<void> _pickDateOnly(
+/// §5.7: the create/edit form edits start, end and All-day in one Event Time
+/// surface. Opens that surface on [boundary] and selects [day] in its month
+/// grid, then applies. `boundary` is 'start' unless 'end' is asked for.
+Future<void> _pickEventTimeDay(
   WidgetTester tester,
-  String label,
-  String day,
-) async {
-  await tester.tap(find.text(label));
+  String day, {
+  String boundary = 'start',
+  bool allDay = false,
+  bool apply = true,
+}) async {
+  await tester.tap(find.byKey(const ValueKey('event-form-time')));
   await _settle(tester);
-  final dialog = find.byType(DatePickerDialog);
-  expect(dialog, findsOneWidget, reason: 'date picker did not open for $label');
-  await tester.tap(find.descendant(of: dialog, matching: find.text(day)));
+  if (boundary == 'end') {
+    await tester.tap(find.byKey(const ValueKey('event-time-end')));
+    await tester.pump();
+  }
+  if (allDay) {
+    await tester.tap(find.byKey(const ValueKey('event-time-all-day')));
+    await tester.pump();
+  }
+  final target = ValueKey('r9-day-2026-10-$day');
+  await tester.tap(find.byKey(target));
   await tester.pump();
-  await tester.tap(find.descendant(of: dialog, matching: find.text('OK')));
-  await _settle(tester);
-}
-
-/// Same, then accepts the wheel time picker that a timed event asks for next.
-Future<void> _pickDate(WidgetTester tester, String label, String day) async {
-  await _pickDateOnly(tester, label, day);
-  final sheet = find.byType(BottomSheet);
-  if (sheet.evaluate().isEmpty) return;
-  await tester.tap(find.descendant(of: sheet, matching: find.text('OK')));
-  await _settle(tester);
+  if (apply) {
+    await tester.tap(find.text('Apply'));
+    await _settle(tester);
+  }
 }
 
 Future<int> _seedCalendar(AppDatabase db) =>
@@ -278,10 +281,16 @@ void main() {
 
       await _pump(tester, db, seeded.occurrence);
 
-      // The tapped occurrence renders at 2026-10-03; the fields must show the
-      // row's own DTSTART so the write cannot smuggle the tapped date in.
-      expect(find.text('10/1 09:00'), findsOneWidget);
-      expect(find.text('10/3 09:00'), findsNothing);
+      // The tapped occurrence renders at 2026-10-03; the row must show the
+      // series' own DTSTART/DTEND so the write cannot smuggle the tapped date
+      // in. §5.7 prints the range as one line, so the assertion is anchored on
+      // that row rather than on a per-boundary row that no longer exists.
+      final timeRow = find.descendant(
+        of: find.byKey(const ValueKey('event-form-time')),
+        matching: find.textContaining('10/1 09:00'),
+      );
+      expect(timeRow, findsOneWidget);
+      expect(find.textContaining('10/3 09:00'), findsNothing);
       await _unmount(tester);
     });
 
@@ -315,10 +324,11 @@ void main() {
 
       await _pump(tester, db, seeded.occurrence);
 
+      // §5.7: start and end are edited inside the one Event Time surface.
       // Start 2026-10-01 -> 2026-10-05, time kept (09:00).
-      await _pickDate(tester, 'Start', '5');
-      // End 2026-10-01 -> 2026-10-07, time kept (09:30).
-      await _pickDate(tester, 'End', '7');
+      await _pickEventTimeDay(tester, '5');
+      // End 2026-10-05 -> 2026-10-07, time kept (09:30).
+      await _pickEventTimeDay(tester, '7', boundary: 'end');
 
       await _save(tester);
 
@@ -508,8 +518,10 @@ void main() {
       final row = await _row(db, id);
 
       await _pump(tester, db, CalendaEventAdapter.fromDrift(row));
-      await _pickDate(tester, 'Start', '9');
-      await _pickDate(tester, 'End', '9');
+      // §5.7: both boundaries move inside the one Event Time surface; the
+      // clock each one had is kept.
+      await _pickEventTimeDay(tester, '9');
+      await _pickEventTimeDay(tester, '9', boundary: 'end');
       await _save(tester);
 
       final after = await _row(db, id);
@@ -518,9 +530,8 @@ void main() {
       await _unmount(tester);
     });
 
-    testWidgets('an end before the start is refused for a plain event too', (
-      tester,
-    ) async {
+    testWidgets('an end picked before the start is corrected inside the '
+        'surface, never written inverted', (tester) async {
       final calId = await _seedCalendar(db);
       final id = await db
           .into(db.events)
@@ -535,24 +546,30 @@ void main() {
       final row = await _row(db, id);
 
       await _pump(tester, db, CalendaEventAdapter.fromDrift(row));
-      // Moving the end earlier than the start is the only way to produce an
-      // inverted range now that moving the start preserves the duration.
-      await _pickDate(tester, 'End', '2');
-      await _save(tester);
+      // §5.7: one surface owns the range, so picking an end earlier than the
+      // start cannot leave the form holding an inverted one. The surface lifts
+      // the end to a valid hour on that day and Save accepts what it shows.
+      await _pickEventTimeDay(tester, '2', boundary: 'end');
 
-      // An inverted range is stated where the duration would be, and Save is
-      // disabled rather than accepting a value it has to reject afterwards.
-      expect(find.text('The end has to come after the start.'), findsOneWidget);
+      expect(find.text('The end has to come after the start.'), findsNothing);
       final save = tester.widget<DsButton>(
         find.widgetWithText(DsButton, 'Save'),
       );
-      expect(save.onPressed, isNull);
+      expect(save.onPressed, isNotNull);
+
+      await _save(tester);
       final after = await _row(db, id);
       expect(after.startDt, DateTime(2026, 10, 5, 14));
+      // An end picked before the start is lifted to one hour after it, so the
+      // range the form holds is always describable and the write is never
+      // inverted.
+      expect(after.endDt, DateTime(2026, 10, 5, 15));
       await _unmount(tester);
     });
 
-    testWidgets('an all-day end before its start is refused', (tester) async {
+    testWidgets('an all-day end picked before its start is corrected too', (
+      tester,
+    ) async {
       final calId = await _seedCalendar(db);
       final id = await db
           .into(db.events)
@@ -568,21 +585,20 @@ void main() {
       final row = await _row(db, id);
 
       await _pump(tester, db, CalendaEventAdapter.fromDrift(row));
-      await _pickDateOnly(tester, 'End', '2');
-      await _save(tester);
+      await _pickEventTimeDay(tester, '2', boundary: 'end');
 
-      expect(find.text('The end has to come after the start.'), findsOneWidget);
+      expect(find.text('The end has to come after the start.'), findsNothing);
       final save = tester.widget<DsButton>(
         find.widgetWithText(DsButton, 'Save'),
       );
-      expect(save.onPressed, isNull);
+      expect(save.onPressed, isNotNull);
       final after = await _row(db, id);
       expect(after.startDt, DateTime(2026, 10, 5));
       await _unmount(tester);
     });
   });
 
-  group('all-day toggle', () {
+  group('all-day in the one time surface', () {
     testWidgets('turning all-day on normalises a timed range instead of '
         'rejecting it', (tester) async {
       await _seedCalendar(db);
@@ -593,8 +609,9 @@ void main() {
         end: DateTime(2026, 10, 5, 10),
       );
 
-      await tester.tap(find.byType(Switch));
-      await tester.pump();
+      // §5.7: All-day lives inside the Event Time surface, not beside a
+      // second pair of boundary rows.
+      await _pickEventTimeDay(tester, '5', allDay: true);
 
       expect(find.text('The end has to come after the start.'), findsNothing);
       final save = tester.widget<DsButton>(
@@ -612,8 +629,8 @@ void main() {
       await _unmount(tester);
     });
 
-    testWidgets('turning all-day back off leaves a valid range whose time can '
-        'be set again', (tester) async {
+    testWidgets('the same surface owns start and end after all-day is turned '
+        'back off', (tester) async {
       await _seedCalendar(db);
       await _pumpNewEvent(
         tester,
@@ -622,9 +639,11 @@ void main() {
         end: DateTime(2026, 10, 5, 10),
       );
 
-      await tester.tap(find.byType(Switch));
-      await tester.pump();
-      await tester.tap(find.byType(Switch));
+      // On, then off again, then pick the start day: one surface, one draft.
+      await _pickEventTimeDay(tester, '5', allDay: true);
+      await tester.tap(find.byKey(const ValueKey('event-form-time')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('event-time-all-day')));
       await tester.pump();
 
       expect(find.text('The end has to come after the start.'), findsNothing);
@@ -633,16 +652,11 @@ void main() {
       );
       expect(save.onPressed, isNotNull);
 
-      await tester.tap(find.text('Start'));
+      // The surface opens on the range, so there is no second date dialog to
+      // fall back to: cancelling leaves the draft alone.
+      await tester.tap(find.text('Cancel'));
       await tester.pump();
-      expect(find.byType(DatePickerDialog), findsOneWidget);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(DatePickerDialog),
-          matching: find.text('Cancel'),
-        ),
-      );
-      await tester.pump();
+      expect(find.byType(DatePickerDialog), findsNothing);
       await _unmount(tester);
     });
   });

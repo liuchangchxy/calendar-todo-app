@@ -25,6 +25,7 @@ import 'package:dayspark/ui/widgets/attachment_list.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
 import 'package:dayspark/ui/widgets/reminder/reminders_section.dart';
 import 'package:dayspark/ui/widgets/schedule/repeat_editor.dart';
+import 'package:dayspark/ui/widgets/schedule/event_time_picker.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_pickers.dart';
 import 'package:dayspark/ui/widgets/tag_chips.dart';
 
@@ -212,20 +213,6 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
       DateTime(value.year, value.month, value.day);
 
   bool get _normaliseAllDay => _isAllDay && !_openedAsAllDay;
-
-  /// An all-day event has no clock time, so both boundaries become dates.
-  /// Collapsing a same-day timed range (09:00–10:00) to 00:00–00:00 would make
-  /// the form reject its own state, so the end moves to the next day instead.
-  void _setAllDay(bool value) {
-    setState(() {
-      _isAllDay = value;
-      if (!value) return;
-      final start = _dateOnly(_start);
-      final end = _dateOnly(_end);
-      _start = start;
-      _end = end.isAfter(start) ? end : start.add(const Duration(days: 1));
-    });
-  }
 
   DateTime get _startDt => _normaliseAllDay ? _dateOnly(_start) : _start;
 
@@ -521,43 +508,47 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
     );
   }
 
-  Future<void> _pickBoundary(bool isStart) async {
-    final current = isStart ? _start : _end;
-    // An all-day event has no clock time, so asking for one would be a
-    // question the user has already answered.
-    // An all-day end is displayed as the last day it covers; the picker must
-    // open on that day, and the chosen day is stored as the exclusive next
-    // midnight. Asking for the exclusive boundary (00:00 of the day after)
-    // and then storing it back verbatim would show a different last day than
-    // the one the user tapped.
-    final pickerInitial = _isAllDay && !isStart
-        ? current.subtract(const Duration(days: 1))
-        : current;
-    final picked = _isAllDay
-        ? await pickDeadline(context, initial: pickerInitial)
-        : await pickDateTime(context, initial: current);
+  /// §5.7 / §12.4: the create form edits the whole time field group in one
+  /// temporary surface, exactly as the Composer and Event Detail do. The old
+  /// path asked a DatePicker then a TimePicker for the start, then the same
+  /// pair again for the end — four surfaces for one field group, and All-day
+  /// lived outside them as a separate switch that could leave the range
+  /// inverted. Nothing is written here at all: the form owns the value and
+  /// Save writes it, so cancelling leaves the draft untouched.
+  Future<void> _pickEventTime() async {
+    final picked = await showEventTimePicker(
+      context,
+      start: _start,
+      end: _end,
+      isAllDay: _isAllDay,
+    );
     if (picked == null || !mounted) return;
     setState(() {
-      if (isStart) {
-        // Keep the length: moving the start of a 1h meeting should not turn it
-        // into a zero-length one the user then has to fix.
-        final length = _end.difference(_start);
-        _start = picked;
-        _end = picked.add(
-          length.isNegative || length == Duration.zero
-              ? const Duration(hours: 1)
-              : length,
-        );
-      } else if (_isAllDay) {
-        _end = DateTime(
-          picked.year,
-          picked.month,
-          picked.day,
-        ).add(const Duration(days: 1));
-      } else {
-        _end = picked;
-      }
+      _start = picked.start;
+      _end = picked.end;
+      _isAllDay = picked.isAllDay;
     });
+  }
+
+  /// Humans read one range, so the form prints it as one line: a date pair
+  /// when it is all-day, otherwise `start → end`.
+  String _timeRangeText(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final inclusiveEnd = _isAllDay
+        ? _end.subtract(const Duration(days: 1))
+        : _end;
+    if (_isAllDay) {
+      final sameDay =
+          _start.year == inclusiveEnd.year &&
+          _start.month == inclusiveEnd.month &&
+          _start.day == inclusiveEnd.day;
+      return sameDay
+          ? '${formatDeadline(context, _start)} · ${l.allDay}'
+          : '${formatDeadline(context, _start)}–'
+                '${formatDeadline(context, inclusiveEnd)} · ${l.allDay}';
+    }
+    return '${formatMoment(context, _start)} → '
+        '${formatMoment(context, inclusiveEnd)}';
   }
 
   Future<void> _aiParse() async {
@@ -815,30 +806,15 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
                 ),
               const DsHairline(),
               DsSectionLabel(l.sectionTime),
+              // §5.7 / §12.4: one row opens the one Event Time surface where
+              // start, end and All-day are edited together. A separate
+              // All-day switch beside two independent boundary rows let the
+              // form hold an all-day flag with a timed range still under it.
               DsSettingRow(
-                label: l.allDay,
-                // The switch already says which state it is in; the value it
-                // used to print ("日程") contradicted its own label.
-                trailing: Switch(value: _isAllDay, onChanged: _setAllDay),
-              ),
-              DsSettingRow(
-                label: l.startTime,
-                value: _isAllDay
-                    ? formatDeadline(context, _start)
-                    : formatMoment(context, _start),
-                onTap: () => _pickBoundary(true),
-              ),
-              DsSettingRow(
-                label: l.endTime,
-                // An all-day row's end is the last day it covers, so it
-                // cannot print the exclusive midnight it is stored as.
-                value: _isAllDay
-                    ? formatDeadline(
-                        context,
-                        _end.subtract(const Duration(days: 1)),
-                      )
-                    : formatMoment(context, _end),
-                onTap: () => _pickBoundary(false),
+                key: const ValueKey('event-form-time'),
+                label: l.timeLabel,
+                value: _timeRangeText(context),
+                onTap: _pickEventTime,
               ),
               DsSettingRow(
                 label: l.duration,

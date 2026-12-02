@@ -148,17 +148,17 @@ class _EventTimeController extends ChangeNotifier {
               time.hour,
               time.minute,
             );
+      // Moving the start carries the range's length with it. A one-surface
+      // editor cannot leave the end behind the start, and silently collapsing
+      // a 30-minute block to a fresh hour because the start moved would make
+      // the sheet invent a duration the user never chose.
       final span = _end.difference(_start);
       _start = nextStart;
-      if (!_end.isAfter(_start)) {
-        _end = _start.add(
-          _allDay ? const Duration(days: 1) : const Duration(hours: 1),
-        );
-      } else if (span <= Duration.zero) {
-        _end = _start.add(
-          _allDay ? const Duration(days: 1) : const Duration(hours: 1),
-        );
-      }
+      _end = _start.add(
+        span > Duration.zero
+            ? span
+            : (_allDay ? const Duration(days: 1) : const Duration(hours: 1)),
+      );
     } else {
       if (_allDay) {
         final inclusive =
