@@ -355,12 +355,12 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       instances: projection?.todayTaskInstances ?? const [],
       calendarNames: names,
       calendarColors: colors,
+      now: widget.now,
     );
     _planByTodo
       ..clear()
       ..addEntries([
-        for (final item in agenda.allocations)
-          MapEntry(item.todoId, item),
+        for (final item in agenda.allocations) MapEntry(item.todoId, item),
       ]);
     final unplanned = unplannedAsync.valueOrNull ?? const <Todo>[];
     final count = projection?.unplannedCount ?? 0;
@@ -795,7 +795,9 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       }
     }
     final shown = running ?? next;
-    final accent = shown?.calendarColor ?? ds.primary;
+    // The Now card speaks in the one brand accent, not a calendar's colour:
+    // it is the page's "where am I" anchor, not a category marker.
+    final accent = ds.primary;
     final String kicker;
     final String title;
     final String range;
@@ -909,11 +911,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       padding: EdgeInsets.symmetric(horizontal: _phone ? 12 : 11),
       child: Row(
         children: [
-          Icon(
-            CupertinoIcons.square_stack_3d_up,
-            size: 13,
-            color: ds.faint,
-          ),
+          Icon(CupertinoIcons.square_stack_3d_up, size: 13, color: ds.faint),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -999,9 +997,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         // All-day chips lead the column, then the pinned "what now" card,
         // then the clock timeline. That is the prototype's `.allday` → `.tl`
         // order, not a card floating above the band.
-        if (_allDayRows(agenda).isNotEmpty) ...[
-          _allDayBand(l, agenda),
-        ],
+        if (_allDayRows(agenda).isNotEmpty) ...[_allDayBand(l, agenda)],
         if (_nowPinned(agenda) != null) ...[
           _pinnedNowCard(l, agenda),
           const SizedBox(height: 14),
@@ -1037,7 +1033,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     final item = _nowPinned(agenda);
     if (item == null) return const SizedBox.shrink();
     final running = !item.start!.isAfter(now) && item.end!.isAfter(now);
-    final accent = item.calendarColor ?? ds.ink3;
+    final accent = ds.primary;
     final start = DateFormatters.formatTime(item.start!);
     final end = DateFormatters.formatTime(item.end!);
     final kicker = running
@@ -1530,8 +1526,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         0,
         missedItems.length,
       );
-      void toggleMissed() =>
-          setState(() => _missedExpanded = !_missedExpanded);
+      void toggleMissed() => setState(() => _missedExpanded = !_missedExpanded);
       widgets.add(
         A2GroupHead(
           mobile: mobile,
@@ -1855,18 +1850,19 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       DayItemKind.deadline => A2BlockKind.due,
       DayItemKind.instance => A2BlockKind.due,
     };
+    // Both a plan and an event borrow the colour of the calendar they belong
+    // to; the dark theme lifts the hue so it stays legible, and the event fill
+    // uses the token mix (10% light / 16% dark) instead of a fixed wash.
+    final categoryColor = item.calendarColor;
     final accent = item.kind == DayItemKind.event
-        ? item.calendarColor ?? ds.ink3
+        ? (categoryColor == null ? ds.ink3 : ds.eventAccent(categoryColor))
         : item.kind == DayItemKind.allocation
-        ? ds.work
+        ? (categoryColor == null ? ds.work : ds.eventAccent(categoryColor))
         : isOverdue
         ? ds.danger
         : ds.warn;
-    final fill = item.kind == DayItemKind.event && item.calendarColor != null
-        ? Color.alphaBlend(
-            item.calendarColor!.withValues(alpha: 0.10),
-            ds.surface,
-          )
+    final fill = item.kind == DayItemKind.event && categoryColor != null
+        ? ds.tint(categoryColor)
         : null;
     // The "needs attention" column is a list, not a timeline: its rows carry
     // the deadline in their meta and must not reserve a time gutter (§7.1).
@@ -2138,9 +2134,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     final hasClock = isInstance
         ? due != null
         : due != null && dueHasClock(due, explicit: item.todo?.dueHasTime);
-    final dueText = due == null
-        ? null
-        : _dueText(l, due, hasClock: hasClock);
+    final dueText = due == null ? null : _dueText(l, due, hasClock: hasClock);
     final meta = <Widget>[];
     final calendarName = item.calendarName ?? _calendarName(item.todo!);
     if (calendarName != null) {
@@ -2194,7 +2188,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         : A2MetaText(
             dueText,
             color: isOverdue ? ds.danger : ds.warn,
-            weight: FontWeight.w600,
+            weight: FontWeight.w500,
           );
     // R9.1's `.m-row`: the deadline is a second line under the meta, not a
     // right-hand gutter, and the gutter belongs to a 44px arrange target. The
@@ -2275,9 +2269,16 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
   }
 
   bool _isOverdue(DayItem item) {
-    final due = item.todo?.dueDate?.toLocal();
-    if (due == null) return false;
-    return DateTime(due.year, due.month, due.day).isBefore(_today);
+    final raw = item.todo?.dueDate;
+    final due = raw?.toLocal();
+    if (raw == null || due == null) return false;
+    final day = DateTime(due.year, due.month, due.day);
+    if (day.isBefore(_today)) return true;
+    if (day.isAfter(_today)) return false;
+    // A date-only deadline is due for the whole day; one with a clock turns
+    // overdue the moment that clock passes (R9.1 B13).
+    final hasClock = dueHasClock(raw, explicit: item.todo?.dueHasTime);
+    return hasClock && due.isBefore(widget.now);
   }
 
   String? _repeatLabel(AppLocalizations l, String? rule) {
@@ -2325,7 +2326,8 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     final l = AppLocalizations.of(context)!;
     final calendar = _calendarName(instance.todo);
     final repeat = _repeatLabel(l, instance.todo.rrule);
-    final due = instance.occurrence.resolvedStartInstant?.toLocal() ??
+    final due =
+        instance.occurrence.resolvedStartInstant?.toLocal() ??
         DateTime.tryParse(instance.occurrence.displayLabel);
     final dueLabel = due == null
         ? null

@@ -798,6 +798,8 @@ class DsCheck extends StatelessWidget {
     this.borderColor,
     this.targetWidth,
     this.targetHeight,
+    this.square = false,
+    this.radius = 2,
   });
 
   final bool checked;
@@ -816,6 +818,11 @@ class DsCheck extends StatelessWidget {
   /// "now", the selected date and the one primary action.
   final Color? fillColor;
   final Color? borderColor;
+
+  /// The plan block's control is a 12px outlined square, not the row's ring:
+  /// one shape names the kind and carries completion at the same time.
+  final bool square;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
@@ -847,11 +854,12 @@ class DsCheck extends StatelessWidget {
                 width: size,
                 height: size,
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
+                  shape: square ? BoxShape.rectangle : BoxShape.circle,
+                  borderRadius: square ? BorderRadius.circular(radius) : null,
                   color: checked ? ring : ds.surface,
                   border: Border.all(
                     color: checked ? ring : idleEdge,
-                    width: 1.5,
+                    width: square ? 1.4 : 1.5,
                   ),
                 ),
                 child: checked

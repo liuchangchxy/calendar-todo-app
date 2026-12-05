@@ -298,7 +298,7 @@ class A2GroupHead extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: _t(11.5, FontWeight.w600, color, height: 1.2),
+              style: _t(12, FontWeight.w600, color, height: 1.2),
             ),
           ),
           if (countLabel != null) ...[
@@ -408,7 +408,7 @@ class A2MetaText extends StatelessWidget {
       softWrap: false,
       overflow: TextOverflow.ellipsis,
       style: _t(
-        12,
+        11.5,
         weight,
         color ?? ds.ink3,
         height: 1.5,
@@ -424,7 +424,7 @@ class A2Sep extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Text('·', style: _t(12, FontWeight.w400, context.ds.ink3)),
+      child: Text('·', style: _t(11.5, FontWeight.w400, context.ds.ink3)),
     );
   }
 }
@@ -1119,6 +1119,9 @@ class A2Block extends StatelessWidget {
             ),
           );
         case A2BlockKind.allocation:
+          // The prototype's plan block carries one control, not two: a 12px
+          // outlined square that names the kind and completes the task. The
+          // old ring + square pair showed the same action twice.
           return Padding(
             padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
             child: Row(
@@ -1128,22 +1131,13 @@ class A2Block extends StatelessWidget {
                   checked: checked,
                   onChanged: onToggle,
                   label: title,
-                  size: 18,
+                  size: 12,
+                  square: true,
                   compact: true,
-                  targetWidth: 20,
-                  targetHeight: 20,
+                  targetWidth: 16,
+                  targetHeight: 16,
                   fillColor: ds.ink,
-                ),
-                const SizedBox(width: 6),
-                // The empty square names the kind even before the title is
-                // read: a plan is a task that has been boxed into a slot.
-                Container(
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: edge, width: 1.4),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+                  borderColor: edge,
                 ),
                 const SizedBox(width: 7),
                 Expanded(
@@ -1259,11 +1253,13 @@ class A2Block extends StatelessWidget {
         ),
       );
     } else {
-      base = ClipRRect(
-        borderRadius: BorderRadius.circular(R9Size.blockRadius),
-        child: R9DashedBorder(
-          color: ds.line,
-          radius: R9Size.blockRadius,
+      // Dashed edge outside the clip so its full 1px stroke survives; the
+      // paper fill sits inside and cannot paint over it.
+      base = R9DashedBorder(
+        color: ds.line,
+        radius: R9Size.blockRadius,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(R9Size.blockRadius),
           child: Container(
             constraints: const BoxConstraints(minHeight: 48),
             decoration: BoxDecoration(

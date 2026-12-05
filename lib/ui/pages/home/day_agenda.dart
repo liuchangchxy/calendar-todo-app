@@ -48,7 +48,6 @@ class DayItem {
 
   bool get isTimed => start != null && !allDay;
   int get todoId => todo?.id ?? allocation?.todo.id ?? -1;
-
 }
 
 /// The day as the app shows it.
@@ -86,8 +85,7 @@ class DayAgenda {
   final List<DayItem>? attentionOverdueTodos;
 
   List<DayItem> get attentionDue => attentionDueTodos ?? dueTodos;
-  List<DayItem> get attentionOverdue =>
-      attentionOverdueTodos ?? overdueTodos;
+  List<DayItem> get attentionOverdue => attentionOverdueTodos ?? overdueTodos;
 
   bool get isEmpty =>
       events.isEmpty &&
@@ -112,6 +110,7 @@ class DayAgenda {
     List<ProjectedTaskInstance> instances = const [],
     Map<int, String> calendarNames = const {},
     Map<int, Color> calendarColors = const {},
+    DateTime? now,
   }) {
     final target = DateTime(day.year, day.month, day.day);
     final dayStart = target;
@@ -174,29 +173,29 @@ class DayAgenda {
     // Stable: the source list is already in the user's manual order, and a
     // timed deadline only refines it rather than reshuffling equal ones.
     List<DayItem> orderByTime(List<DayItem> items) {
-      final indexed = <(int, DayItem)>[
-        for (var index = 0; index < items.length; index++) (index, items[index]),
-      ]..sort((a, b) {
-          final at = a.$2.start;
-          final bt = b.$2.start;
-          if (at == null && bt == null) return a.$1.compareTo(b.$1);
-          if (at == null) return 1;
-          if (bt == null) return -1;
-          final byTime = at.compareTo(bt);
-          if (byTime != 0) return byTime;
-          // R9.1 ties are decided by priority (high first), then source order.
-          final byPriority =
-              (b.$2.todo?.priority ?? 0) - (a.$2.todo?.priority ?? 0);
-          return byPriority != 0 ? byPriority : a.$1.compareTo(b.$1);
-        });
+      final indexed =
+          <(int, DayItem)>[
+            for (var index = 0; index < items.length; index++)
+              (index, items[index]),
+          ]..sort((a, b) {
+            final at = a.$2.start;
+            final bt = b.$2.start;
+            if (at == null && bt == null) return a.$1.compareTo(b.$1);
+            if (at == null) return 1;
+            if (bt == null) return -1;
+            final byTime = at.compareTo(bt);
+            if (byTime != 0) return byTime;
+            // R9.1 ties are decided by priority (high first), then source order.
+            final byPriority =
+                (b.$2.todo?.priority ?? 0) - (a.$2.todo?.priority ?? 0);
+            return byPriority != 0 ? byPriority : a.$1.compareTo(b.$1);
+          });
       return <DayItem>[for (final pair in indexed) pair.$2];
     }
 
     // The timeline prints the deadline even when the todo already has a plan,
     // exactly as R9.1's `.tl-due` does next to the allocation block.
-    final due = <DayItem>[
-      for (final todo in dueTodos) deadlineRow(todo),
-    ];
+    final due = <DayItem>[for (final todo in dueTodos) deadlineRow(todo)];
     final orderedDue = orderByTime(due);
 
     final overdue = <DayItem>[
@@ -218,12 +217,42 @@ class DayAgenda {
           ),
     ];
 
+    // R9.1 B13: a same-day timed deadline whose clock has passed is overdue
+    // for the rest of its own day, never both "due today" and "overdue". The
+    // timeline still marks it (dueTodos below keeps every row), but the two
+    // attention groups stay mutually exclusive.
+    bool clockPassed(DayItem item) {
+      if (now == null) return false;
+      final start = item.start?.toLocal();
+      if (start == null || item.allDay) return false;
+      if (start.year != target.year ||
+          start.month != target.month ||
+          start.day != target.day) {
+        return false;
+      }
+      final hasClock = item.kind == DayItemKind.instance
+          ? true
+          : dueHasClock(item.todo?.dueDate, explicit: item.todo?.dueHasTime);
+      return hasClock && start.isBefore(now);
+    }
+
+    final movedOverdue = <DayItem>[];
+    final activeDue = <DayItem>[];
+    for (final item in due) {
+      (clockPassed(item) ? movedOverdue : activeDue).add(item);
+    }
+    final activeRecurring = <DayItem>[];
+    for (final item in recurring) {
+      (clockPassed(item) ? movedOverdue : activeRecurring).add(item);
+    }
+
     final attentionDue = orderByTime(<DayItem>[
-      for (final todo in dueTodos) deadlineRow(todo),
-      ...recurring,
+      ...activeDue,
+      ...activeRecurring,
     ]);
     final attentionOverdue = orderByTime(<DayItem>[
       for (final todo in overdueTodos) deadlineRow(todo),
+      ...movedOverdue,
     ]);
 
     return DayAgenda(

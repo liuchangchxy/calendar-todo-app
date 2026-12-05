@@ -1241,9 +1241,17 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
                         mobile: true,
                       ),
                       _DraftIcon(
-                        icon: CupertinoIcons.xmark,
-                        tooltip: l.cancel,
+                        key: const ValueKey('a2-composer-minimize'),
+                        icon: CupertinoIcons.chevron_down,
+                        tooltip: l.collapseLabel,
                         onPressed: () => Navigator.of(context).maybePop(),
+                        mobile: true,
+                      ),
+                      _DraftIcon(
+                        key: const ValueKey('a2-composer-discard'),
+                        icon: CupertinoIcons.xmark,
+                        tooltip: l.composerDiscardDraft,
+                        onPressed: _discardDraft,
                         mobile: true,
                       ),
                     ],
@@ -1375,9 +1383,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       return [
         _DraftChip(
           key: const ValueKey('a2-composer-due'),
-          label: _due != null
-              ? '${l.deadline} ${_dueLabel(l)}'
-              : l.setDeadline,
+          label: _due != null ? '${l.deadline} ${_dueLabel(l)}' : l.setDeadline,
           icon: CupertinoIcons.flag,
           active: _due != null,
           mobile: mobile,
@@ -1420,9 +1426,7 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
       chips.addAll([
         _DraftChip(
           key: const ValueKey('a2-composer-due'),
-          label: _due != null
-              ? '${l.deadline} ${_dueLabel(l)}'
-              : l.setDeadline,
+          label: _due != null ? '${l.deadline} ${_dueLabel(l)}' : l.setDeadline,
           icon: CupertinoIcons.flag,
           active: _due != null,
           mobile: mobile,
@@ -1559,9 +1563,19 @@ class _A2ComposerSheetState extends ConsumerState<A2ComposerSheet> {
                     onPressed: _scheduling ? null : _toggleMore,
                   ),
                   _DraftIcon(
-                    icon: CupertinoIcons.xmark,
-                    tooltip: l.cancel,
+                    key: const ValueKey('a2-composer-minimize'),
+                    icon: CupertinoIcons.chevron_down,
+                    tooltip: l.collapseLabel,
+                    // Hide the draft but keep it: the bar reopens the same
+                    // work. Discarding is the × that follows, as in the
+                    // prototype's min / discard pair.
                     onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                  _DraftIcon(
+                    key: const ValueKey('a2-composer-discard'),
+                    icon: CupertinoIcons.xmark,
+                    tooltip: l.composerDiscardDraft,
+                    onPressed: _discardDraft,
                   ),
                 ],
               ),
@@ -2217,11 +2231,7 @@ class _DraftChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: 11,
-                color: active ? ds.primary : ds.ink3,
-              ),
+              Icon(icon, size: 11, color: active ? ds.primary : ds.ink3),
               const SizedBox(width: 4),
               Text(
                 label,

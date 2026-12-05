@@ -266,15 +266,18 @@ class R9DashedBorder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final paint = color ?? Theme.of(context).colorScheme.outline;
+    // Paint on the foreground and inset the child by the stroke: a background
+    // painter behind an opaque child fill loses its inner half, which is why
+    // the plan block's dashed edge kept disappearing under the paper fill.
     return CustomPaint(
-      painter: _DashedPainter(
+      foregroundPainter: _DashedPainter(
         color: paint,
         radius: radius,
         dash: dash,
         gap: gap,
         stroke: stroke,
       ),
-      child: child,
+      child: Padding(padding: EdgeInsets.all(stroke), child: child),
     );
   }
 }
