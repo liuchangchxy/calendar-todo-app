@@ -1568,6 +1568,17 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String unplannedWeakCount(int count) {
+    return '还有 $count 个未安排待办';
+  }
+
+  @override
+  String get unplannedWeakGoToday => '挑一件安排到今天';
+
+  @override
+  String get unplannedWeakGo => '去安排';
+
+  @override
   String get todayTimeline => '今日安排';
 
   @override
@@ -1590,7 +1601,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get eventLabel => '日程';
 
   @override
-  String get completedTodaySection => '今日已完成';
+  String get completedTodaySection => '已完成';
 
   @override
   String get recurringNeedConfirmation => '重复任务待确认';
@@ -1610,7 +1621,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get todayTasks => '今日任务';
 
   @override
-  String get missed => '已遗漏';
+  String get missed => '遗漏的重复待办';
+
+  @override
+  String missedTimes(int count) {
+    return '遗漏 $count 次';
+  }
+
+  @override
+  String missedOccurrences(int count) {
+    return '已遗漏 $count';
+  }
 
   @override
   String get recurringTask => '重复';
@@ -2272,6 +2293,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String scheduledAtLabel(String when) {
+    return '$when 已安排';
+  }
+
+  @override
   String plannedShortRangeLabel(String range) {
     return '计划 $range';
   }
@@ -2279,6 +2305,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String dueValueLabel(String value) {
     return '截止 $value';
+  }
+
+  @override
+  String dueValueSuffix(String value) {
+    return '$value 截止';
   }
 
   @override

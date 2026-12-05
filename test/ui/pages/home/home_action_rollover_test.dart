@@ -109,7 +109,8 @@ void main() {
       expect(find.text('Task Due Day N+1'), findsOneWidget);
       expect(find.text('Due today'), findsOneWidget);
       expect(find.text('Overdue'), findsOneWidget);
-      expect(find.text('1 day late'), findsOneWidget);
+      expect(find.textContaining('Due 10/6'), findsOneWidget);
+      expect(find.textContaining('Due 10/7'), findsOneWidget);
 
       // 2. Rollover to Day N+2 via app resume.
       currentTime = DateTime(2026, 10, 8, 10, 0, 0);
@@ -122,8 +123,8 @@ void main() {
       // On Day N+2 without restart: both are late, each on its own clock.
       expect(find.text('Task Due Day N'), findsOneWidget);
       expect(find.text('Task Due Day N+1'), findsOneWidget);
-      expect(find.text('2 days late'), findsOneWidget);
-      expect(find.text('1 day late'), findsOneWidget);
+      expect(find.textContaining('Due 10/6'), findsOneWidget);
+      expect(find.textContaining('Due 10/7'), findsOneWidget);
       expect(find.text('Due today'), findsNothing);
 
       await _unmount(tester);

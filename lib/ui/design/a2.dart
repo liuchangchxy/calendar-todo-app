@@ -223,6 +223,7 @@ class A2GroupHead extends StatelessWidget {
     this.topBorder = false,
     this.expanded,
     this.mobile = false,
+    this.topGap,
   });
 
   final String label;
@@ -249,6 +250,11 @@ class A2GroupHead extends StatelessWidget {
   /// the list's 16px gutter. The desktop `.grp` is 36 high with a 6px gap.
   final bool mobile;
 
+  /// Overrides the gap above the head. R9.1's phone uses 12px, but the first
+  /// head under the Now card starts 7px after it, because the card's own
+  /// bottom margin already supplies part of the prototype's 12px gap.
+  final double? topGap;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
@@ -263,7 +269,7 @@ class A2GroupHead extends StatelessWidget {
           (mobile
               ? EdgeInsets.zero
               : const EdgeInsets.symmetric(horizontal: 2)),
-      margin: EdgeInsets.only(top: mobile ? 12 : 6),
+      margin: EdgeInsets.only(top: topGap ?? (mobile ? 12 : 6)),
       decoration: BoxDecoration(
         color: ds.bg,
         border: topBorder ? Border(top: BorderSide(color: ds.line)) : null,
@@ -538,6 +544,7 @@ class A2Row extends StatelessWidget {
     this.checkColor,
     this.mobile = false,
     this.note,
+    this.priority = false,
   });
 
   final String title;
@@ -564,6 +571,10 @@ class A2Row extends StatelessWidget {
   /// phone prints on its own line instead of in the right-hand gutter.
   final Widget? note;
 
+  /// R9.1's `.pflag`: a boxed "!" before a priority-3 title. The phone row
+  /// never draws it, only the desktop list does.
+  final bool priority;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
@@ -573,7 +584,7 @@ class A2Row extends StatelessWidget {
     final effectivePadding =
         padding ??
         (mobile
-            ? const EdgeInsets.fromLTRB(0, 10, 0, 10)
+            ? const EdgeInsets.fromLTRB(0, 2, 0, 2)
             : const EdgeInsets.fromLTRB(4, 8, 4, 8));
     final titleStyle =
         _t(
@@ -606,28 +617,79 @@ class A2Row extends StatelessWidget {
               label: title,
               size: mobile ? 21 : R9Size.checkSize,
               compact: mobile,
+              targetWidth: mobile ? 44 : 24,
+              targetHeight: 44,
               fillColor: checkColor ?? ds.ink,
             )
           else
-            SizedBox(width: mobile ? 44 : 44, height: 44),
-          SizedBox(width: mobile ? 2 : 11),
+            SizedBox(width: mobile ? 44 : 24, height: 44),
+          SizedBox(width: mobile ? 8 : 11),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  maxLines: titleMaxLines,
-                  overflow: TextOverflow.ellipsis,
-                  style: titleStyle,
+            child: Padding(
+              padding: mobile
+                  ? const EdgeInsets.symmetric(vertical: 4)
+                  : EdgeInsets.zero,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: mobile ? 48 : 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: mobile
+                      ? MainAxisAlignment.center
+                      : MainAxisAlignment.start,
+                  children: [
+                    if (priority && !mobile)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 13,
+                            height: 13,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              border: Border.all(color: ds.danger),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                            child: Text(
+                              '!',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                                height: 1,
+                                color: ds.danger,
+                                fontFamilyFallback: AppTypography.fallback,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: titleMaxLines,
+                              overflow: TextOverflow.ellipsis,
+                              style: titleStyle,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(
+                        title,
+                        maxLines: titleMaxLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: titleStyle,
+                      ),
+                    if (meta.isNotEmpty) ...[
+                      SizedBox(height: mobile ? 2 : 3),
+                      A2MetaLine(parts: meta),
+                    ],
+                    if (note != null) ...[
+                      SizedBox(height: mobile ? 2 : 4),
+                      note!,
+                    ],
+                  ],
                 ),
-                if (meta.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  A2MetaLine(parts: meta),
-                ],
-                if (note != null) ...[const SizedBox(height: 4), note!],
-              ],
+              ),
             ),
           ),
           if (trailing != null) ...[const SizedBox(width: 8), trailing!],
@@ -1033,7 +1095,7 @@ class A2Block extends StatelessWidget {
       switch (kind) {
         case A2BlockKind.event:
           return Padding(
-            padding: const EdgeInsets.fromLTRB(11, 9, 10, 9),
+            padding: const EdgeInsets.fromLTRB(11, 9, 10, 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -1068,6 +1130,8 @@ class A2Block extends StatelessWidget {
                   label: title,
                   size: 18,
                   compact: true,
+                  targetWidth: 20,
+                  targetHeight: 20,
                   fillColor: ds.ink,
                 ),
                 const SizedBox(width: 6),
@@ -1182,7 +1246,14 @@ class A2Block extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           decoration: BoxDecoration(
             color: tinted,
-            border: Border(left: BorderSide(color: edge, width: 3)),
+            // `.tl-block` carries a 1px frame on every side; the left one is
+            // the calendar edge, the other three keep the block's 59px height.
+            border: Border(
+              left: BorderSide(color: edge, width: 3),
+              top: BorderSide(color: Colors.transparent),
+              bottom: BorderSide(color: Colors.transparent),
+              right: BorderSide(color: Colors.transparent),
+            ),
           ),
           child: content(),
         ),
@@ -1197,7 +1268,12 @@ class A2Block extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 48),
             decoration: BoxDecoration(
               color: background,
-              border: Border(left: BorderSide(color: edge, width: 3)),
+              border: Border(
+                left: BorderSide(color: edge, width: 3),
+                top: BorderSide(color: Colors.transparent),
+                bottom: BorderSide(color: Colors.transparent),
+                right: BorderSide(color: Colors.transparent),
+              ),
             ),
             child: content(),
           ),
@@ -1255,57 +1331,64 @@ class A2TimelineItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: timeColumn,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  timeLabel,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: _t(
-                    11.5,
-                    FontWeight.w400,
-                    timeColor ?? ds.ink3,
-                    height: 1.3,
-                    tabular: true,
-                  ),
-                ),
-                if (durationLabel != null) ...[
-                  const SizedBox(height: 2),
+    // `.tl-row`: 62px clock, 9px gap, 16px rail, 9px gap, block; 3px vertical
+    // padding around the row. The block starts 96px into the column.
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: timeColumn,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(
-                    durationLabel!,
+                    timeLabel,
                     maxLines: 1,
                     softWrap: false,
-                    style: _t(10.5, FontWeight.w400, ds.faint, height: 1.3),
+                    style: _t(
+                      11.5,
+                      FontWeight.w400,
+                      timeColor ?? ds.ink3,
+                      height: 1.3,
+                      tabular: true,
+                    ),
                   ),
+                  if (durationLabel != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      durationLabel!,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: _t(10.5, FontWeight.w400, ds.faint, height: 1.3),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-        ),
-        SizedBox(
-          width: 25,
-          child: railVisible
-              ? Padding(
-                  padding: const EdgeInsets.only(top: 15),
-                  child: Center(
-                    child: railDot
-                        ? R9Dot(color: railColor ?? ds.faint, size: 7)
-                        : const SizedBox(width: 7, height: 7),
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
-        Expanded(child: child),
-      ],
+          const SizedBox(width: 9),
+          SizedBox(
+            width: 16,
+            child: railVisible
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 15),
+                    child: Center(
+                      child: railDot
+                          ? R9Dot(color: railColor ?? ds.faint, size: 7)
+                          : const SizedBox(width: 7, height: 7),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          const SizedBox(width: 9),
+          Expanded(child: child),
+        ],
+      ),
     );
   }
 }
@@ -1340,7 +1423,7 @@ class A2DueRow extends StatelessWidget {
     final ds = context.ds;
     final tone = accent ?? ds.warn;
     final row = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 9),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -1360,8 +1443,9 @@ class A2DueRow extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(width: 9),
           SizedBox(
-            width: 25,
+            width: 16,
             child: SizedBox(
               height: 18,
               child: Stack(
@@ -1380,6 +1464,7 @@ class A2DueRow extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(width: 9),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(right: 10),
@@ -1584,7 +1669,7 @@ class A2ComposerBar extends StatelessWidget {
     }
     return Container(
       color: ds.bg,
-      padding: const EdgeInsets.fromLTRB(26, 0, 26, 16),
+      padding: const EdgeInsets.fromLTRB(26, 6, 26, 16),
       child: Align(
         alignment: Alignment.bottomCenter,
         child: ConstrainedBox(

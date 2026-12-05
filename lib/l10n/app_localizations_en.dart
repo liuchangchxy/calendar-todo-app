@@ -1580,6 +1580,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String unplannedWeakCount(int count) {
+    return '$count unplanned todos left';
+  }
+
+  @override
+  String get unplannedWeakGoToday => 'Pick one for today';
+
+  @override
+  String get unplannedWeakGo => 'Plan';
+
+  @override
   String get todayTimeline => 'Today\'s Schedule';
 
   @override
@@ -1629,6 +1640,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get missed => 'Missed';
+
+  @override
+  String missedTimes(int count) {
+    return 'Missed $count times';
+  }
+
+  @override
+  String missedOccurrences(int count) {
+    return 'Missed $count';
+  }
 
   @override
   String get recurringTask => 'Recurring';
@@ -2290,12 +2311,22 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String scheduledAtLabel(String when) {
+    return 'Scheduled $when';
+  }
+
+  @override
   String plannedShortRangeLabel(String range) {
     return 'Plan $range';
   }
 
   @override
   String dueValueLabel(String value) {
+    return 'Due $value';
+  }
+
+  @override
+  String dueValueSuffix(String value) {
     return 'Due $value';
   }
 

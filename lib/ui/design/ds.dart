@@ -796,6 +796,8 @@ class DsCheck extends StatelessWidget {
     this.compact = false,
     this.fillColor,
     this.borderColor,
+    this.targetWidth,
+    this.targetHeight,
   });
 
   final bool checked;
@@ -803,6 +805,11 @@ class DsCheck extends StatelessWidget {
   final String? label;
   final double size;
   final bool compact;
+
+  /// The hit box can be narrower than its height: R9.1's desktop row gives the
+  /// ring a 24×44 slot, while the phone and legacy lists keep a square target.
+  final double? targetWidth;
+  final double? targetHeight;
 
   /// The checked fill. Null keeps the accent, which is what most surfaces use;
   /// a list row takes ink instead, because in R9.1 the accent is reserved for
@@ -832,8 +839,8 @@ class DsCheck extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: onChanged == null ? null : () => onChanged!(!checked),
           child: SizedBox(
-            width: target,
-            height: target,
+            width: targetWidth ?? target,
+            height: targetHeight ?? target,
             child: Center(
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),

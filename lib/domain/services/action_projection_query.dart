@@ -269,8 +269,8 @@ class ActionProjectionQuery {
       ),
     );
     missedTaskInstances.sort(
-      (a, b) => a.occurrence.nominalAnchor.canonical.compareTo(
-        b.occurrence.nominalAnchor.canonical,
+      (a, b) => b.occurrence.nominalAnchor.canonical.compareTo(
+        a.occurrence.nominalAnchor.canonical,
       ),
     );
     completedTodayTaskInstances.sort(

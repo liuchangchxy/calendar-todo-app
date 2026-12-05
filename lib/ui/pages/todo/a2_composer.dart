@@ -2207,8 +2207,8 @@ class _DraftChip extends StatelessWidget {
         hoverColor: ds.surface2,
         focusColor: ds.surface2,
         child: Container(
-          height: mobile ? 30 : 27,
-          padding: EdgeInsets.symmetric(horizontal: mobile ? 10 : 9),
+          height: mobile ? 30 : 25,
+          padding: EdgeInsets.symmetric(horizontal: mobile ? 10 : 8),
           decoration: BoxDecoration(
             color: active ? ds.primarySoft : ds.surface,
             borderRadius: BorderRadius.circular(R9Size.r2),
@@ -2219,16 +2219,16 @@ class _DraftChip extends StatelessWidget {
             children: [
               Icon(
                 icon,
-                size: mobile ? 12 : 11,
+                size: 11,
                 color: active ? ds.primary : ds.ink3,
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 4),
               Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: R9Type.meta.copyWith(
-                  fontSize: mobile ? 12 : 11.5,
+                  fontSize: mobile ? 12 : 11,
                   color: active ? ds.primary : ds.ink2,
                   fontWeight: active ? FontWeight.w500 : FontWeight.w400,
                   fontFeatures: AppTypography.tabular,

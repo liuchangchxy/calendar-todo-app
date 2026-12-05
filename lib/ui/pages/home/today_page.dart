@@ -20,7 +20,6 @@ import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/domain/records/todo_occurrence.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/a2.dart';
-import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/design/r9.dart';
 import 'package:dayspark/ui/pages/home/day_agenda.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
@@ -76,6 +75,10 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
   _RecentCompletion? _recent;
   Timer? _undoTimer;
   final GlobalKey _undoButtonKey = GlobalKey();
+
+  /// The plan that belongs to a deadline row, so the attention list can print
+  /// "12/5 15:00 已安排" without turning the deadline into a block.
+  final Map<int, DayItem> _planByTodo = {};
 
   DateTime get _today =>
       DateTime(widget.now.year, widget.now.month, widget.now.day);
@@ -353,6 +356,12 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       calendarNames: names,
       calendarColors: colors,
     );
+    _planByTodo
+      ..clear()
+      ..addEntries([
+        for (final item in agenda.allocations)
+          MapEntry(item.todoId, item),
+      ]);
     final unplanned = unplannedAsync.valueOrNull ?? const <Todo>[];
     final count = projection?.unplannedCount ?? 0;
     if (!desktop) return _mobile(l, data, agenda, unplanned, count);
@@ -565,15 +574,23 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
   ) {
     final ds = context.ds;
     final projection = data.valueOrNull;
-    final dueCount = agenda.dueTodos.length;
-    final lateCount = agenda.overdueTodos.length;
+    final dueCount = agenda.attentionDue.length;
+    final lateCount = agenda.attentionOverdue.length;
 
     final attention = <Widget>[
       Padding(
-        padding: const EdgeInsets.fromLTRB(2, 0, 2, 2),
-        child: Text(
-          l.todayNeedsAttention,
-          style: R9Type.micro.copyWith(color: ds.ink3, letterSpacing: 1.2),
+        padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
+        // `.zone`: a 34px line, so the first group head keeps its prototype
+        // distance from the date rather than sitting under the label's ink.
+        child: SizedBox(
+          height: 34,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              l.todayNeedsAttention,
+              style: R9Type.micro.copyWith(color: ds.ink3, letterSpacing: 1.2),
+            ),
+          ),
         ),
       ),
       ..._sections(
@@ -619,7 +636,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
                       child: ListView(
                         key: const ValueKey('today-attention-list'),
                         controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(24, 4, 24, 22),
+                        padding: const EdgeInsets.fromLTRB(24, 1, 24, 22),
                         children: attention,
                       ),
                     ),
@@ -883,37 +900,62 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     );
   }
 
-  /// §7.3: Unplanned is a doorway, not a shelf. The count is visible; the
-  /// rows belong to the Unplanned view.
+  /// §7.3: Unplanned is a doorway, not a shelf. R9.1 draws it as `.weak`:
+  /// a dashed 44px rule with the count, and one concrete way to act on it.
   Widget _unplannedWeakEntry(AppLocalizations l, int count) {
     final ds = context.ds;
+    final weak = Container(
+      constraints: BoxConstraints(minHeight: _phone ? 46 : 44),
+      padding: EdgeInsets.symmetric(horizontal: _phone ? 12 : 11),
+      child: Row(
+        children: [
+          Icon(
+            CupertinoIcons.square_stack_3d_up,
+            size: 13,
+            color: ds.faint,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              l.unplannedWeakCount(count),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: ds.ink3,
+                fontFeatures: AppTypography.tabular,
+                fontFamilyFallback: AppTypography.fallback,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            _phone ? l.unplannedWeakGo : l.unplannedWeakGoToday,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: ds.ink2,
+              fontFamilyFallback: AppTypography.fallback,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Icon(CupertinoIcons.chevron_right, size: 11, color: ds.ink2),
+        ],
+      ),
+    );
     return Padding(
-      padding: const EdgeInsets.only(top: 10),
+      padding: EdgeInsets.fromLTRB(0, _phone ? 12 : 16, 0, _phone ? 4 : 0),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           key: const ValueKey('today-unplanned-entry'),
           onTap: widget.onOpenUnplanned,
-          borderRadius: BorderRadius.circular(6),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
-            child: Row(
-              children: [
-                Icon(CupertinoIcons.tray, size: 14, color: ds.ink3),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${l.unplannedCount(count)} · ${l.unplannedRailHint}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: ds.ink3,
-                      fontFamilyFallback: AppTypography.fallback,
-                    ),
-                  ),
-                ),
-                Icon(CupertinoIcons.chevron_right, size: 12, color: ds.ink3),
-              ],
-            ),
+          borderRadius: BorderRadius.circular(_phone ? 8 : 7),
+          hoverColor: ds.surface2,
+          child: R9DashedBorder(
+            color: ds.line,
+            radius: _phone ? 8 : 7,
+            child: weak,
           ),
         ),
       ),
@@ -951,18 +993,18 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
   ) {
     return ListView(
       key: const ValueKey('today-timeline'),
-      padding: const EdgeInsets.fromLTRB(26, 12, 30, 24),
+      // R9.1 `.timecol`: 18px top, 32px sides, 24px bottom.
+      padding: const EdgeInsets.fromLTRB(32, 18, 32, 24),
       children: [
-        // The prototype pins "what is running / next" above the scroll, then
-        // draws the same object again at its clock position. The slim card is
-        // the page's answer to "what now", not a duplicate row.
-        if (_nowPinned(agenda) != null) ...[
-          _pinnedNowCard(l, agenda),
-          const SizedBox(height: 6),
-        ],
+        // All-day chips lead the column, then the pinned "what now" card,
+        // then the clock timeline. That is the prototype's `.allday` → `.tl`
+        // order, not a card floating above the band.
         if (_allDayRows(agenda).isNotEmpty) ...[
           _allDayBand(l, agenda),
-          const SizedBox(height: 6),
+        ],
+        if (_nowPinned(agenda) != null) ...[
+          _pinnedNowCard(l, agenda),
+          const SizedBox(height: 14),
         ],
         ..._timelineRows(l, agenda),
       ],
@@ -1085,7 +1127,8 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     final ds = context.ds;
     final items = _allDayRows(agenda);
     return Padding(
-      padding: const EdgeInsets.only(top: 4, bottom: 4),
+      // `.allday`: 2px above, 12px below the 27px chips.
+      padding: const EdgeInsets.only(top: 2, bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1103,7 +1146,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
               ),
             ),
           ),
-          const SizedBox(width: 25),
+          const SizedBox(width: 12),
           Expanded(
             child: Wrap(
               spacing: 6,
@@ -1258,14 +1301,15 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
 
   Widget _nowLine(AppLocalizations l, DateTime now) {
     final ds = context.ds;
+    // `.now-row`: 2px padding inside a 9px vertical margin, 62/16/16 grid.
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: kA2TimeColumn,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 10),
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: [
+            SizedBox(
+              width: kA2TimeColumn,
               child: Text(
                 '${l.sectionNow} ${DateFormatters.formatTime(now)}',
                 textAlign: TextAlign.right,
@@ -1279,9 +1323,12 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
                 ),
               ),
             ),
-          ),
-          Expanded(child: Container(height: 1.5, color: ds.primary)),
-        ],
+            const SizedBox(width: 9),
+            const SizedBox(width: 16),
+            const SizedBox(width: 9),
+            Expanded(child: Container(height: 1.5, color: ds.primary)),
+          ],
+        ),
       ),
     );
   }
@@ -1307,6 +1354,14 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     final ds = context.ds;
     final missed =
         projection?.missedTaskInstances ?? const <ProjectedTaskInstance>[];
+    final missedCounts = <int, int>{};
+    for (final instance in missed) {
+      missedCounts.update(
+        instance.todo.id,
+        (value) => value + 1,
+        ifAbsent: () => 1,
+      );
+    }
     final earlierMissed = projection?.earlierMissedSeries ?? const <Todo>[];
     final hasEarlierMissed = projection?.hasEarlierMissed ?? false;
     final timed = agenda.timed;
@@ -1427,7 +1482,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     }
 
     final dueItems = _injectRecentDayItems(
-      agenda.dueTodos,
+      agenda.attentionDue,
       _RecentSection.dueToday,
     );
     if (dueItems.isNotEmpty) {
@@ -1441,6 +1496,9 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       widgets.add(
         A2GroupHead(
           mobile: mobile,
+          // The first phone head sits under the Now card, whose bottom margin
+          // already contributes: 7 here plus that margin is the prototype's 12.
+          topGap: mobile && attentionOnly ? 7 : null,
           label: l.sectionDueToday,
           count: dueItems.length,
           topBorder: false,
@@ -1467,38 +1525,45 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
 
     final missedItems = _injectRecentInstances(missed, _RecentSection.missed);
     if (missedItems.isNotEmpty || hasEarlierMissed) {
+      final collapsible = missedItems.length > _sectionLimit;
+      final hiddenMissed = (missedItems.length - _sectionLimit).clamp(
+        0,
+        missedItems.length,
+      );
+      void toggleMissed() =>
+          setState(() => _missedExpanded = !_missedExpanded);
       widgets.add(
         A2GroupHead(
           mobile: mobile,
           label: l.missed,
           count: missedItems.isEmpty ? null : missedItems.length,
-          countLabel: missedItems.isEmpty
-              ? null
-              : l.groupCountItems(missedItems.length),
           topBorder: false,
+          trailing: collapsible
+              ? _groupMoreLabel(
+                  _missedExpanded
+                      ? l.collapseLabel
+                      : l.expandRemaining(hiddenMissed),
+                  onTap: toggleMissed,
+                )
+              : null,
+          onTap: collapsible ? toggleMissed : null,
         ),
       );
       final shownMissed = _missedExpanded
           ? missedItems
-          : missedItems.take(3).toList();
+          : missedItems.take(_sectionLimit).toList();
       for (var i = 0; i < shownMissed.length; i++) {
         widgets.add(
           _missedInstanceRow(
             shownMissed[i],
             section: _RecentSection.missed,
             index: i,
+            missedCount: missedCounts[shownMissed[i].todo.id] ?? 1,
           ),
         );
       }
-      final moreMissed = missedItems.length - shownMissed.length;
-      if (moreMissed > 0) {
-        widgets.add(
-          _entryRow(
-            _missedExpanded ? l.collapseLabel : l.expandRemaining(moreMissed),
-            onTap: () => setState(() => _missedExpanded = !_missedExpanded),
-          ),
-        );
-      }
+      // The head's trailing control is the only expand entry, as on the
+      // due/overdue heads; a second "还有 N 项" row would be the same action.
       if (hasEarlierMissed) {
         widgets.add(
           _entryRow(
@@ -1519,7 +1584,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     // Overdue is capped exactly like Upcoming (T2); it is the other section
     // that can grow without bound.
     final overdueItems = _injectRecentDayItems(
-      agenda.overdueTodos,
+      agenda.attentionOverdue,
       _RecentSection.overdue,
     );
     if (overdueItems.isNotEmpty) {
@@ -1624,7 +1689,6 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       A2GroupHead(
         label: l.completedTodaySection,
         count: completedCount,
-        countLabel: l.groupCountItems(completedCount),
         topBorder: false,
         trailing: null,
         mobile: mobile,
@@ -1782,13 +1846,9 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
             ? l.allDayLabel
             : DateFormatters.formatTime(item.start!),
     };
-    final duration =
-        item.kind == DayItemKind.event &&
-            !item.allDay &&
-            item.end != null &&
-            item.start != null
-        ? _minutes(item.end!.difference(item.start!).inMinutes)
-        : null;
+    // R9.1's time column carries the start only: the block's meta already
+    // states the range, so a second duration would be the same fact twice.
+    const duration = null;
     final kind = switch (item.kind) {
       DayItemKind.event => A2BlockKind.event,
       DayItemKind.allocation => A2BlockKind.allocation,
@@ -1828,14 +1888,10 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       );
     }
     // A deadline is a marker, not a span: the prototype draws a hairline
-    // through the rail and never gives it a block (§3.1 rule 3). It is still
-    // tickable, so its marker opens the task and the tick sits on the right.
+    // through the rail and never gives it a block, nor a tick (§3.1 rule 3).
+    // The row opens the task; completion lives in the attention list.
     if (item.kind == DayItemKind.deadline ||
         item.kind == DayItemKind.instance) {
-      final done =
-          item.completed ||
-          (item.todo != null &&
-              _recentMatches(item.todo!.id, item.occurrenceId));
       final undo =
           (_recent != null &&
               _recent!.section == section &&
@@ -1851,22 +1907,9 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         accent: isOverdue ? ds.danger : ds.warn,
         timeColumn: timeColumn,
         onTap: () => _openTodo(item.todo!, item.occurrenceId),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (undo != null) undo,
-            DsCheck(
-              checked: done,
-              label: item.title,
-              size: 17,
-              compact: true,
-              fillColor: ds.ink,
-              onChanged: item.todo == null
-                  ? null
-                  : (_) => _toggleItem(item, section, index),
-            ),
-          ],
-        ),
+        // R9.1's `.tl-due` has no tick: the row itself opens the task, and
+        // the large completion target belongs to the attention list.
+        trailing: undo,
       );
     }
     return A2TimelineItem(
@@ -1912,50 +1955,38 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     final meta = <Widget>[];
     switch (item.kind) {
       case DayItemKind.event:
-        if (item.calendarName != null) {
-          meta.add(A2MetaText(item.calendarName!));
-          meta.add(const A2Sep());
-        }
         final eventTime = _eventTimeMeta(l, item);
         if (eventTime != null) meta.add(A2MetaText(eventTime));
+        if (item.calendarName != null) {
+          if (meta.isNotEmpty) meta.add(const A2Sep());
+          meta.add(A2MetaText(item.calendarName!));
+        }
+        final location = item.event?.location?.trim();
+        if (!_phone && location != null && location.isNotEmpty) {
+          meta.add(const A2Sep());
+          meta.add(A2MetaText(location));
+        }
       case DayItemKind.allocation:
         if (item.start != null && item.end != null) {
           meta.add(
             A2MetaText(
-              l.plannedRangeLabel(
-                '${DateFormatters.formatTime(item.start!)}–'
-                '${DateFormatters.formatTime(item.end!)}',
-              ),
-              color: ds.work,
+              '${DateFormatters.formatTime(item.start!)}–'
+              '${DateFormatters.formatTime(item.end!)}',
             ),
           );
         }
-        final due = item.todo?.dueDate?.toLocal();
-        if (due != null) {
-          // T3: the merged block's tick completes the allocation and the
-          // deadline as one fact, so the meta records both the completion and
-          // the deadline it closed.
-          if (done) {
-            meta.add(const A2Sep());
-            final completedAt = recent
-                ? _recent?.completedAt
-                : item.todo?.completedAt;
-            meta.add(
-              A2MetaText(_completedText(l, completedAt), color: ds.ink3),
-            );
-          }
+        if (_phone) {
           meta.add(const A2Sep());
-          meta.add(
-            A2MetaText(
-              _dueText(
-                l,
-                due,
-                hasClock: dueHasClock(due, explicit: item.todo?.dueHasTime),
-              ),
-              color: ds.ink3,
-            ),
-          );
-        } else if (done) {
+          meta.add(A2MetaText(l.plannedExecution));
+        } else {
+          meta.add(const A2Sep());
+          meta.add(_planBadge(l));
+          if (item.calendarName != null) {
+            meta.add(const A2Sep());
+            meta.add(A2MetaText(item.calendarName!));
+          }
+        }
+        if (done) {
           final completedAt = recent
               ? _recent?.completedAt
               : item.todo?.completedAt;
@@ -2060,11 +2091,33 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       checked: done,
       meta: meta,
       trailing: undo,
-      planLabel: item.kind == DayItemKind.allocation ? l.planLabel : null,
       onToggle: checkable ? (_) => _toggleItem(item, section, index) : null,
       onTap: item.kind == DayItemKind.event
           ? () => _openEvent(item.event!)
           : () => _openTodo(item.todo!, item.occurrenceId),
+    );
+  }
+
+  Widget _planBadge(AppLocalizations l) {
+    final ds = context.ds;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        color: ds.surface3,
+        borderRadius: BorderRadius.circular(R9Size.r1),
+      ),
+      child: Text(
+        l.planLabel,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w400,
+          height: 1.3,
+          letterSpacing: 0.4,
+          color: ds.ink2,
+          fontFeatures: AppTypography.tabular,
+          fontFamilyFallback: AppTypography.fallback,
+        ),
+      ),
     );
   }
 
@@ -2080,32 +2133,25 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     Widget? undo,
   ) {
     final ds = context.ds;
-    final due = item.todo?.dueDate?.toLocal();
-    final hasClock =
-        due != null && dueHasClock(due, explicit: item.todo?.dueHasTime);
-    final dueLabel = due == null
+    final isInstance = item.kind == DayItemKind.instance;
+    final due = isInstance ? item.start : item.todo?.dueDate?.toLocal();
+    final hasClock = isInstance
+        ? due != null
+        : due != null && dueHasClock(due, explicit: item.todo?.dueHasTime);
+    final dueText = due == null
         ? null
-        : (hasClock
-              ? DateFormatters.formatTime(due)
-              : DateFormat.Md(_locale).format(due));
-    final late =
-        item.kind == DayItemKind.deadline &&
-            isOverdue &&
-            item.todo?.dueDate != null
-        ? _today
-              .difference(
-                DateTime(
-                  item.todo!.dueDate!.year,
-                  item.todo!.dueDate!.month,
-                  item.todo!.dueDate!.day,
-                ),
-              )
-              .inDays
-        : null;
+        : _dueText(l, due, hasClock: hasClock);
     final meta = <Widget>[];
     final calendarName = item.calendarName ?? _calendarName(item.todo!);
     if (calendarName != null) {
       meta.add(A2MetaText(calendarName));
+    }
+    if (isInstance) {
+      final repeat = _repeatLabel(l, item.todo?.rrule);
+      if (repeat != null) {
+        if (meta.isNotEmpty) meta.add(const A2Sep());
+        meta.add(A2MetaText(repeat));
+      }
     }
     if (item.kind == DayItemKind.allocation &&
         item.start != null &&
@@ -2120,35 +2166,49 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         ),
       );
     }
+    // A deadline that already has a plan keeps both facts: the row still
+    // shows when it is due, and its meta says when the user intends to do it.
+    final planStart = item.kind == DayItemKind.deadline
+        ? _planByTodo[item.todoId]?.start
+        : null;
+    if (planStart != null) {
+      if (meta.isNotEmpty) meta.add(const A2Sep());
+      meta.add(
+        A2MetaText(
+          l.scheduledAtLabel(
+            '${DateFormat.Md(_locale).format(planStart)} '
+            '${DateFormatters.formatTime(planStart)}',
+          ),
+          color: ds.ink3,
+        ),
+      );
+    }
     if (done) {
       if (meta.isNotEmpty) meta.add(const A2Sep());
       meta.add(
         A2MetaText(_completedText(l, _recent?.completedAt), color: ds.ink3),
       );
     }
-    final dueState = late != null
-        ? A2MetaText(
-            l.overdueDays(late),
-            color: ds.danger,
+    final dueState = dueText == null
+        ? null
+        : A2MetaText(
+            dueText,
+            color: isOverdue ? ds.danger : ds.warn,
             weight: FontWeight.w600,
-          )
-        : dueLabel != null
-        ? A2MetaText(dueLabel, color: ds.warn, weight: FontWeight.w600)
-        : null;
+          );
     // R9.1's `.m-row`: the deadline is a second line under the meta, not a
     // right-hand gutter, and the gutter belongs to a 44px arrange target. The
     // desktop `.row` keeps the deadline in its own column and has no action.
     final phoneNote = !_phone || done || due == null
         ? null
         : Text(
-            late != null
-                ? l.overdueDays(late)
-                : _dueText(l, due, hasClock: hasClock),
+            dueText!,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 10.5,
-              color: late != null ? ds.danger : ds.warn,
+              height: 1.4,
+              color: isOverdue ? ds.danger : ds.warn,
               fontFeatures: AppTypography.tabular,
               fontFamilyFallback: AppTypography.fallback,
             ),
@@ -2170,6 +2230,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       title: item.title,
       checked: done,
       mobile: _phone,
+      priority: item.todo?.priority == 3,
       meta: meta,
       note: phoneNote,
       trailing: undo ?? (arrangeAction ?? dueState),
@@ -2205,10 +2266,10 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     if (isToday && hasTime) {
       return prefixToday
           ? l.dueTodayTimeLabel(DateFormatters.formatTime(due))
-          : l.dueValueLabel(DateFormatters.formatTime(due));
+          : l.dueValueSuffix(DateFormatters.formatTime(due));
     }
     final date = DateFormat.Md(_locale).format(due);
-    return l.dueValueLabel(
+    return l.dueValueSuffix(
       hasTime ? '$date ${DateFormatters.formatTime(due)}' : date,
     );
   }
@@ -2219,13 +2280,31 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     return DateTime(due.year, due.month, due.day).isBefore(_today);
   }
 
-  String _minutes(int total) {
-    final l = AppLocalizations.of(context)!;
-    final h = total ~/ 60;
-    final m = total % 60;
-    if (h == 0) return l.durationMinutes(m);
-    if (m == 0) return l.durationHours(h);
-    return l.durationHoursMinutes(h, m);
+  String? _repeatLabel(AppLocalizations l, String? rule) {
+    if (rule == null || rule.isEmpty) return null;
+    if (rule.contains('FREQ=DAILY')) return l.repeatDaily;
+    if (rule.contains('FREQ=WEEKLY')) {
+      final byDay = RegExp(r'BYDAY=([A-Z,]+)').firstMatch(rule)?.group(1);
+      final days = _weekdays(byDay);
+      return days.isEmpty ? l.repeatWeekly : '${l.repeatWeekly} · $days';
+    }
+    if (rule.contains('FREQ=MONTHLY')) return l.repeatMonthly;
+    if (rule.contains('FREQ=YEARLY')) return l.repeatYearly;
+    return null;
+  }
+
+  String _weekdays(String? byDay) {
+    if (byDay == null || byDay.isEmpty) return '';
+    const codes = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+    final names = <String>[];
+    for (final entry in byDay.split(',')) {
+      final code = entry.trim().toUpperCase();
+      final index = codes.indexWhere(code.endsWith);
+      if (index < 0) continue;
+      final day = DateTime(2024, 1, 1 + index);
+      names.add(DateFormat.E(_locale).format(day));
+    }
+    return names.join('、');
   }
 
   String? _calendarName(Todo todo) {
@@ -2240,8 +2319,21 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     ProjectedTaskInstance instance, {
     _RecentSection section = _RecentSection.missed,
     int index = 0,
+    int missedCount = 1,
   }) {
+    final ds = context.ds;
+    final l = AppLocalizations.of(context)!;
     final calendar = _calendarName(instance.todo);
+    final repeat = _repeatLabel(l, instance.todo.rrule);
+    final due = instance.occurrence.resolvedStartInstant?.toLocal() ??
+        DateTime.tryParse(instance.occurrence.displayLabel);
+    final dueLabel = due == null
+        ? null
+        : _dueText(
+            l,
+            due,
+            hasClock: instance.occurrence.resolvedStartInstant != null,
+          );
     final undo =
         _recent != null &&
             _recent!.section == section &&
@@ -2255,12 +2347,51 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         mobile: _phone,
         background: background,
         meta: [
-          A2MetaText(instance.occurrence.displayLabel),
-          if (calendar != null) ...[const A2Sep(), A2MetaText(calendar)],
+          if (calendar != null) A2MetaText(calendar),
+          if (repeat != null) ...[
+            if (calendar != null) const A2Sep(),
+            A2MetaText(repeat),
+          ],
+          const A2Sep(),
+          A2MetaText(
+            _phone
+                ? l.missedTimes(missedCount)
+                : l.missedOccurrences(missedCount),
+            color: ds.danger,
+            weight: FontWeight.w600,
+          ),
         ],
+        note: !_phone || dueLabel == null
+            ? null
+            : Text(
+                dueLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  height: 1.4,
+                  color: ds.danger,
+                  fontFeatures: AppTypography.tabular,
+                  fontFamilyFallback: AppTypography.fallback,
+                ),
+              ),
         onToggle: (_) => _toggleMissed(instance, index),
         onTap: () => _openTodo(instance.todo, instance.occurrenceId),
-        trailing: undo != null ? _undoAction(undo) : null,
+        trailing: undo != null
+            ? _undoAction(undo)
+            : !_phone && dueLabel != null
+            ? Text(
+                dueLabel,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: ds.danger,
+                  fontFeatures: AppTypography.tabular,
+                  fontFamilyFallback: AppTypography.fallback,
+                ),
+              )
+            : null,
       ),
     );
   }

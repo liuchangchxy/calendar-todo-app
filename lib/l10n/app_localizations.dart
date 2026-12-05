@@ -3029,6 +3029,24 @@ abstract class AppLocalizations {
   /// **'{count} unplanned'**
   String unplannedCount(int count);
 
+  /// No description provided for @unplannedWeakCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} unplanned todos left'**
+  String unplannedWeakCount(int count);
+
+  /// No description provided for @unplannedWeakGoToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick one for today'**
+  String get unplannedWeakGoToday;
+
+  /// No description provided for @unplannedWeakGo.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan'**
+  String get unplannedWeakGo;
+
   /// No description provided for @todayTimeline.
   ///
   /// In en, this message translates to:
@@ -3106,6 +3124,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Missed'**
   String get missed;
+
+  /// No description provided for @missedTimes.
+  ///
+  /// In en, this message translates to:
+  /// **'Missed {count} times'**
+  String missedTimes(int count);
+
+  /// No description provided for @missedOccurrences.
+  ///
+  /// In en, this message translates to:
+  /// **'Missed {count}'**
+  String missedOccurrences(int count);
 
   /// No description provided for @recurringTask.
   ///
@@ -4313,6 +4343,12 @@ abstract class AppLocalizations {
   /// **'Planned {range}'**
   String plannedRangeLabel(String range);
 
+  /// No description provided for @scheduledAtLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduled {when}'**
+  String scheduledAtLabel(String when);
+
   /// No description provided for @plannedShortRangeLabel.
   ///
   /// In en, this message translates to:
@@ -4324,6 +4360,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Due {value}'**
   String dueValueLabel(String value);
+
+  /// No description provided for @dueValueSuffix.
+  ///
+  /// In en, this message translates to:
+  /// **'Due {value}'**
+  String dueValueSuffix(String value);
 
   /// No description provided for @dueTodayTimeLabel.
   ///

@@ -159,7 +159,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('today is sectioned and a planned todo appears once', (
+  testWidgets('today is sectioned and a planned todo keeps its deadline', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -232,14 +232,16 @@ void main() {
     // 14:30–15:15 is in progress at the page clock: the Now card names it
     // and the schedule keeps the block itself.
     expect(find.text('Dentist'), findsNWidgets(2));
-    // Allocation leads, the deadline is secondary metadata: one row, not two.
-    expect(find.text('Weekly notes'), findsOneWidget);
+    // The attention list prints the deadline, and the schedule draws both the
+    // allocation and R9.1's `.tl-due` marker.
+    expect(find.text('Weekly notes'), findsNWidgets(3));
+    expect(find.textContaining('Scheduled 10/6 16:00'), findsOneWidget);
     // A timed deadline is both an actionable row in "Due today" and a moment
     // on the schedule, exactly as the design draws it (§7.1/§7.4).
     expect(find.text('Submit report'), findsNWidgets(2));
     expect(find.text('Pay rent'), findsOneWidget);
-    expect(find.textContaining('Planned 16:00–17:00'), findsOneWidget);
-    expect(find.textContaining('4 days late'), findsOneWidget);
+    expect(find.textContaining('16:00–17:00'), findsOneWidget);
+    expect(find.textContaining('Due 10/2 10:00'), findsOneWidget);
 
     await _unmount(tester);
   });
@@ -543,15 +545,16 @@ void main() {
     );
     await _settle(tester);
 
-    // One today occurrence on the schedule plus three of the five missed
-    // occurrences (10/1–10/5). The unplanned shelf no longer adds a sixth.
+    // Today's occurrence is both a due row and a schedule row (R9.1 prints
+    // the deadline even when the series is on today's time), plus three of
+    // the five missed occurrences (10/1–10/5). The unplanned shelf adds none.
     expect(find.text('Missed'), findsOneWidget);
-    expect(find.text('Daily Plan'), findsNWidgets(4));
+    expect(find.text('Daily Plan'), findsNWidgets(5));
     expect(find.text('2 more · Show all'), findsOneWidget);
 
     await tester.tap(find.text('2 more · Show all'));
     await _settle(tester);
-    expect(find.text('Daily Plan'), findsNWidgets(6));
+    expect(find.text('Daily Plan'), findsNWidgets(7));
 
     await _unmount(tester);
   });
@@ -591,13 +594,13 @@ void main() {
     // 9/6–10/5 is the recent 30-day window (30 instances); everything before
     // it belongs to the earlier-missed entry, not to the bounded preview.
     expect(find.text('Missed'), findsOneWidget);
-    expect(find.text('Long Streak'), findsNWidgets(4));
+    expect(find.text('Long Streak'), findsNWidgets(5));
     expect(find.text('27 more · Show all'), findsOneWidget);
     expect(find.text('Earlier missed…'), findsOneWidget);
 
     await tester.tap(find.text('Earlier missed…'));
     await _settle(tester);
-    expect(find.text('Long Streak'), findsNWidgets(5));
+    expect(find.text('Long Streak'), findsNWidgets(6));
 
     await _unmount(tester);
   });
@@ -646,8 +649,11 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('Timeboxed Review'), findsOneWidget);
+    // The due row prints the deadline clock and the schedule prints the same
+    // clock in its gutter; both are claims about today's occurrence.
+    expect(find.text('Timeboxed Review'), findsNWidgets(2));
     expect(find.text(expected), findsOneWidget);
+    expect(find.textContaining(expected), findsNWidgets(2));
     expect(find.text('All day'), findsNothing);
 
     await _unmount(tester);
@@ -900,25 +906,29 @@ void main() {
       );
       await _settle(tester);
 
-      // Now card + timeline block: the plan is both "what is next" and a
-      // row on the schedule.
-      expect(find.text('Weekly notes'), findsNWidgets(2));
-      final check = find.byWidgetPredicate(
-        (widget) => widget is DsCheck && widget.label == 'Weekly notes',
+      // Due row + Now card + allocation block + timeline deadline marker:
+      // the deadline and the plan are separate facts and the schedule prints
+      // both, exactly as R9.1's `.tl-due` does.
+      expect(find.text('Weekly notes'), findsNWidgets(4));
+      final check = find.descendant(
+        of: find.byType(A2Block),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is DsCheck && widget.label == 'Weekly notes',
+        ),
       );
       expect(check, findsOneWidget);
       await tester.tap(check);
       await _settle(tester);
 
-      // T3: one tick, one completion fact: the allocation and the deadline both
-      // close, and the block records that together with the deadline it closed.
+      // T3: one tick closes the allocation and the deadline together. The
+      // block records the completion; the due fact stays on the `.tl-due`
+      // marker, so the block must not repeat it.
       final row = await (db.select(
         db.todos,
       )..where((table) => table.id.equals(id))).getSingle();
       expect(row.status, 'COMPLETED');
       expect(find.text('Weekly notes'), findsWidgets);
       expect(find.text('Undo'), findsOneWidget);
-      // T3 also keeps the moment it was completed, not just the fact.
       expect(
         find.descendant(
           of: find.byType(A2Block),
@@ -931,7 +941,7 @@ void main() {
           of: find.byType(A2Block),
           matching: find.textContaining('Due 18:00'),
         ),
-        findsOneWidget,
+        findsNothing,
       );
 
       await _unmount(tester);
