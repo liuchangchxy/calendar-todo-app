@@ -2330,6 +2330,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get todaySchedule => '今天的时间';
 
   @override
+  String get nowEmptyHint => '空白也是今天的一部分。';
+
+  @override
   String get emptyTodayHint => '想好的事随时记下来，回车直接进「未安排」';
 
   @override

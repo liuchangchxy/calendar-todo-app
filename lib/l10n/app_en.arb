@@ -1133,6 +1133,7 @@
   "emptyTodayTitle": "Nothing scheduled today",
   "todayNeedsAttention": "Needs attention",
   "todaySchedule": "Today's time",
+  "nowEmptyHint": "A blank stretch is part of the day.",
   "emptyTodayHint": "Write it down anytime — Enter files it under Unplanned",
   "emptyUnplannedTitle": "Unplanned is empty",
   "emptyUnplannedHint": "Capture one — Enter puts it here",

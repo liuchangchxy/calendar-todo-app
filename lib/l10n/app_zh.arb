@@ -895,6 +895,7 @@
   "emptyTodayTitle": "今天还没有安排",
   "todayNeedsAttention": "需要处理",
   "todaySchedule": "今天的时间",
+  "nowEmptyHint": "空白也是今天的一部分。",
   "emptyTodayHint": "想好的事随时记下来，回车直接进「未安排」",
   "emptyUnplannedTitle": "未安排里什么都没有",
   "emptyUnplannedHint": "捕获一条，回车就进这里",

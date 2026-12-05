@@ -4397,6 +4397,12 @@ abstract class AppLocalizations {
   /// **'Today\'s time'**
   String get todaySchedule;
 
+  /// No description provided for @nowEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A blank stretch is part of the day.'**
+  String get nowEmptyHint;
+
   /// No description provided for @emptyTodayHint.
   ///
   /// In en, this message translates to:

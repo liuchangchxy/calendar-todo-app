@@ -567,6 +567,11 @@ class _HomePageState extends ConsumerState<HomePage>
                 _openSearch,
             const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
                 _openSearch,
+            // The composer bar prints an "N" key cap on desktop; without this
+            // binding the hint promised a shortcut that did nothing. A text
+            // field consumes the key before this layer sees it, so typing an
+            // "n" in the draft never reopens it.
+            const SingleActivator(LogicalKeyboardKey.keyN): _openComposer,
           },
           child: Focus(
             autofocus: true,
@@ -1198,7 +1203,10 @@ class _MobileDock extends StatelessWidget {
     // bar's reading order and with the three-workspace model itself.
     final items = [
       (l.today, CupertinoIcons.house, AppTab.action, 0),
-      (l.todos, CupertinoIcons.checkmark_circle, AppTab.todos, 2),
+      // The dock's 待办 mark is the prototype's bullet list, not a check
+      // circle: the circle is a row's completion control, and reusing it in
+      // the dock made the destination look like an action.
+      (l.todos, CupertinoIcons.list_bullet, AppTab.todos, 2),
       (l.calendar, CupertinoIcons.calendar, AppTab.calendar, 1),
     ];
     return Container(

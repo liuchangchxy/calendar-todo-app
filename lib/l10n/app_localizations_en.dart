@@ -2348,6 +2348,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get todaySchedule => 'Today\'s time';
 
   @override
+  String get nowEmptyHint => 'A blank stretch is part of the day.';
+
+  @override
   String get emptyTodayHint => 'Write it down anytime — Enter files it under Unplanned';
 
   @override

@@ -387,6 +387,28 @@ class A2MetaLine extends StatelessWidget {
   }
 }
 
+/// The calendar's colour as a 4px dot in a row's meta line. R9.1 marks the
+/// calendar before its name so a glance tells "which part of life" the row
+/// belongs to; the timeline carries the same colour as a block rail.
+class A2CalendarDot extends StatelessWidget {
+  const A2CalendarDot({super.key, required this.color, this.size = 4});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 5),
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+    );
+  }
+}
+
 class A2MetaText extends StatelessWidget {
   const A2MetaText(
     this.text, {

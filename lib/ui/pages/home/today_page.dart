@@ -523,8 +523,9 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
             weekday: DateFormat.E(_locale).format(widget.now),
             actions: [
               // A phone has no top bar, so search and settings stay here. The
-              // clock the head can print would repeat the Now card's clock a
-              // few pixels below it, so it is left off.
+              // clock the head could print would repeat the Now card's clock a
+              // few pixels below it, so it is left off. The date is 21px on
+              // this line: at 26 the shared row ellipsized "12 月 6 日".
               A2IconAction(
                 icon: CupertinoIcons.search,
                 tooltip: l.search,
@@ -816,7 +817,9 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     } else {
       kicker = '${l.sectionNow} ${DateFormatters.formatTime(now)}';
       title = l.nowNothingRunning;
-      range = l.emptyTodayHint;
+      // A phone has no Enter key; the prototype's blank-day line is the right
+      // thing to say there. The desktop hint keeps its capture shortcut.
+      range = _phone ? l.nowEmptyHint : l.emptyTodayHint;
     }
     // The accent is a 3px strip inside the card, not a border: Flutter refuses
     // a rounded border whose sides have different colours. Clipping the whole
@@ -842,28 +845,18 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
-                    children: [
-                      Icon(
-                        CupertinoIcons.clock,
-                        size: 11,
-                        color: shown == null ? ds.ink3 : ds.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          kicker,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: R9Type.micro.copyWith(
-                            color: shown == null ? ds.ink3 : ds.primary,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 1.2,
-                            fontFeatures: AppTypography.tabular,
-                          ),
-                        ),
-                      ),
-                    ],
+                  // R9.1's kicker is the word "现在" plus the time, not a clock
+                  // glyph beside them: the glyph repeated what the line said.
+                  Text(
+                    kicker,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: R9Type.micro.copyWith(
+                      color: shown == null ? ds.ink3 : ds.primary,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.2,
+                      fontFeatures: AppTypography.tabular,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -902,17 +895,16 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     );
   }
 
-  /// §7.3: Unplanned is a doorway, not a shelf. R9.1 draws it as `.weak`:
-  /// a dashed 44px rule with the count, and one concrete way to act on it.
+  /// §7.3: the unplanned bucket gets a weak entry, never a shelf. R9.1 draws
+  /// it as one quiet line — the count in muted ink, the invitation and its
+  /// chevron at the end — so the attention column keeps its hierarchy and the
+  /// dashed drop-zone card (which read as a second section) is gone.
   Widget _unplannedWeakEntry(AppLocalizations l, int count) {
     final ds = context.ds;
-    final weak = Container(
-      constraints: BoxConstraints(minHeight: _phone ? 46 : 44),
-      padding: EdgeInsets.symmetric(horizontal: _phone ? 12 : 11),
+    final row = Padding(
+      padding: EdgeInsets.symmetric(horizontal: _phone ? 2 : 3),
       child: Row(
         children: [
-          Icon(CupertinoIcons.square_stack_3d_up, size: 13, color: ds.faint),
-          const SizedBox(width: 8),
           Expanded(
             child: Text(
               l.unplannedWeakCount(count),
@@ -926,34 +918,33 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Text(
             _phone ? l.unplannedWeakGo : l.unplannedWeakGoToday,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
               color: ds.ink2,
               fontFamilyFallback: AppTypography.fallback,
             ),
           ),
-          const SizedBox(width: 4),
-          Icon(CupertinoIcons.chevron_right, size: 11, color: ds.ink2),
+          const SizedBox(width: 3),
+          Icon(CupertinoIcons.chevron_right, size: 10, color: ds.faint),
         ],
       ),
     );
     return Padding(
-      padding: EdgeInsets.fromLTRB(0, _phone ? 12 : 16, 0, _phone ? 4 : 0),
+      padding: EdgeInsets.fromLTRB(0, _phone ? 10 : 14, 0, _phone ? 2 : 0),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           key: const ValueKey('today-unplanned-entry'),
           onTap: widget.onOpenUnplanned,
-          borderRadius: BorderRadius.circular(_phone ? 8 : 7),
+          borderRadius: BorderRadius.circular(6),
           hoverColor: ds.surface2,
-          child: R9DashedBorder(
-            color: ds.line,
-            radius: _phone ? 8 : 7,
-            child: weak,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: _phone ? 44 : 40),
+            child: row,
           ),
         ),
       ),
@@ -1273,20 +1264,40 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       );
     }
     if (withNow && !nowShown) rows.add(_nowLine(l, now));
-    if (entries.isEmpty) {
-      rows.insert(
-        0,
-        Padding(
-          padding: const EdgeInsets.fromLTRB(0, 16, 0, 12),
-          child: A2Empty(
-            icon: CupertinoIcons.time,
-            title: l.actionEmptyDay,
-            hint: l.emptyTodayHint,
-          ),
-        ),
-      );
+    // A day with nothing on it is still a page of time. The old box drew a
+    // 56px clock tile and a filled panel across the whole column, which read
+    // as a failed load; the note now sits where the first block would start.
+    // On the phone the Now card already says the same thing, so it is not
+    // printed twice in one viewport.
+    if (entries.isEmpty && !_phone) {
+      rows.insert(0, _emptyScheduleNote(l));
     }
     return rows;
+  }
+
+  Widget _emptyScheduleNote(AppLocalizations l) {
+    final ds = context.ds;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(kA2TimeColumn + 9 + 16, 18, 0, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l.actionEmptyDay,
+            style: R9Type.blockTitle.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: ds.ink2,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            l.emptyTodayHint,
+            style: R9Type.meta.copyWith(color: ds.ink3, height: 1.5),
+          ),
+        ],
+      ),
+    );
   }
 
   /// A stable identity for a timeline row, so the five-second undo copy
@@ -2138,6 +2149,8 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     final meta = <Widget>[];
     final calendarName = item.calendarName ?? _calendarName(item.todo!);
     if (calendarName != null) {
+      final calendarColor = item.calendarColor;
+      if (calendarColor != null) meta.add(A2CalendarDot(color: calendarColor));
       meta.add(A2MetaText(calendarName));
     }
     if (isInstance) {
@@ -2560,9 +2573,12 @@ class _HeadSep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      '·',
-      style: R9Type.pageContext.copyWith(color: context.ds.faint),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      child: Text(
+        '·',
+        style: R9Type.pageContext.copyWith(color: context.ds.faint),
+      ),
     );
   }
 }
@@ -2601,11 +2617,14 @@ class _MobileDateHead extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
+              // `.m-top` prints the date at 21, not the desktop page's 31: the
+              // head is one line shared with the weekday and the search tap,
+              // and a 26px date ellipsized "12 月 6 日" on a 390 window.
               style: R9Type.pageContext.copyWith(
-                fontSize: 26,
+                fontSize: 21,
                 fontWeight: FontWeight.w600,
                 color: ds.ink,
-                height: 1.2,
+                height: 1.25,
               ),
             ),
           ),

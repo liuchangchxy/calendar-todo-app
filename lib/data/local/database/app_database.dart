@@ -202,15 +202,15 @@ class AppDatabase extends _$AppDatabase {
       if (from < 16) {
         // EXDATE on the event row: "delete this occurrence" needs to leave the
         // series intact, and a nullable column costs no rewrite.
-        await m.addColumn(events, events.exdates);
+        await _addColumnIfMissing(m, events, events.exdates);
       }
       if (from < 17) {
         // R9.1 §23 P0: an explicit due-date kind on every todo, and a
         // persisted Default Calendar. Existing rows keep dueHasTime NULL —
         // unknown, which the readers treat as the old midnight rule — until a
         // write stamps the real answer.
-        await m.addColumn(todos, todos.dueHasTime);
-        await m.addColumn(calendars, calendars.isDefault);
+        await _addColumnIfMissing(m, todos, todos.dueHasTime);
+        await _addColumnIfMissing(m, calendars, calendars.isDefault);
         // The flag is repaired after every column is in place (below): a
         // select reads the whole row, so touching calendars here would read
         // columns added by later steps as missing.
@@ -219,13 +219,13 @@ class AppDatabase extends _$AppDatabase {
         // R9.1 §8.4: the window in which cancelling a completion also restores
         // the plan it released. Null on every existing row — nothing was
         // completed with an undo window in mind.
-        await m.addColumn(todos, todos.completionReversibleUntil);
+        await _addColumnIfMissing(m, todos, todos.completionReversibleUntil);
       }
       if (from < 19) {
         // R9.1 §23 P0: calendars become a sync entity (identity / name /
         // colour / Default flag). Existing rows keep rev 0 and sync_id NULL;
         // the first enqueue assigns the identity, exactly like other types.
-        await m.addColumn(calendars, calendars.serverRev);
+        await _addColumnIfMissing(m, calendars, calendars.serverRev);
       }
       // Ensure default calendar exists for existing installs
       if (from >= 1) {
@@ -244,6 +244,25 @@ class AppDatabase extends _$AppDatabase {
       }
     },
   );
+
+  /// Adds a column only when the table does not already have it.
+  ///
+  /// A database whose `user_version` lagged its actual schema — an interrupted
+  /// upgrade, or a second build opening the same file — made every later open
+  /// fail on "duplicate column name", which surfaced as Today's retry state.
+  /// The schema is the truth; the version is a hint that can lag it, so each
+  /// step checks the table before it writes.
+  Future<void> _addColumnIfMissing(
+    Migrator m,
+    TableInfo<Table, dynamic> table,
+    GeneratedColumn<Object> column,
+  ) async {
+    final info = await customSelect(
+      'PRAGMA table_info(${table.actualTableName})',
+    ).get();
+    final present = info.any((row) => row.read<String>('name') == column.name);
+    if (!present) await m.addColumn(table, column);
+  }
 
   /// Exactly one calendar is the default. Picks the lowest sort order when
   /// none is marked, and repairs the state when several were.
