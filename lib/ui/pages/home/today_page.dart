@@ -82,16 +82,19 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
 
   String get _locale => Localizations.localeOf(context).toString();
 
+  /// The phone row is its own type role (15/500, 58 floor), not the desktop
+  /// row squeezed into 390px.
+  bool get _phone => !isWorkspaceLayout(context);
+
   /// The prototype prints the Chinese date with air around 月 and 日
   /// ("12 月 2 日"); intl's zh pattern glues them together.
   String get _pageDate {
     if (!_locale.startsWith('zh')) {
       return DateFormat.MMMMd(_locale).format(widget.now);
     }
-    return AppLocalizations.of(context)!.pageDateSpaced(
-      '${widget.now.month}',
-      '${widget.now.day}',
-    );
+    return AppLocalizations.of(
+      context,
+    )!.pageDateSpaced('${widget.now.month}', '${widget.now.day}');
   }
 
   @override
@@ -484,6 +487,8 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         timeColumn: 0,
         projection: projection,
         attentionOnly: true,
+        mobile: true,
+        includeCompleted: false,
       ),
       if ((_recent?.item?.isTimed == true &&
               _recent?.section == _RecentSection.upcoming) ||
@@ -491,9 +496,10 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
           agenda.instances.isNotEmpty ||
           agenda.dueTodos.any((item) => item.start != null)) ...[
         const SizedBox(height: 8),
-        A2GroupHead(label: l.todaySchedule, topBorder: false),
+        A2GroupHead(label: l.todaySchedule, topBorder: false, mobile: true),
         ..._timelineRows(l, agenda, withNow: false, includeAllDay: true),
       ],
+      ..._completedWidgets(l, projection, mobile: true),
       if (unplannedCount > 0) _unplannedWeakEntry(l, unplannedCount),
       const SizedBox(height: 12),
     ];
@@ -576,88 +582,170 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         timeColumn: 0,
         projection: projection,
         attentionOnly: true,
+        mobile: false,
       ),
       if (unplannedCount > 0) _unplannedWeakEntry(l, unplannedCount),
       const SizedBox(height: 12),
     ];
 
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // The same date head the top bar draws over other pages: number and
-        // weekday in one baseline, then clock, due and overdue separated by
-        // small dots that line up with the text's centre, not its top.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(26, 14, 30, 8),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 2,
-            children: [
-              Text(
-                _pageDate,
-                style: R9Type.pageDate.copyWith(color: ds.ink),
-              ),
-              const _HeadSep(),
-              Text(
-                DateFormat.E(_locale).format(widget.now),
-                style: R9Type.pageContext.copyWith(color: ds.ink3),
-              ),
-              const _HeadSep(),
-              Text(
-                DateFormatters.formatTime(widget.now),
-                style: R9Type.pageContext.copyWith(
-                  color: ds.ink2,
-                  fontFeatures: AppTypography.tabular,
-                ),
-              ),
-              if (dueCount > 0) ...[
-                const _HeadSep(),
-                Text(
-                  l.todayDueCount(dueCount),
-                  style: R9Type.pageContext.copyWith(color: ds.ink2),
-                ),
-              ],
-              if (lateCount > 0) ...[
-                const _HeadSep(),
-                Text(
-                  l.todayOverdueCount(lateCount),
-                  style: R9Type.pageContext.copyWith(
-                    color: ds.danger,
-                    fontWeight: FontWeight.w500,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final pageWidth = constraints.maxWidth;
+        // R9.1 `.today`: clamp(360px, 29vw, 440px). The attention column is
+        // proportional on a wide window, not a fixed 388 that only matches one
+        // screenshot. The date head lives inside this column, as the prototype
+        // draws it, so the counts sit under the date rather than across the page.
+        final leftWidth = (pageWidth * 0.29).clamp(360.0, 440.0);
+        final compactHead = pageWidth < R9Size.narrowDesktop;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: leftWidth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _desktopHead(
+                    l,
+                    dueCount: dueCount,
+                    lateCount: lateCount,
+                    compact: compactHead,
                   ),
-                ),
-              ],
-            ],
-          ),
+                  Expanded(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        border: Border(right: BorderSide(color: ds.line)),
+                      ),
+                      child: ListView(
+                        key: const ValueKey('today-attention-list'),
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(24, 4, 24, 22),
+                        children: attention,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: _listSlot(l, data, _timelineColumn(l, agenda, projection)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// The desktop date head, in the attention column.
+  ///
+  /// Wide: 24/30/14 padding, 31px date, one baseline row with the clock and
+  /// counts right-aligned beside it. 1000–1179: 18/22/10, 26px date, counts on
+  /// their own line — the prototype's own breakpoint, so nothing ellipsizes.
+  Widget _desktopHead(
+    AppLocalizations l, {
+    required int dueCount,
+    required int lateCount,
+    required bool compact,
+  }) {
+    final ds = context.ds;
+    final dateStyle = R9Type.pageDate.copyWith(
+      fontSize: compact ? 26 : 31,
+      color: ds.ink,
+    );
+    final sideSize = compact ? 11.0 : 11.5;
+    final side = <Widget>[
+      Text(
+        DateFormatters.formatTime(widget.now),
+        style: R9Type.pageContext.copyWith(
+          fontSize: sideSize,
+          color: ds.ink2,
+          fontFeatures: AppTypography.tabular,
         ),
-        Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                width: 388,
-                child: ListView(
-                  key: const ValueKey('today-attention-list'),
-                  controller: _scroll,
-                  padding: const EdgeInsets.fromLTRB(22, 4, 20, 14),
-                  children: attention,
-                ),
-              ),
-              Container(width: 1, color: ds.line),
-              Expanded(
-                child: _listSlot(
-                  l,
-                  data,
-                  _timelineColumn(l, agenda, projection),
-                ),
-              ),
-            ],
+      ),
+      if (dueCount > 0) ...[
+        const _HeadSep(),
+        Text(
+          l.todayDueCount(dueCount),
+          style: R9Type.pageContext.copyWith(
+            fontSize: sideSize,
+            color: ds.ink2,
           ),
         ),
       ],
+      if (lateCount > 0) ...[
+        const _HeadSep(),
+        Text(
+          l.todayOverdueCount(lateCount),
+          style: R9Type.pageContext.copyWith(
+            fontSize: sideSize,
+            color: ds.danger,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    ];
+    final dateGroup = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Text(_pageDate, style: dateStyle),
+        const SizedBox(width: 12),
+        Text(
+          DateFormat.E(_locale).format(widget.now),
+          style: R9Type.pageContext.copyWith(color: ds.ink3),
+        ),
+      ],
     );
-    return content;
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(22, 18, 22, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            dateGroup,
+            const SizedBox(height: 2),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 0,
+              runSpacing: 2,
+              children: side,
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(30, 24, 30, 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          // The frozen prototype is Chinese; "December 5 · Friday" at 31px is
+          // wider than the 440px column allows. Scale the date group down so
+          // English never overflows the head, and keep the counts right-aligned.
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: dateGroup,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 0,
+                runSpacing: 2,
+                children: side,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// §7.5: the phone's first block. The prototype's Now card is a paper card
@@ -1213,32 +1301,10 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     required double timeColumn,
     ActionProjectionData? projection,
     bool attentionOnly = false,
+    bool mobile = false,
+    bool includeCompleted = true,
   }) {
     final ds = context.ds;
-    final allCompletedTodos = projection?.completedTodayTodos ?? const <Todo>[];
-    final allCompletedInstances =
-        projection?.completedTodayTaskInstances ??
-        const <ProjectedTaskInstance>[];
-    // The freshly completed row already sits in its own section for the undo
-    // window; counting it here too would show it twice once the fold opens.
-    final recent = _recent;
-    final recentKey = recent == null
-        ? null
-        : _keyOf(recent.todo.id, recent.occurrenceId);
-    final completedTodos = recentKey == null
-        ? allCompletedTodos
-        : [
-            for (final todo in allCompletedTodos)
-              if (_keyOf(todo.id, null) != recentKey) todo,
-          ];
-    final completedInstances = recentKey == null
-        ? allCompletedInstances
-        : [
-            for (final instance in allCompletedInstances)
-              if (_keyOf(instance.todo.id, instance.occurrenceId) != recentKey)
-                instance,
-          ];
-    final completedCount = completedTodos.length + completedInstances.length;
     final missed =
         projection?.missedTaskInstances ?? const <ProjectedTaskInstance>[];
     final earlierMissed = projection?.earlierMissedSeries ?? const <Todo>[];
@@ -1268,6 +1334,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     if (!attentionOnly && runningItems.isNotEmpty) {
       widgets.add(
         A2GroupHead(
+          mobile: mobile,
           label: l.sectionNow,
           tone: ds.primary,
           topBorder: false,
@@ -1311,6 +1378,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       void toggle() => setState(() => _upcomingExpanded = !_upcomingExpanded);
       widgets.add(
         A2GroupHead(
+          mobile: mobile,
           label: l.sectionUpcoming,
           topBorder: false,
           trailing: collapsible
@@ -1372,9 +1440,9 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       void toggle() => setState(() => _dueExpanded = !_dueExpanded);
       widgets.add(
         A2GroupHead(
+          mobile: mobile,
           label: l.sectionDueToday,
           count: dueItems.length,
-          tone: ds.warn,
           topBorder: false,
           trailing: collapsible
               ? _groupMoreLabel(
@@ -1401,13 +1469,12 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     if (missedItems.isNotEmpty || hasEarlierMissed) {
       widgets.add(
         A2GroupHead(
+          mobile: mobile,
           label: l.missed,
           count: missedItems.isEmpty ? null : missedItems.length,
           countLabel: missedItems.isEmpty
               ? null
               : l.groupCountItems(missedItems.length),
-          danger: true,
-          tone: ds.danger,
           topBorder: false,
         ),
       );
@@ -1465,10 +1532,9 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       void toggle() => setState(() => _overdueExpanded = !_overdueExpanded);
       widgets.add(
         A2GroupHead(
+          mobile: mobile,
           label: l.sectionOverdueLabel,
           count: overdueItems.length,
-          danger: true,
-          tone: ds.danger,
           topBorder: false,
           trailing: collapsible
               ? _groupMoreLabel(
@@ -1496,6 +1562,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
     if (!attentionOnly && endedItems.isNotEmpty) {
       widgets.add(
         A2GroupHead(
+          mobile: mobile,
           label: l.actionEarlierToday,
           count: endedItems.length,
           topBorder: false,
@@ -1513,31 +1580,63 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       }
     }
 
-    // Completed work stays folded at the end of the timeline (CORE_UX_SPEC
-    // §2.6 / SPEC rule 18): one head with its count is the whole default.
-    if (completedCount > 0) {
-      widgets.add(
-        A2GroupHead(
-          label: l.completedTodaySection,
-          count: completedCount,
-          countLabel: l.groupCountItems(completedCount),
-          topBorder: false,
-          trailing: null,
-          onTap: () => setState(() => _completedExpanded = !_completedExpanded),
-          expanded: _completedExpanded,
-        ),
-      );
-      if (_completedExpanded) {
-        for (final todo in completedTodos) {
-          widgets.add(_completedTodoRow(todo));
-        }
-        for (final instance in completedInstances) {
-          widgets.add(_completedInstanceRow(instance));
-        }
-      }
+    if (includeCompleted) {
+      widgets.addAll(_completedWidgets(l, projection, mobile: mobile));
     }
 
     return widgets;
+  }
+
+  /// Completed work stays folded (CORE_UX_SPEC §2.6 / SPEC rule 18): one head
+  /// with its count is the whole default. Desktop keeps it in the attention
+  /// column; the phone draws it after the timeline, as R9.1's `.m-sec` order.
+  List<Widget> _completedWidgets(
+    AppLocalizations l,
+    ActionProjectionData? projection, {
+    required bool mobile,
+  }) {
+    final allCompletedTodos = projection?.completedTodayTodos ?? const <Todo>[];
+    final allCompletedInstances =
+        projection?.completedTodayTaskInstances ??
+        const <ProjectedTaskInstance>[];
+    // The freshly completed row already sits in its own section for the undo
+    // window; counting it here too would show it twice once the fold opens.
+    final recent = _recent;
+    final recentKey = recent == null
+        ? null
+        : _keyOf(recent.todo.id, recent.occurrenceId);
+    final completedTodos = recentKey == null
+        ? allCompletedTodos
+        : [
+            for (final todo in allCompletedTodos)
+              if (_keyOf(todo.id, null) != recentKey) todo,
+          ];
+    final completedInstances = recentKey == null
+        ? allCompletedInstances
+        : [
+            for (final instance in allCompletedInstances)
+              if (_keyOf(instance.todo.id, instance.occurrenceId) != recentKey)
+                instance,
+          ];
+    final completedCount = completedTodos.length + completedInstances.length;
+    if (completedCount == 0) return const <Widget>[];
+    return <Widget>[
+      A2GroupHead(
+        label: l.completedTodaySection,
+        count: completedCount,
+        countLabel: l.groupCountItems(completedCount),
+        topBorder: false,
+        trailing: null,
+        mobile: mobile,
+        onTap: () => setState(() => _completedExpanded = !_completedExpanded),
+        expanded: _completedExpanded,
+      ),
+      if (_completedExpanded) ...[
+        for (final todo in completedTodos) _completedTodoRow(todo),
+        for (final instance in completedInstances)
+          _completedInstanceRow(instance),
+      ],
+    ];
   }
 
   /// Re-insert a just-completed timeline row where it stood while the
@@ -2036,11 +2135,44 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
         : dueLabel != null
         ? A2MetaText(dueLabel, color: ds.warn, weight: FontWeight.w600)
         : null;
+    // R9.1's `.m-row`: the deadline is a second line under the meta, not a
+    // right-hand gutter, and the gutter belongs to a 44px arrange target. The
+    // desktop `.row` keeps the deadline in its own column and has no action.
+    final phoneNote = !_phone || done || due == null
+        ? null
+        : Text(
+            late != null
+                ? l.overdueDays(late)
+                : _dueText(l, due, hasClock: hasClock),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              color: late != null ? ds.danger : ds.warn,
+              fontFeatures: AppTypography.tabular,
+              fontFamilyFallback: AppTypography.fallback,
+            ),
+          );
+    final arrangeAction = !_phone || done || item.kind == DayItemKind.event
+        ? null
+        : IconButton(
+            tooltip: l.scheduleTodoDesc,
+            onPressed: () => _scheduleTodo(item.todo!),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            icon: Icon(
+              CupertinoIcons.checkmark_square,
+              size: 14,
+              color: ds.faint,
+            ),
+          );
     final row = A2Row(
       title: item.title,
       checked: done,
+      mobile: _phone,
       meta: meta,
-      trailing: undo ?? dueState,
+      note: phoneNote,
+      trailing: undo ?? (arrangeAction ?? dueState),
       onToggle: item.kind == DayItemKind.event
           ? null
           : (_) => _toggleItem(item, _RecentSection.dueToday, 0),
@@ -2120,6 +2252,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       builder: (background) => A2Row(
         title: instance.todo.summary,
         checked: undo != null,
+        mobile: _phone,
         background: background,
         meta: [
           A2MetaText(instance.occurrence.displayLabel),
@@ -2138,6 +2271,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       builder: (background) => A2Row(
         title: todo.summary,
         checked: true,
+        mobile: _phone,
         background: background,
         meta: [if (calendar != null) A2MetaText(calendar)],
         // A completed row cannot be completed again; tapping its check undoes
@@ -2154,6 +2288,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       builder: (background) => A2Row(
         title: instance.todo.summary,
         checked: true,
+        mobile: _phone,
         background: background,
         meta: [
           A2MetaText(instance.occurrence.displayLabel),
@@ -2172,6 +2307,7 @@ class _A2TodayPageState extends ConsumerState<A2TodayPage> {
       builder: (background) => A2Row(
         title: todo.summary,
         showCheck: false,
+        mobile: _phone,
         background: background,
         meta: [if (calendar != null) A2MetaText(calendar)],
         onTap: () => _openTodo(todo),

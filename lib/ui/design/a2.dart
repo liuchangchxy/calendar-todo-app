@@ -219,9 +219,10 @@ class A2GroupHead extends StatelessWidget {
     this.tone,
     this.trailing,
     this.onTap,
-    this.padding = const EdgeInsets.symmetric(horizontal: 2),
+    this.padding,
     this.topBorder = false,
     this.expanded,
+    this.mobile = false,
   });
 
   final String label;
@@ -232,16 +233,21 @@ class A2GroupHead extends StatelessWidget {
   final String? countLabel;
   final bool danger;
 
-  /// Overrides the label colour (the 今天截止 head is `warn`, not `ink2`).
+  /// Overrides the label colour. R9.1 draws every head in `ink2`; the tone
+  /// survives for surfaces whose own rules name a colour.
   final Color? tone;
   final Widget? trailing;
   final VoidCallback? onTap;
-  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry? padding;
   final bool topBorder;
 
   /// Null hides the arrow; true/false draws ⌄/›. The prototype rotates ⌄ 90°
   /// when open, so the closed state reads as "there is more here".
   final bool? expanded;
+
+  /// The phone's head: `.m-h` is 38 high with a 12px gap above it, flush with
+  /// the list's 16px gutter. The desktop `.grp` is 36 high with a 6px gap.
+  final bool mobile;
 
   @override
   Widget build(BuildContext context) {
@@ -249,9 +255,15 @@ class A2GroupHead extends StatelessWidget {
     final color = tone ?? (danger ? ds.danger : ds.ink2);
     final foldable = onTap != null && expanded != null;
     final row = Container(
-      constraints: const BoxConstraints(minHeight: kA2GroupHeadHeight),
-      padding: padding,
-      margin: const EdgeInsets.only(top: 6),
+      constraints: BoxConstraints(
+        minHeight: mobile ? R9Size.groupHeadHeightMobile : kA2GroupHeadHeight,
+      ),
+      padding:
+          padding ??
+          (mobile
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(horizontal: 2)),
+      margin: EdgeInsets.only(top: mobile ? 12 : 6),
       decoration: BoxDecoration(
         color: ds.bg,
         border: topBorder ? Border(top: BorderSide(color: ds.line)) : null,
@@ -520,11 +532,12 @@ class A2Row extends StatelessWidget {
     this.showCheck = true,
     this.titleMaxLines = 2,
     this.selected = false,
-    this.padding = const EdgeInsets.fromLTRB(4, 10, 4, 10),
+    this.padding,
     this.titleColor,
     this.background,
     this.checkColor,
     this.mobile = false,
+    this.note,
   });
 
   final String title;
@@ -536,7 +549,7 @@ class A2Row extends StatelessWidget {
   final bool showCheck;
   final int titleMaxLines;
   final bool selected;
-  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry? padding;
   final Color? titleColor;
   final Color? background;
 
@@ -547,10 +560,21 @@ class A2Row extends StatelessWidget {
   /// The phone's row: 15/500 title, 58 floor, a 44px tick target flush left.
   final bool mobile;
 
+  /// A second line under the meta — R9.1's `.m-row .due`, the deadline the
+  /// phone prints on its own line instead of in the right-hand gutter.
+  final Widget? note;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
     final height = mobile ? R9Size.rowMinHeightMobile : R9Size.rowMinHeight;
+    // R9.1's desktop row pads 8 top and bottom, the phone row 10 with no side
+    // padding; the prototype's `.row` / `.m-row` values, not a rounded grid.
+    final effectivePadding =
+        padding ??
+        (mobile
+            ? const EdgeInsets.fromLTRB(0, 10, 0, 10)
+            : const EdgeInsets.fromLTRB(4, 8, 4, 8));
     final titleStyle =
         _t(
           mobile ? 15 : 14.5,
@@ -563,7 +587,7 @@ class A2Row extends StatelessWidget {
         );
     final row = Container(
       constraints: BoxConstraints(minHeight: height),
-      padding: padding,
+      padding: effectivePadding,
       decoration: selected
           ? BoxDecoration(
               color: ds.surface2,
@@ -602,6 +626,7 @@ class A2Row extends StatelessWidget {
                   const SizedBox(height: 3),
                   A2MetaLine(parts: meta),
                 ],
+                if (note != null) ...[const SizedBox(height: 4), note!],
               ],
             ),
           ),

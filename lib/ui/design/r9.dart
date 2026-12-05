@@ -222,6 +222,7 @@ abstract final class R9Size {
 
   static const double pageHeadHeight = 0; // intrinsic: padding + 31px line
   static const double groupHeadHeight = 36;
+  static const double groupHeadHeightMobile = 38;
   static const double rowMinHeight = 62;
   static const double rowMinHeightMobile = 58;
   static const double checkSize = 19;

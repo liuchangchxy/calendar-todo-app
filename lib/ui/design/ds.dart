@@ -813,7 +813,9 @@ class DsCheck extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
-    final target = compact ? 36.0 : 48.0;
+    // R9.1 rows use a 44px target; the legacy mobile list keeps its 48dp
+    // checkbox target so long titles still get an independent hit area.
+    final target = compact ? 44.0 : 48.0;
     // R9.1: a 19px ring on `line`, filled with ink (or the caller's colour)
     // and a paper check. The accent is reserved for "now", the selected date
     // and the one primary action, so a list tick must not use it.
