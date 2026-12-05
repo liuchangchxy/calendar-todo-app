@@ -1,3 +1,5 @@
+> 历史资料：内容中的旧冻结规则、视觉方向、阶段和执行要求已被替代；现行入口为仓库根目录的 `docs/START_HERE.md`。
+
 # DaySpark A″ 设计交付物 · 第二轮独立领域评审
 
 - 评审对象：`screens-today.html`（01/02/03/M15/DARK）、`screens-todo.html`（04–11）、`screens-calendar.html`（12/13/13b/14）、`desktop.html`（16a/16b/16c）、`shared.css`、`design-notes.md`

@@ -1,3 +1,5 @@
+> 历史方法参考，不是强制流程；现行 AI 与工程原则见 [AGENTS](../../AGENTS.md) 和 [CLAUDE](../../CLAUDE.md)。本文中的旧 SPEC 章节、审查轮次与子代理要求不构成当前门禁。
+
 > **来源 / Provenance**：vendored from [`liuchangchxy/vibe-coding-starter`](https://github.com/liuchangchxy/vibe-coding-starter) @ `0cae2f4`（2026-10-01）。
 > **DaySpark 定制规则**：本文件保持与上游逐字一致，**不在此文件内写 DaySpark 专属内容**；DaySpark 差异一律写在 `CLAUDE.md`。更新方式：从上游重取本文件 + 重加本头。
 

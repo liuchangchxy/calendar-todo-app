@@ -1,3 +1,5 @@
+> 历史资料：内容中的旧冻结规则、视觉方向、阶段和执行要求已被替代；现行入口为仓库根目录的 `docs/START_HERE.md`。
+
 # D Final review round 2 — the four REQUEST_CHANGES items
 
 Baseline: PR #73, reviewed HEAD `003679888f955d4df07297c6317a4f8cbc4a7da7`.
