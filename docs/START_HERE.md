@@ -1,10 +1,11 @@
 # DaySpark 接续入口
 
-从这里开始，先读 [AI 原则](../AGENTS.md)，然后按任务读取下列唯一入口：
+从这里按任务读取下列入口；AI 工作原则见 [AGENTS](../AGENTS.md)。
 
 | 问题 | 权威来源 |
 | --- | --- |
 | 产品定位、业务规则 | [SPEC](../SPEC.md)，详细行为见其链接的 R9.1 规格 |
+| 数据、同步、MCP、备份和 Widget 契约 | [DATA_CONTRACTS](DATA_CONTRACTS.md) |
 | 视觉、交互、运行中的设计 | [DESIGN](../DESIGN.md) |
 | 技术架构与代码位置 | [ARCHITECTURE](ARCHITECTURE.md) |
 | 工程和安全约束 | [CLAUDE](../CLAUDE.md)、[CONSTRAINTS](CONSTRAINTS.md) |

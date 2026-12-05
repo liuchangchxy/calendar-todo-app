@@ -1,3 +1,5 @@
+> 本文是旧 Widget 设计及实施资料，不是现行产品规格或快照权威。现行交互见 [R9.1](../design/opendesign/v1-r9.1-2026-11-29/R9.1_SPEC.md)，数据与命令约束见 [DATA_CONTRACTS](DATA_CONTRACTS.md)。
+
 # DaySpark Widgets / 桌面小组件产品规格
 
 状态：**定稿待评审（WIDGET_SPEC_READY_FOR_REVIEW）**
