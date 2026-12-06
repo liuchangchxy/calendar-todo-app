@@ -98,6 +98,10 @@ class R9CalendarStrings {
     '跨日日程的后半段不能单独拖动。',
     'A later segment of a cross-day event cannot be dragged on its own.',
   );
+  String get dragRecurringBlocked => _t(
+    '重复日程不能直接拖动；请编辑系列时间。',
+    'A repeating event cannot be dragged; edit the series time instead.',
+  );
   String get moveFailed => _t('移动失败，请重试。', 'Could not move it. Try again.');
   String get moved => _t('已移动', 'Moved');
   String get backToNow => _t('回到现在', 'Back to now');

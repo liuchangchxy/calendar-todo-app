@@ -280,10 +280,21 @@ class R9ComposerNotifier extends Notifier<R9ComposerDraft?> {
     final today = r9Day(now);
     final date = r9Day(seed.date ?? today);
     final minutes = now.hour * 60 + now.minute;
-    final rounded = ((minutes + 29) ~/ 30) * 30;
+    final rounded = ((minutes + 29) ~/ 30) * 30 % (24 * 60);
+    // SPEC §6.1: a composer opened on today proposes the next half hour; on
+    // another date it proposes a plain 09:00–10:00 block instead of dragging
+    // the current wall clock onto that day.
     final start =
         seed.start ??
-        DateTime(date.year, date.month, date.day, rounded ~/ 60, rounded % 60);
+        (r9SameDay(date, today)
+            ? DateTime(
+                date.year,
+                date.month,
+                date.day,
+                rounded ~/ 60,
+                rounded % 60,
+              )
+            : DateTime(date.year, date.month, date.day, 9));
     final end = seed.end ?? start.add(const Duration(hours: 1));
     return R9ComposerDraft(
       kind: seed.kind,

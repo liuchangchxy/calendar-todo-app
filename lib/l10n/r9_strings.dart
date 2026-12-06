@@ -47,6 +47,8 @@ class R9Strings {
       zh ? '取消完成 $summary' : 'Mark $summary incomplete';
   String get notes => zh ? '备注' : 'Notes';
   String get allDay => zh ? '全天' : 'All day';
+  String allDayRange(String start, String end) =>
+      zh ? '$start 全天 – $end' : '$start all day – $end';
   String get plan => zh ? '计划' : 'Plan';
   String get series => zh ? '系列' : 'Series';
   String get date => zh ? '日期' : 'Date';
@@ -321,6 +323,8 @@ class R9Strings {
   String arranged(String date, String start, String end) => zh
       ? '已安排 $date $start–$end'
       : 'Scheduled $date $start–$end';
+  String get arrangeFailed =>
+      zh ? '安排失败，请重试。' : 'Could not schedule it. Try again.';
 
   // ── Search ───────────────────────────────────────────────────────────────
   String get searchTitle =>

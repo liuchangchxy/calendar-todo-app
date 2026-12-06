@@ -19,6 +19,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   late DateTime _end;
   late bool _allDay;
   late R9RepeatDraft _repeat;
+  late final R9RepeatDraft _initialRepeat;
   late bool _repeatUnsupported;
 
   Set<int> _tagIds = {};
@@ -30,6 +31,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
 
   bool _loading = true;
   bool _saving = false;
+  bool _aiBusy = false;
   String? _loadError;
 
   CalendaEventAdapter get _event => widget.event;
@@ -49,6 +51,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
       event.rrule,
       fallbackStart: event.seriesStart,
     );
+    _initialRepeat = _repeat;
     _repeatUnsupported = _repeat.isUnsupported;
     _loadAssociations();
   }
@@ -137,20 +140,183 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
             onRetry: _retryAssociations,
           )
         : _buildForm(context, l);
-    return _EditorShell(
-      title: l.editorEventTitle,
-      onClose: () => Navigator.of(context).pop(),
-      desktop: desktop,
-      footer: _EditorFooter(
-        saving: _saving || _loading,
-        onCancel: () => Navigator.of(context).pop(),
-        onSave: _save,
-        cancelLabel: l.cancel,
-        saveLabel: l.save,
-        savingLabel: l.saving,
+    final hasAi = ref.watch(aiConfigProvider).valueOrNull != null;
+    return PopScope(
+      canPop: !_isDirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _requestClose();
+      },
+      child: _EditorShell(
+        title: l.editorEventTitle,
+        onClose: _requestClose,
+        desktop: desktop,
+        actions: [
+          if (hasAi)
+            _aiBusy
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8),
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : R9IconButton(
+                    icon: Icons.auto_awesome,
+                    size: 30,
+                    iconSize: 16,
+                    tooltip: l.aiParse,
+                    onPressed: _aiParse,
+                  ),
+        ],
+        footer: _EditorFooter(
+          saving: _saving || _loading,
+          onCancel: _requestClose,
+          onSave: _save,
+          cancelLabel: l.cancel,
+          saveLabel: l.save,
+          savingLabel: l.saving,
+        ),
+        child: body,
       ),
-      child: body,
     );
+  }
+
+  bool get _isDirty {
+    if (_title.text.trim() != _event.title.trim()) return true;
+    if (_notes.text.trim() != (_event.description ?? '').trim()) return true;
+    if (_location.text.trim() != (_event.location ?? '').trim()) return true;
+    if (_calendarId != _event.calendarId) return true;
+    if (_allDay != _event.isAllDay) return true;
+    if (_start.millisecondsSinceEpoch !=
+        _event.seriesStart.millisecondsSinceEpoch) {
+      return true;
+    }
+    if (_end.millisecondsSinceEpoch != _event.seriesEnd.millisecondsSinceEpoch) {
+      return true;
+    }
+    if (!_repeatUnsupported && !_sameRepeat(_initialRepeat, _repeat)) {
+      return true;
+    }
+    if (!setEquals(_tagIds, _initialTagIds)) return true;
+    if (_reminders.length != _initialReminders.length) return true;
+    final initialReminders = {
+      for (final row in _initialReminders)
+        row.id: row.triggerTime.millisecondsSinceEpoch,
+    };
+    for (final draft in _reminders) {
+      final id = draft.id;
+      if (id == null) return true;
+      if (initialReminders[id] != draft.triggerTime.millisecondsSinceEpoch) {
+        return true;
+      }
+    }
+    if (_attachments.length != _initialAttachments.length) return true;
+    final initialAttachments = {for (final row in _initialAttachments) row.id};
+    for (final draft in _attachments) {
+      if (draft.id == null || !initialAttachments.contains(draft.id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool _sameRepeat(R9RepeatDraft a, R9RepeatDraft b) =>
+      a.frequency == b.frequency &&
+      a.interval == b.interval &&
+      setEquals(a.weekdays, b.weekdays) &&
+      a.endMode == b.endMode &&
+      a.until?.millisecondsSinceEpoch == b.until?.millisecondsSinceEpoch &&
+      a.count == b.count &&
+      a.unsupportedRule == b.unsupportedRule &&
+      a.explicitWeekdays == b.explicitWeekdays;
+
+  Future<void> _requestClose() async {
+    if (_saving) return;
+    if (!_isDirty) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+    final discard = await _confirmEditorDiscard(context);
+    if (discard && mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _aiParse() async {
+    if (_aiBusy) return;
+    final l = R9EditorStrings.of(context);
+    final text = _title.text.trim();
+    if (text.isEmpty) {
+      _showSnack(context, l.aiParseNeedsTitle);
+      return;
+    }
+    final config = ref.read(aiConfigProvider).valueOrNull;
+    if (config == null) {
+      _showSnack(context, l.aiParseNeedsConfig);
+      return;
+    }
+    setState(() => _aiBusy = true);
+    try {
+      final result = await ref.read(parseNaturalLanguageProvider)(
+        config: config,
+        input: text,
+        type: 'event',
+      );
+      if (!mounted) return;
+      final filled = <String>[];
+      final startUntouched =
+          _start.millisecondsSinceEpoch ==
+          _event.seriesStart.millisecondsSinceEpoch;
+      final endUntouched =
+          _end.millisecondsSinceEpoch == _event.seriesEnd.millisecondsSinceEpoch;
+      final rawStart = result['start'];
+      final rawEnd = result['end'];
+      setState(() {
+        if (rawStart is String && startUntouched) {
+          final parsed = DateTime.tryParse(rawStart);
+          if (parsed != null) {
+            _start = parsed;
+            filled.add(l.start);
+          }
+        }
+        if (rawEnd is String && endUntouched) {
+          final parsed = DateTime.tryParse(rawEnd);
+          if (parsed != null) {
+            _end = parsed;
+            filled.add(l.end);
+          }
+        }
+        if (result['is_all_day'] == true && !_allDay) {
+          _setAllDay(true);
+          filled.add(l.allDay);
+        }
+        final description = result['description'];
+        if (description is String &&
+            description.trim().isNotEmpty &&
+            _notes.text.trim().isEmpty) {
+          _notes.text = description.trim();
+          filled.add(l.notes);
+        }
+        final location = result['location'];
+        if (location is String &&
+            location.trim().isNotEmpty &&
+            _location.text.trim().isEmpty) {
+          _location.text = location.trim();
+          filled.add(l.location);
+        }
+      });
+      if (!mounted) return;
+      _showSnack(
+        context,
+        filled.isEmpty
+            ? l.aiNothingFilled
+            : l.aiFilledFields(filled.join(l.zh ? '、' : ', ')),
+      );
+    } catch (error) {
+      debugPrint('r9 event editor: ai parse failed: $error');
+      if (mounted) _showSnack(context, l.aiParseFailed);
+    } finally {
+      if (mounted) setState(() => _aiBusy = false);
+    }
   }
 
   Widget _buildForm(BuildContext context, R9EditorStrings l) {

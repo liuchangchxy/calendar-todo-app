@@ -434,7 +434,14 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       final start = draft.eventStart;
       final end = draft.eventEnd;
       final timeLabel = draft.eventAllDay
-          ? '${start == null ? '' : r9RelativeDay(start, r9Day(DateTime.now()))} ${r9s.allDay}'
+          ? start == null
+                ? r9s.allDay
+                : end != null && !r9SameDay(start, end)
+                ? r9s.allDayRange(
+                    r9RelativeDay(start, r9Day(DateTime.now())),
+                    r9Md(end),
+                  )
+                : '${r9RelativeDay(start, r9Day(DateTime.now()))} ${r9s.allDay}'
           : start == null || end == null
           ? r9s.noTime
           : '${r9RelativeDay(start, r9Day(DateTime.now()))} '
@@ -505,8 +512,11 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     }
 
     // Calendar chip sits first when a calendar exists, so the object's home is
-    // always visible without opening "more".
+    // always visible without opening "more". Until the user picks one, the chip
+    // names the same default calendar the write will use.
     if (calendars.isNotEmpty) {
+      final effectiveCalendarId =
+          draft.calendarId ?? _defaultCalendarId(calendars);
       chips.insert(
         0,
         PopupMenuButton<int>(
@@ -539,9 +549,9 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
               ),
           ],
           child: R9Chip(
-            label: r9CalendarName(calendars, draft.calendarId),
+            label: r9CalendarName(calendars, effectiveCalendarId),
             leading: R9Dot(
-              color: r9CalendarColor(calendars, draft.calendarId, context),
+              color: r9CalendarColor(calendars, effectiveCalendarId, context),
               size: 6,
             ),
           ),
@@ -572,7 +582,12 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
             icon: Icons.folder_outlined,
             label: r9s.calendar,
             child: Text(
-              r9CalendarName(calendars, draft.calendarId),
+              calendars.isEmpty
+                  ? r9CalendarName(calendars, draft.calendarId)
+                  : r9CalendarName(
+                      calendars,
+                      draft.calendarId ?? _defaultCalendarId(calendars),
+                    ),
               style: R9Type.fieldValue.copyWith(color: ds.ink2),
             ),
             onTap: () => _pickCalendar(context, draft),
@@ -844,10 +859,12 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     BuildContext context,
     R9ComposerDraft draft,
   ) async {
+    final calendars = ref.read(r9CalendarsProvider);
     final picked = await showR9CalendarPicker(
       context,
       ref,
-      selected: draft.calendarId,
+      selected: draft.calendarId ??
+          (calendars.isEmpty ? null : _defaultCalendarId(calendars)),
     );
     if (picked == null || !mounted) return;
     _notifier.update(
@@ -1119,8 +1136,10 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       calendarId: calendarId,
       summary: title,
       startDt: draft.eventAllDay ? r9Day(start) : start,
+      // All-day ranges keep an inclusive final day (23:59), the shape the
+      // editor and the month grid already read back.
       endDt: draft.eventAllDay
-          ? r9Day(start).add(const Duration(hours: 23, minutes: 59))
+          ? DateTime(end.year, end.month, end.day, 23, 59)
           : end,
       isAllDay: draft.eventAllDay,
       description: draft.notes.trim().isEmpty ? null : draft.notes.trim(),

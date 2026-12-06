@@ -42,7 +42,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // The arrange sheet confirms by writing a TaskAllocation.
-    await tester.tap(find.text('安排').last);
+    await tester.tap(find.text('应用'));
     await tester.pumpAndSettle();
 
     final after = await db.select(db.taskAllocations).get();

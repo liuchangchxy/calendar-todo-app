@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:dayspark_recurrence/dayspark_recurrence.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../../../data/file_downloader.dart';
 import '../../../data/local/database/app_database.dart';
 import '../../../domain/models/calendar_event_adapter.dart';
+import '../../../domain/providers/ai_provider.dart';
 import '../../../domain/providers/attachments_provider.dart';
 import '../../../domain/providers/database_provider.dart';
 import '../../../domain/providers/events_provider.dart';
@@ -200,6 +202,9 @@ Future<T?> _showEditorModal<T>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    // Drag-to-dismiss would slip past the unsaved-work confirmation, so the
+    // editor closes through its own buttons, the barrier or Escape only.
+    enableDrag: false,
     backgroundColor: Colors.transparent,
     barrierColor: context.r9.scrim,
     constraints: const BoxConstraints(maxWidth: 640),
@@ -222,6 +227,7 @@ class _EditorShell extends StatelessWidget {
     required this.child,
     required this.footer,
     required this.desktop,
+    this.actions = const [],
   });
 
   final String title;
@@ -229,6 +235,7 @@ class _EditorShell extends StatelessWidget {
   final Widget child;
   final Widget footer;
   final bool desktop;
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -247,7 +254,7 @@ class _EditorShell extends StatelessWidget {
       ),
       child: Column(
         children: [
-          _EditorHeader(title: title, onClose: onClose),
+          _EditorHeader(title: title, onClose: onClose, actions: actions),
           Expanded(child: child),
           footer,
         ],
@@ -257,10 +264,15 @@ class _EditorShell extends StatelessWidget {
 }
 
 class _EditorHeader extends StatelessWidget {
-  const _EditorHeader({required this.title, required this.onClose});
+  const _EditorHeader({
+    required this.title,
+    required this.onClose,
+    this.actions = const [],
+  });
 
   final String title;
   final VoidCallback onClose;
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -279,6 +291,7 @@ class _EditorHeader extends StatelessWidget {
               style: R9Type.sheetTitle.copyWith(color: ds.ink),
             ),
           ),
+          ...actions,
           R9IconButton(
             icon: Icons.close,
             iconSize: 16,
@@ -288,6 +301,31 @@ class _EditorHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Leaving an editor with unsaved work asks first. A sheet that silently
+/// throws edits away on Escape, a barrier tap or Cancel is the reason people
+/// stop trusting the close button.
+Future<bool> _confirmEditorDiscard(BuildContext context) async {
+  final l = R9EditorStrings.of(context);
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(l.unsavedTitle),
+      content: Text(l.unsavedBody),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(l.keepEditing),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(l.discardChanges),
+        ),
+      ],
+    ),
+  );
+  return result == true;
 }
 
 class _EditorFooter extends StatelessWidget {

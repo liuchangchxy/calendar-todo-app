@@ -95,7 +95,7 @@ class CalendarPage extends ConsumerWidget {
 
     void openSlot(DateTime day, DateTime start, DateTime end) =>
         _showSlotActions(context, ref, day, start, end, strings);
-    Future<void> drop(_CalendarDragData data, DateTime day, int minute) =>
+    Future<void> drop(Object data, DateTime day, int minute) =>
         _handleDrop(
           context: context,
           ref: ref,
@@ -521,9 +521,9 @@ class CalendarPage extends ConsumerWidget {
                       label: strings.done,
                       variant: R9ButtonVariant.primary,
                       onPressed: () {
-                        ref.read(hiddenCalendarIdsProvider.notifier).state = {
-                          ...draft,
-                        };
+                        ref
+                            .read(hiddenCalendarIdsProvider.notifier)
+                            .replace({...draft});
                         Navigator.of(sheetContext).pop();
                       },
                     ),
@@ -822,7 +822,7 @@ class CalendarPage extends ConsumerWidget {
   static Future<void> _handleDrop({
     required BuildContext context,
     required WidgetRef ref,
-    required _CalendarDragData data,
+    required Object data,
     required DateTime day,
     required int minute,
     required R9CalendarStrings strings,
@@ -838,6 +838,14 @@ class CalendarPage extends ConsumerWidget {
     try {
       switch (data) {
         case _EventDragData(:final event, :final fromDay):
+          // Moving one occurrence of a series would shift the whole series,
+          // which the writers cannot express; refuse instead of corrupting it.
+          if (event.rrule != null && event.rrule!.isNotEmpty) {
+            messenger?.showSnackBar(
+              SnackBar(content: Text(strings.dragRecurringBlocked)),
+            );
+            return;
+          }
           if (!r9SameDay(r9Day(fromDay), r9Day(event.start))) {
             messenger?.showSnackBar(
               SnackBar(content: Text(strings.dragEventTailBlocked)),
@@ -931,8 +939,69 @@ class CalendarPage extends ConsumerWidget {
                 ),
               ),
             );
+        case final Todo todo:
+          await _dropTodo(
+            context: context,
+            ref: ref,
+            todo: todo,
+            start: targetStart,
+            strings: strings,
+            messenger: messenger,
+          );
+        default:
+          return;
       }
     } catch (_) {
+      if (context.mounted) {
+        messenger?.showSnackBar(SnackBar(content: Text(strings.moveFailed)));
+      }
+    }
+  }
+
+  /// A planning row dropped onto a real slot creates a plan there. A recurring
+  /// to-do needs the occurrence named first, exactly like the slot action.
+  static Future<void> _dropTodo({
+    required BuildContext context,
+    required WidgetRef ref,
+    required Todo todo,
+    required DateTime start,
+    required R9CalendarStrings strings,
+    required ScaffoldMessengerState? messenger,
+  }) async {
+    final end = start.add(const Duration(hours: 1));
+    String? occurrenceId;
+    if (r9TodoRecurring(todo)) {
+      final occurrence = await showR9OccurrencePicker(
+        context,
+        ref,
+        todo: todo,
+      );
+      if (occurrence == null || !context.mounted) return;
+      occurrenceId = occurrence.occurrenceId;
+    }
+    try {
+      await ref.read(createTaskAllocationProvider)(
+        todoId: todo.id,
+        startAt: start,
+        endAt: end,
+        occurrenceId: occurrenceId,
+      );
+      if (!context.mounted) return;
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              strings.arranged(
+                r9Md(start),
+                strings.clock(start),
+                strings.clock(end),
+              ),
+            ),
+          ),
+        );
+    } catch (error) {
+      debugPrint('r9 calendar: dropped plan failed: $error');
       if (context.mounted) {
         messenger?.showSnackBar(SnackBar(content: Text(strings.moveFailed)));
       }
@@ -2143,8 +2212,7 @@ class _TimeGrid extends StatefulWidget {
   final ValueChanged<CalendaEventAdapter> onOpenEvent;
   final void Function(Todo todo, String? occurrence) onOpenTodo;
   final void Function(DateTime day, DateTime start, DateTime end) onSlot;
-  final Future<void> Function(_CalendarDragData data, DateTime day, int minute)
-  onDrop;
+  final Future<void> Function(Object data, DateTime day, int minute) onDrop;
 
   @override
   State<_TimeGrid> createState() => _TimeGridState();
@@ -2511,8 +2579,7 @@ class _DayColumn extends StatelessWidget {
   final ValueChanged<CalendaEventAdapter> onOpenEvent;
   final void Function(Todo todo, String? occurrence) onOpenTodo;
   final void Function(DateTime day, DateTime start, DateTime end) onSlot;
-  final Future<void> Function(_CalendarDragData data, DateTime day, int minute)
-  onDrop;
+  final Future<void> Function(Object data, DateTime day, int minute) onDrop;
 
   @override
   Widget build(BuildContext context) {
@@ -2602,7 +2669,7 @@ class _DayColumn extends StatelessWidget {
       },
     );
 
-    return DragTarget<_CalendarDragData>(
+    return DragTarget<Object>(
       onWillAcceptWithDetails: (details) => true,
       onAcceptWithDetails: (details) {
         final box = context.findRenderObject() as RenderBox?;
@@ -2642,7 +2709,9 @@ class _DayColumn extends StatelessWidget {
           endMin: end.difference(dayStart).inMinutes,
           color: _eventColor(event, calendars, context),
           title: event.title,
-          canDrag: r9SameDay(event.start, dayStart),
+          canDrag:
+              r9SameDay(event.start, dayStart) &&
+              (event.rrule == null || event.rrule!.isEmpty),
         ),
       );
     }

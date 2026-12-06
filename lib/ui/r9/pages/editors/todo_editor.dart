@@ -19,6 +19,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
   late DateTime? _due;
   late bool _dueHasTime;
   late R9RepeatDraft _repeat;
+  late final R9RepeatDraft _initialRepeat;
   late bool _unknownLegacy;
 
   Set<int> _tagIds = {};
@@ -30,6 +31,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
 
   bool _loading = true;
   bool _saving = false;
+  bool _aiBusy = false;
   String? _loadError;
 
   Todo get _todo => widget.todo;
@@ -50,6 +52,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
       todo.rrule ?? todo.recurrenceRule,
       fallbackStart: todo.dueDate ?? todo.startDate,
     );
+    _initialRepeat = _repeat;
     _loadAssociations();
   }
 
@@ -211,20 +214,164 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
             onRetry: _retryAssociations,
           )
         : _buildForm(context, l);
-    return _EditorShell(
-      title: l.editorTodoTitle,
-      onClose: () => Navigator.of(context).pop(),
-      desktop: desktop,
-      footer: _EditorFooter(
-        saving: _saving || _loading,
-        onCancel: () => Navigator.of(context).pop(),
-        onSave: _save,
-        cancelLabel: l.cancel,
-        saveLabel: l.save,
-        savingLabel: l.saving,
+    final hasAi = ref.watch(aiConfigProvider).valueOrNull != null;
+    return PopScope(
+      canPop: !_isDirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _requestClose();
+      },
+      child: _EditorShell(
+        title: l.editorTodoTitle,
+        onClose: _requestClose,
+        desktop: desktop,
+        actions: [
+          if (hasAi)
+            _aiBusy
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8),
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : R9IconButton(
+                    icon: Icons.auto_awesome,
+                    size: 30,
+                    iconSize: 16,
+                    tooltip: l.aiParse,
+                    onPressed: _aiParse,
+                  ),
+        ],
+        footer: _EditorFooter(
+          saving: _saving || _loading,
+          onCancel: _requestClose,
+          onSave: _save,
+          cancelLabel: l.cancel,
+          saveLabel: l.save,
+          savingLabel: l.saving,
+        ),
+        child: body,
       ),
-      child: body,
     );
+  }
+
+  bool get _isDirty {
+    if (_title.text.trim() != _todo.summary.trim()) return true;
+    if (_notes.text.trim() != (_todo.description ?? '').trim()) return true;
+    if (_calendarId != _todo.calendarId) return true;
+    if (_priority != _todo.priority) return true;
+    if (_status != _todo.status) return true;
+    if (_dueHasTime !=
+        dueHasClock(_todo.dueDate, explicit: _todo.dueHasTime)) {
+      return true;
+    }
+    if (_due?.millisecondsSinceEpoch !=
+        _todo.dueDate?.millisecondsSinceEpoch) {
+      return true;
+    }
+    if (!_unknownLegacy && !_sameRepeat(_initialRepeat, _repeat)) return true;
+    if (!setEquals(_tagIds, _initialTagIds)) return true;
+    if (_reminders.length != _initialReminders.length) return true;
+    final initialReminders = {
+      for (final row in _initialReminders)
+        row.id: row.triggerTime.millisecondsSinceEpoch,
+    };
+    for (final draft in _reminders) {
+      final id = draft.id;
+      if (id == null) return true;
+      if (initialReminders[id] != draft.triggerTime.millisecondsSinceEpoch) {
+        return true;
+      }
+    }
+    if (_attachments.length != _initialAttachments.length) return true;
+    final initialAttachments = {for (final row in _initialAttachments) row.id};
+    for (final draft in _attachments) {
+      if (draft.id == null || !initialAttachments.contains(draft.id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool _sameRepeat(R9RepeatDraft a, R9RepeatDraft b) =>
+      a.frequency == b.frequency &&
+      a.interval == b.interval &&
+      setEquals(a.weekdays, b.weekdays) &&
+      a.endMode == b.endMode &&
+      a.until?.millisecondsSinceEpoch == b.until?.millisecondsSinceEpoch &&
+      a.count == b.count &&
+      a.unsupportedRule == b.unsupportedRule &&
+      a.explicitWeekdays == b.explicitWeekdays;
+
+  Future<void> _requestClose() async {
+    if (_saving) return;
+    if (!_isDirty) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+    final discard = await _confirmEditorDiscard(context);
+    if (discard && mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _aiParse() async {
+    if (_aiBusy) return;
+    final l = R9EditorStrings.of(context);
+    final text = _title.text.trim();
+    if (text.isEmpty) {
+      _showSnack(context, l.aiParseNeedsTitle);
+      return;
+    }
+    final config = ref.read(aiConfigProvider).valueOrNull;
+    if (config == null) {
+      _showSnack(context, l.aiParseNeedsConfig);
+      return;
+    }
+    setState(() => _aiBusy = true);
+    try {
+      final result = await ref.read(parseNaturalLanguageProvider)(
+        config: config,
+        input: text,
+        type: 'todo',
+      );
+      if (!mounted) return;
+      final filled = <String>[];
+      setState(() {
+        final rawDue = result['due_date'];
+        if (rawDue is String && _due == null) {
+          final parsed = DateTime.tryParse(rawDue);
+          if (parsed != null) {
+            _due = parsed;
+            _dueHasTime = parsed.hour != 0 || parsed.minute != 0;
+            filled.add(l.due);
+          }
+        }
+        final priority = result['priority'];
+        if (priority is int && _priority == 0) {
+          _priority = priority.clamp(0, 3);
+          filled.add(l.priority);
+        }
+        final description = result['description'];
+        if (description is String &&
+            description.trim().isNotEmpty &&
+            _notes.text.trim().isEmpty) {
+          _notes.text = description.trim();
+          filled.add(l.notes);
+        }
+      });
+      if (!mounted) return;
+      _showSnack(
+        context,
+        filled.isEmpty
+            ? l.aiNothingFilled
+            : l.aiFilledFields(filled.join(l.zh ? '、' : ', ')),
+      );
+    } catch (error) {
+      debugPrint('r9 todo editor: ai parse failed: $error');
+      if (mounted) _showSnack(context, l.aiParseFailed);
+    } finally {
+      if (mounted) setState(() => _aiBusy = false);
+    }
   }
 
   Widget _buildForm(BuildContext context, R9EditorStrings l) {

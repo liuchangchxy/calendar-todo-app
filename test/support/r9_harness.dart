@@ -23,6 +23,7 @@ Future<AppDatabase> pumpR9App(
   bool desktop = false,
   Map<String, Object> preferences = const {},
   Map<String, String> initialQuery = const {},
+  List<Override> overrides = const [],
 }) async {
   SharedPreferences.setMockInitialValues({
     'app_locale': locale.languageCode,
@@ -53,7 +54,7 @@ Future<AppDatabase> pumpR9App(
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [databaseProvider.overrideWithValue(db), ...overrides],
       child: MaterialApp(
         locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,

@@ -254,8 +254,18 @@ class _PlanRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ds = context.r9;
     final color = r9CalendarColor(calendars, todo.calendarId, context);
+    return Draggable<Todo>(
+      data: todo,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: _PlanDragFeedback(todo: todo, color: color),
+      childWhenDragging: Opacity(opacity: 0.35, child: _row(context, color)),
+      child: _row(context, color),
+    );
+  }
+
+  Widget _row(BuildContext context, Color color) {
+    final ds = context.r9;
     final due = todo.dueDate;
     final overdue = r9TodoOverdue(todo, today);
     final meta = [
@@ -338,6 +348,62 @@ class _PlanRow extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The card that follows the pointer while a planning row is dragged onto a
+/// calendar slot. It names the to-do only — the drop still resolves the date,
+/// duration and occurrence.
+class _PlanDragFeedback extends StatelessWidget {
+  const _PlanDragFeedback({required this.todo, required this.color});
+
+  final Todo todo;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: 240,
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        decoration: BoxDecoration(
+          color: ds.surface,
+          border: Border.all(color: ds.line),
+          borderRadius: BorderRadius.circular(R9Size.r4),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.14),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                todo.summary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: R9Type.meta.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: ds.ink,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

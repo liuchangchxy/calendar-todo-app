@@ -104,7 +104,7 @@ class R9CalendarSettings extends ConsumerWidget {
     } else {
       next = {...hidden}..remove(id);
     }
-    ref.read(hiddenCalendarIdsProvider.notifier).state = next;
+    ref.read(hiddenCalendarIdsProvider.notifier).replace(next);
   }
 
   void _openEditor(BuildContext context, {int? calendarId}) {

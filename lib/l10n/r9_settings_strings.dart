@@ -583,6 +583,24 @@ class R9SettingsStrings {
   String get aiConfigTitle => _t('接口与模型', 'Endpoint & model');
   String get providerLabel => _t('提供方', 'Provider');
   String get providerValue => _t('OpenAI 兼容接口', 'OpenAI-compatible endpoint');
+  String get customProvider => _t('自定义接口', 'Custom endpoint');
+  String get chooseProvider => _t('选择提供方', 'Choose a provider');
+  String get detectModels => _t('检测模型', 'Detect models');
+  String get detecting => _t('检测中…', 'Detecting…');
+  String get detectFailed => _t(
+    '无法读取模型列表，请检查地址与密钥，或手动填写模型。',
+    'Could not read the model list. Check the endpoint and key, or type a model.',
+  );
+  String get detectNeedsKey => _t(
+    '检测模型需要先填写 API Key。',
+    'Detecting models needs an API key first.',
+  );
+  String get detectedModels => _t('可用模型', 'Available models');
+  String get noModelsFound => _t(
+    '该接口没有返回模型列表，请手动填写。',
+    'The endpoint returned no models; type one manually.',
+  );
+  String modelSelected(String model) => _t('已选择 $model', 'Selected $model');
   String get baseUrl => _t('Base URL', 'Base URL');
   String get apiKey => _t('API Key', 'API key');
   String get model => _t('模型', 'Model');

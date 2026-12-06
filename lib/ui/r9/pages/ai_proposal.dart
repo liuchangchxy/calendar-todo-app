@@ -17,6 +17,7 @@ import '../../../l10n/r9_ai_strings.dart';
 import '../../../l10n/r9_strings.dart';
 import '../data.dart';
 import '../format.dart';
+import '../state.dart';
 
 /// The R9.1 AI surface is a *local, deterministic* proposer plus a review step
 /// — never a silent write and never a remote call (me.js `propose`/`review`/
@@ -568,7 +569,7 @@ final r9CalendarsProviderForAi = Provider<List<Calendar>>((ref) {
 
 /// The day an allocation proposal targets (the Calendar's browse date).
 final r9AiBrowseDateProvider = Provider<DateTime>(
-  (ref) => r9Day(DateTime.now()),
+  (ref) => r9Day(ref.watch(r9WorkspaceProvider).browseDate),
 );
 
 /// Live to-dos the review card needs to resolve a recurring target.

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,8 +26,46 @@ final viewedDateProvider = StateProvider<DateTime>((ref) {
 /// Visibility only: the set changes nothing about ownership, about what a new
 /// object defaults to, or about what Search finds. An empty set means every
 /// calendar is visible (the default), so a device that has never opened the
-/// filter draws everything.
-final hiddenCalendarIdsProvider = StateProvider<Set<int>>((ref) => const {});
+/// filter draws everything. The choice is a view preference, so it survives a
+/// restart exactly like the prototype's `S.hidden`.
+const _keyHiddenCalendars = 'hidden_calendar_ids';
+
+final hiddenCalendarIdsProvider =
+    NotifierProvider<HiddenCalendarsNotifier, Set<int>>(
+      HiddenCalendarsNotifier.new,
+    );
+
+class HiddenCalendarsNotifier extends Notifier<Set<int>> {
+  @override
+  Set<int> build() {
+    _load();
+    return const {};
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getStringList(_keyHiddenCalendars);
+      if (raw == null) return;
+      final ids = raw.map(int.tryParse).whereType<int>().toSet();
+      if (ids.isNotEmpty) state = ids;
+    } catch (error) {
+      debugPrint('calendar visibility: restore failed: $error');
+    }
+  }
+
+  Future<void> replace(Set<int> ids) async {
+    state = {...ids};
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_keyHiddenCalendars, [
+        for (final id in ids) '$id',
+      ]);
+    } catch (error) {
+      debugPrint('calendar visibility: save failed: $error');
+    }
+  }
+}
 
 final calendarViewModeProvider =
     StateNotifierProvider<CalendarViewModeNotifier, CalendarViewMode>(

@@ -31,6 +31,25 @@ final class R9EditorStrings {
   String get save => zh ? '保存' : 'Save';
   String get saving => zh ? '保存中…' : 'Saving…';
   String get saved => zh ? '已保存' : 'Saved';
+  String get unsavedTitle => zh ? '放弃未保存的修改？' : 'Discard unsaved changes?';
+  String get unsavedBody => zh
+      ? '关闭后，这次编辑不会保存。'
+      : 'Closing now will not save this edit.';
+  String get keepEditing => zh ? '继续编辑' : 'Keep editing';
+  String get discardChanges => zh ? '放弃修改' : 'Discard changes';
+  String get aiParse => zh ? 'AI 解析' : 'AI parse';
+  String get aiParseNeedsTitle =>
+      zh ? '先填写标题，再让 AI 解析' : 'Add a title before asking AI to parse it';
+  String get aiParseNeedsConfig => zh
+      ? '还没有配置 AI。请在 设置 · AI 中填写服务与密钥。'
+      : 'AI is not configured yet. Add a service and key in Settings · AI.';
+  String aiFilledFields(String fields) =>
+      zh ? '已填入：$fields' : 'Filled: $fields';
+  String get aiNothingFilled =>
+      zh ? '没有可自动填入的字段' : 'Nothing was left to fill automatically';
+  String get aiParseFailed => zh
+      ? '解析失败，请检查 AI 设置后重试'
+      : 'Could not parse; check the AI settings and try again';
   String get edit => zh ? '编辑' : 'Edit';
   String get add => zh ? '添加' : 'Add';
   String get remove => zh ? '移除' : 'Remove';
@@ -433,6 +452,16 @@ final class R9EditorStrings {
   String get plannedSegments => zh ? '段计划' : 'planned blocks';
   String planCount(int count) => zh ? '$count 段计划' : '$count planned block(s)';
   String get unscheduled => zh ? '未安排' : 'Not scheduled';
+  String get addPlan => zh ? '安排' : 'Schedule';
+  String get cancelPlan => zh ? '取消这段计划' : 'Cancel this block';
+  String get planCancelled => zh ? '已取消这段计划' : 'Planned block cancelled';
+  String get planCancelledFailed =>
+      zh ? '取消计划失败，请重试' : 'Could not cancel the block; try again';
+  String get noPlans => zh
+      ? '还没有计划执行时间。安排只影响「什么时候做」，不改截止。'
+      : 'No planned blocks yet. Scheduling changes when you do it — never the due date.';
+  String planRange(DateTime start, DateTime end) =>
+      '${monthDay(start)} ${weekday(start)} · ${clock(start)}–${clock(end)}';
   String get reminders => zh ? '提醒' : 'Reminders';
   String reminderCount(int count) => zh ? '$count 条提醒' : '$count reminder(s)';
   String get tags => zh ? '标签' : 'Tags';

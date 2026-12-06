@@ -414,6 +414,23 @@ class _TodoDetailBody extends ConsumerWidget {
                 onAdd: () => _edit(context, ref),
                 onRemove: (tag) => _removeTag(context, ref, tag),
               ),
+              // The prototype lists every plan segment with its own cancel;
+              // a count alone left users unable to release a slot they no
+              // longer meant to hold.
+              R9SectionHead(
+                label: l.planExecution,
+                action: R9Button(
+                  label: l.addPlan,
+                  small: true,
+                  onPressed: () => _arrange(context, ref, due: due),
+                ),
+              ),
+              _PlansSection(
+                plans: plans,
+                l: l,
+                onEdit: (plan) => _reschedulePlan(context, ref, plan),
+                onCancel: (plan) => _cancelPlan(context, ref, plan),
+              ),
               // Subtasks are real to-dos with a parent; the prototype does not
               // draw them, but the product's hierarchy must survive the port.
               R9SectionHead(
@@ -539,6 +556,57 @@ class _TodoDetailBody extends ConsumerWidget {
     } catch (error) {
       debugPrint('r9 detail: arrange failed: $error');
       if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _reschedulePlan(
+    BuildContext context,
+    WidgetRef ref,
+    TaskAllocation plan,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    try {
+      await showArrangeSheet(
+        context,
+        ref,
+        todo: todo,
+        occurrenceId: plan.occurrenceId,
+        editing: plan,
+      );
+    } catch (error) {
+      debugPrint('r9 detail: reschedule plan failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _cancelPlan(
+    BuildContext context,
+    WidgetRef ref,
+    TaskAllocation plan,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    final startAt = plan.startAt;
+    final endAt = plan.endAt;
+    final occurrence = plan.occurrenceId;
+    try {
+      await ref.read(cancelTaskAllocationProvider)(plan.id);
+      if (!context.mounted) return;
+      _showUndoSnack(
+        context,
+        l.planCancelled,
+        l.undo,
+        () => unawaited(
+          ref.read(createTaskAllocationProvider)(
+            todoId: todo.id,
+            startAt: startAt,
+            endAt: endAt,
+            occurrenceId: occurrence,
+          ),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: cancel plan failed: $error');
+      if (context.mounted) _showSnack(context, l.planCancelledFailed);
     }
   }
 
@@ -1380,6 +1448,85 @@ Future<void> _removeSubtask(
 }
 
 /// The parent's subtasks, drawn as real to-do rows: complete, open, delete.
+class _PlansSection extends StatelessWidget {
+  const _PlansSection({
+    required this.plans,
+    required this.l,
+    required this.onEdit,
+    required this.onCancel,
+  });
+
+  final List<TaskAllocation> plans;
+  final R9EditorStrings l;
+  final ValueChanged<TaskAllocation> onEdit;
+  final ValueChanged<TaskAllocation> onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    if (plans.isEmpty) return _EmptyHint(l.noPlans);
+    final ds = context.r9;
+    final ordered = [...plans]
+      ..sort((a, b) => a.startAt.compareTo(b.startAt));
+    return Column(
+      children: [
+        for (final plan in ordered)
+          Builder(
+            builder: (context) {
+              final start = plan.startAt.toLocal();
+              final end = plan.endAt.toLocal();
+              return Container(
+                constraints: const BoxConstraints(minHeight: 46),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: ds.lineSoft)),
+                ),
+                child: Row(
+                  children: [
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.schedule,
+                      size: 14,
+                      color: ds.muted,
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => onEdit(plan),
+                        borderRadius: BorderRadius.circular(R9Size.r3),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Text(
+                            l.planRange(start, end),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: R9Type.body.copyWith(
+                              fontSize: 13,
+                              color: ds.ink2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Text(
+                      r9DurationText(start, end),
+                      style: R9Type.micro.copyWith(color: ds.faint),
+                    ),
+                    const SizedBox(width: 2),
+                    R9IconButton(
+                      icon: Icons.close,
+                      iconSize: 14,
+                      tooltip: l.cancelPlan,
+                      onPressed: () => onCancel(plan),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
 class _SubtasksSection extends ConsumerWidget {
   const _SubtasksSection({required this.parent, required this.l});
 

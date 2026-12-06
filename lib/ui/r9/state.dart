@@ -1,4 +1,8 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'format.dart';
 
@@ -114,10 +118,90 @@ class R9Workspace {
 const Object _unset = Object();
 
 class R9WorkspaceNotifier extends Notifier<R9Workspace> {
+  // View preferences the prototype persists across launches (`DS.persist()`):
+  // the browse date, its week strip, the to-do mode, the active filters and the
+  // planning rail's open state.
+  static const _prefsBrowse = 'r9_workspace_browse';
+  static const _prefsRail = 'r9_workspace_rail';
+  static const _prefsMode = 'r9_workspace_todo_mode';
+  static const _prefsCalendar = 'r9_workspace_calendar_filter';
+  static const _prefsTag = 'r9_workspace_tag_filter';
+  static const _prefsPlanOpen = 'r9_workspace_plan_open';
+
   @override
   R9Workspace build() {
     final now = DateTime.now();
+    _restore();
     return R9Workspace(browseDate: r9Day(now));
+  }
+
+  Future<void> _restore() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final browse = prefs.getInt(_prefsBrowse);
+      final rail = prefs.getInt(_prefsRail);
+      final mode = prefs.getInt(_prefsMode);
+      final calendarId = prefs.getInt(_prefsCalendar);
+      final tagId = prefs.getInt(_prefsTag);
+      final planOpen = prefs.getBool(_prefsPlanOpen);
+      var next = state;
+      if (browse != null) {
+        next = next.copyWith(
+          browseDate: r9Day(DateTime.fromMillisecondsSinceEpoch(browse)),
+        );
+      }
+      if (rail != null) {
+        next = next.copyWith(
+          railStart: r9Day(DateTime.fromMillisecondsSinceEpoch(rail)),
+        );
+      }
+      if (mode != null && mode >= 0 && mode < R9TodoMode.values.length) {
+        next = next.copyWith(todoMode: R9TodoMode.values[mode]);
+      }
+      if (calendarId != null || tagId != null) {
+        next = next.copyWith(
+          calendarFilterId: calendarId,
+          tagFilterId: tagId,
+        );
+      }
+      if (planOpen != null) next = next.copyWith(planOpen: planOpen);
+      state = next;
+    } catch (error) {
+      debugPrint('workspace: restore failed: $error');
+    }
+  }
+
+  void _persist() {
+    final snapshot = state;
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt(
+          _prefsBrowse,
+          snapshot.browseDate.millisecondsSinceEpoch,
+        );
+        final rail = snapshot.railStart;
+        if (rail != null) {
+          await prefs.setInt(_prefsRail, rail.millisecondsSinceEpoch);
+        }
+        await prefs.setInt(_prefsMode, snapshot.todoMode.index);
+        final calendarId = snapshot.calendarFilterId;
+        final tagId = snapshot.tagFilterId;
+        if (calendarId == null) {
+          await prefs.remove(_prefsCalendar);
+        } else {
+          await prefs.setInt(_prefsCalendar, calendarId);
+        }
+        if (tagId == null) {
+          await prefs.remove(_prefsTag);
+        } else {
+          await prefs.setInt(_prefsTag, tagId);
+        }
+        await prefs.setBool(_prefsPlanOpen, snapshot.planOpen);
+      } catch (error) {
+        debugPrint('workspace: save failed: $error');
+      }
+    }());
   }
 
   void setView(R9View view) {
@@ -141,6 +225,7 @@ class R9WorkspaceNotifier extends Notifier<R9Workspace> {
       browseDate: day,
       railStart: keep ? start : r9AddDays(day, -1),
     );
+    _persist();
   }
 
   void resetRailToToday() {
@@ -148,13 +233,18 @@ class R9WorkspaceNotifier extends Notifier<R9Workspace> {
       browseDate: r9Day(DateTime.now()),
       railStart: r9AddDays(r9Day(DateTime.now()), -1),
     );
+    _persist();
   }
 
   void setTodoMode(R9TodoMode mode) {
     state = state.copyWith(todoMode: mode, todoDetailId: null);
+    _persist();
   }
 
-  void setPlanOpen(bool value) => state = state.copyWith(planOpen: value);
+  void setPlanOpen(bool value) {
+    state = state.copyWith(planOpen: value);
+    _persist();
+  }
 
   void openTodo(int id, {String? occurrence}) {
     state = state.copyWith(
@@ -231,10 +321,12 @@ class R9WorkspaceNotifier extends Notifier<R9Workspace> {
 
   void setFilter({int? calendarId, int? tagId}) {
     state = state.copyWith(calendarFilterId: calendarId, tagFilterId: tagId);
+    _persist();
   }
 
   void clearFilter() {
     state = state.copyWith(calendarFilterId: null, tagFilterId: null);
+    _persist();
   }
 
   void toggleGroup(String key, {bool fallback = true}) {

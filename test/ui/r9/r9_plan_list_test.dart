@@ -1,0 +1,63 @@
+import 'package:dayspark/data/local/database/app_database.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/r9_harness.dart';
+
+/// The detail pane lists each planned execution block and lets the user
+/// release one. The frozen prototype draws the same rows; a bare count left
+/// the plan visible on the calendar but unreachable from the to-do.
+void main() {
+  r9TestWidgets('a planned block is listed and cancelling it offers undo', (
+    tester,
+  ) async {
+    final db = await pumpR9App(tester, desktop: true);
+    final todoId = await seedTodo(
+      db,
+      summary: '写周报',
+      dueDate: DateTime.now(),
+    );
+    final start = DateTime.now().add(const Duration(hours: 2));
+    final allocId = await db
+        .into(db.taskAllocations)
+        .insert(
+          TaskAllocationsCompanion.insert(
+            todoId: Value(todoId),
+            startAt: start,
+            endAt: start.add(const Duration(hours: 1)),
+            state: const Value('active'),
+          ),
+        );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('写周报').first);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('写周报'), findsWidgets);
+    expect(find.text('1 段计划'), findsWidgets);
+    expect(find.byTooltip('取消这段计划'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('取消这段计划'));
+    await tester.pumpAndSettle();
+
+    final cancelled = await (db.select(
+      db.taskAllocations,
+    )..where((a) => a.id.equals(allocId))).getSingle();
+    expect(cancelled.state, 'cancelledByUser');
+    expect(find.text('已取消这段计划'), findsOneWidget);
+
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+
+    final active = await (db.select(db.taskAllocations)
+          ..where((a) => a.todoId.equals(todoId))
+          ..where((a) => a.state.equals('active')))
+        .get();
+    expect(active, hasLength(1));
+    expect(
+      active.single.startAt.millisecondsSinceEpoch,
+      start.millisecondsSinceEpoch,
+    );
+  });
+}

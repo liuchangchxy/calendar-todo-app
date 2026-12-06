@@ -1,0 +1,114 @@
+import 'package:dayspark/domain/providers/ai_provider.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/r9_harness.dart';
+
+/// Editing an existing object is the one place a stray tap can destroy work.
+/// The editor must ask before throwing edits away, and the remote parse action
+/// the old product offered must still fill fields from the title.
+void main() {
+  Future<void> openEditor(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('编辑待办'));
+    await tester.pumpAndSettle();
+  }
+
+  r9TestWidgets('closing an edited to-do asks before discarding', (
+    tester,
+  ) async {
+    final db = await pumpR9App(tester, desktop: true);
+    final id = await seedTodo(db, summary: '原标题', dueDate: DateTime.now());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('原标题').first);
+    await tester.pumpAndSettle();
+    await openEditor(tester);
+
+    await tester.enterText(find.byType(TextField).first, '新标题');
+    await tester.pump();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('放弃未保存的修改？'), findsOneWidget);
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('放弃未保存的修改？'), findsNothing);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放弃修改'));
+    await tester.pumpAndSettle();
+
+    final row = await (db.select(
+      db.todos,
+    )..where((t) => t.id.equals(id))).getSingle();
+    expect(row.summary, '原标题');
+  });
+
+  r9TestWidgets('AI parse fills only the fields the user left empty', (
+    tester,
+  ) async {
+    final db = await pumpR9App(
+      tester,
+      desktop: true,
+      overrides: [
+        aiConfigProvider.overrideWith(
+          (ref) async => AiConfig(
+            apiKey: 'test-key',
+            baseUrl: 'https://example.test/v1',
+            model: 'test-model',
+          ),
+        ),
+        parseNaturalLanguageProvider.overrideWithValue(({
+          required AiConfig config,
+          required String input,
+          required String type,
+        }) async {
+          return {
+            'due_date': '2026-12-20',
+            'priority': 3,
+            'description': '来自模型',
+          };
+        }),
+      ],
+    );
+    final id = await seedTodo(db, summary: '写周报');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('待办').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('写周报').first);
+    await tester.pumpAndSettle();
+    await openEditor(tester);
+
+    await tester.tap(find.byTooltip('AI 解析'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('已填入'), findsOneWidget);
+    final row = await (db.select(
+      db.todos,
+    )..where((t) => t.id.equals(id))).getSingle();
+    // Nothing is written until Save: the parse only fills the draft.
+    expect(row.summary, '写周报');
+
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final saved = await (db.select(
+      db.todos,
+    )..where((t) => t.id.equals(id))).getSingle();
+    expect(saved.description, '来自模型');
+    expect(saved.priority, 3);
+    expect(saved.dueDate?.day, 20);
+  });
+
+  r9TestWidgets('the composer names the default calendar before a pick', (
+    tester,
+  ) async {
+    await pumpR9App(tester, desktop: true);
+    await tester.tap(find.text('添加待办或日程'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Personal'), findsWidgets);
+  });
+}

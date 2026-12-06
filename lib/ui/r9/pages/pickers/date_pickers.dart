@@ -623,13 +623,15 @@ class _SchedulePickerState extends ConsumerState<_SchedulePicker> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-            child: Row(
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 R9Chip(
                   label: '${r9Md(_date)} ${r9WeekdayShort(_date)}',
                   icon: Icons.calendar_today_outlined,
                 ),
-                const SizedBox(width: 6),
                 R9Chip(
                   label: start == null ? r9s.start : r9Clock(start),
                   icon: Icons.schedule,
@@ -644,9 +646,7 @@ class _SchedulePickerState extends ConsumerState<_SchedulePicker> {
                     if (picked != null) _pickStart(picked);
                   },
                 ),
-                const SizedBox(width: 4),
                 Text('–', style: R9Type.meta.copyWith(color: ds.faint)),
-                const SizedBox(width: 4),
                 R9Chip(
                   label: end == null
                       ? r9s.end
@@ -814,12 +814,38 @@ class _EventTimePickerState extends State<_EventTimePicker> {
 
   int get _durationMinutes => _end.difference(_start).inMinutes;
 
+  /// Last day an all-day range covers. All-day ends are stored as 23:59 on the
+  /// final day, so the range always needs both a start and an end day.
+  DateTime get _allDayEnd => r9Day(_end);
+
+  int get _allDayDays =>
+      _allDayEnd.difference(r9Day(_start)).inDays.clamp(0, 3650);
+
   void _setDay(DateTime day) {
     final length = _durationMinutes <= 0 ? 60 : _durationMinutes;
+    final dayCount = _allDayDays;
     setState(() {
       _start = DateTime(day.year, day.month, day.day, _start.hour, _start.minute);
-      _end = _start.add(Duration(minutes: length));
+      _end = _allDay
+          ? DateTime(
+              day.year,
+              day.month,
+              day.day,
+              23,
+              59,
+            ).add(Duration(days: dayCount))
+          : _start.add(Duration(minutes: length));
       _month = day;
+    });
+  }
+
+  void _setAllDay(bool value) {
+    if (value == _allDay) return;
+    setState(() {
+      _allDay = value;
+      _end = value
+          ? DateTime(_start.year, _start.month, _start.day, 23, 59)
+          : _start.add(const Duration(hours: 1));
     });
   }
 
@@ -867,7 +893,7 @@ class _EventTimePickerState extends State<_EventTimePicker> {
               alignment: Alignment.centerLeft,
               child: R9Segmented<bool>(
                 value: _allDay,
-                onChanged: (value) => setState(() => _allDay = value),
+                onChanged: _setAllDay,
                 options: [
                   R9SegmentedOption(false, r9s.timedRange),
                   R9SegmentedOption(true, r9s.allDay),
@@ -884,6 +910,32 @@ class _EventTimePickerState extends State<_EventTimePicker> {
                   label: '${r9Md(_start)} ${r9WeekdayShort(_start)}',
                   icon: Icons.calendar_today_outlined,
                 ),
+                if (_allDay) ...[
+                  Text(' – ', style: R9Type.meta.copyWith(color: ds.faint)),
+                  R9Chip(
+                    label: '${r9Md(_allDayEnd)} ${r9WeekdayShort(_allDayEnd)}',
+                    icon: Icons.event_outlined,
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _allDayEnd,
+                        firstDate: r9Day(_start),
+                        lastDate: r9Day(_start).add(const Duration(days: 730)),
+                        locale: Localizations.localeOf(context),
+                      );
+                      if (picked == null) return;
+                      setState(() {
+                        _end = DateTime(
+                          picked.year,
+                          picked.month,
+                          picked.day,
+                          23,
+                          59,
+                        );
+                      });
+                    },
+                  ),
+                ],
                 if (!_allDay) ...[
                   const SizedBox(width: 6),
                   R9Chip(

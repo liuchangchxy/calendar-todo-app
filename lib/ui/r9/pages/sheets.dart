@@ -9,6 +9,8 @@ import '../format.dart';
 import '../primitives.dart';
 import '../state.dart';
 import '../tokens.dart';
+import 'editors.dart';
+import 'pickers/date_pickers.dart';
 
 Future<void> showFilterSheet(BuildContext context, WidgetRef ref) async {
   final workspace = ref.read(r9WorkspaceProvider);
@@ -130,164 +132,78 @@ Future<void> showArrangeSheet(
   required Todo todo,
   String? occurrenceId,
   DateTime? date,
+  TaskAllocation? editing,
 }) async {
-  var day = r9Day(date ?? DateTime.now());
-  final now = DateTime.now();
-  var start = DateTime(
-    day.year,
-    day.month,
-    day.day,
-    (now.minute % 30 == 0 ? now.hour : now.hour + 1).clamp(0, 23),
-    now.minute % 30 == 0 ? now.minute : 30,
-  );
-  var duration = 60;
-
-  await showR9Sheet<void>(
+  // A recurring to-do cannot take a plan without naming the occurrence; the
+  // writer rejects it, so ask here instead of failing on a hidden exception.
+  var targetOccurrence = occurrenceId ?? editing?.occurrenceId;
+  if (editing == null && targetOccurrence == null && r9TodoRecurring(todo)) {
+    final selected = await showR9OccurrencePicker(context, ref, todo: todo);
+    if (selected == null || !context.mounted) return;
+    targetOccurrence = selected.occurrenceId;
+  }
+  final existingStart = editing?.startAt.toLocal();
+  final existingEnd = editing?.endAt.toLocal();
+  final value = await showR9SchedulePicker(
     context,
-    desktopDialog: true,
-    builder: (sheetContext) => StatefulBuilder(
-      builder: (sheetContext, setState) {
-        final end = start.add(Duration(minutes: duration));
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _sheetHead(sheetContext, r9s.arrangeTitle(todo.summary)),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Column(
-                  children: [
-                    R9Field(
-                      label: r9s.date,
-                      value: '${r9Md(day)} ${r9WeekdayShort(day)}',
-                      icon: Icons.calendar_today_outlined,
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: sheetContext,
-                          initialDate: day,
-                          firstDate: DateTime(2000),
-                          lastDate: DateTime(2100),
-                          locale: Localizations.localeOf(sheetContext),
-                        );
-                        if (picked != null) {
-                          setState(() {
-                            day = r9Day(picked);
-                            start = DateTime(
-                              day.year,
-                              day.month,
-                              day.day,
-                              start.hour,
-                              start.minute,
-                            );
-                          });
-                        }
-                      },
-                    ),
-                    R9Field(
-                      label: r9s.start,
-                      value: r9Clock(start),
-                      icon: Icons.schedule,
-                      onTap: () async {
-                        final picked = await showTimePicker(
-                          context: sheetContext,
-                          initialTime: TimeOfDay.fromDateTime(start),
-                        );
-                        if (picked != null) {
-                          setState(() {
-                            start = DateTime(
-                              day.year,
-                              day.month,
-                              day.day,
-                              picked.hour,
-                              picked.minute,
-                            );
-                          });
-                        }
-                      },
-                    ),
-                    R9Field(
-                      label: r9s.end,
-                      value: r9Clock(end),
-                      icon: Icons.schedule,
-                      mutedValue: true,
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Text(
-                          r9s.duration,
-                          style: R9Type.fieldLabel.copyWith(
-                            color: sheetContext.r9.muted,
-                          ),
-                        ),
-                        const Spacer(),
-                        R9Segmented<int>(
-                          value: duration,
-                          onChanged: (value) =>
-                              setState(() => duration = value),
-                          options: [
-                            R9SegmentedOption(30, r9s.min30),
-                            R9SegmentedOption(60, r9s.hour1),
-                            R9SegmentedOption(90, r9s.hour15),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      r9s.arrangeNote,
-                      style: R9Type.meta.copyWith(color: sheetContext.r9.muted),
-                    ),
-                  ],
-                ),
-              ),
-              _sheetFoot(
-                sheetContext,
-                actions: [
-                  R9Button(
-                    label: r9s.cancel,
-                    variant: R9ButtonVariant.ghost,
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                  ),
-                  R9Button(
-                    label: r9s.arrange,
-                    variant: R9ButtonVariant.primary,
-                    onPressed: () async {
-                      final endTime = start.add(Duration(minutes: duration));
-                      await ref.read(createTaskAllocationProvider)(
-                        todoId: todo.id,
-                        startAt: start,
-                        endAt: endTime,
-                        occurrenceId: occurrenceId,
-                      );
-                      if (sheetContext.mounted) {
-                        Navigator.of(sheetContext).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              r9s.arranged(
-                                r9Md(day),
-                                r9Clock(start),
-                                r9Clock(endTime),
-                              ),
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    ),
+    ref,
+    date: existingStart ?? date ?? DateTime.now(),
+    // Propose a time so Apply is one tap away; the picker still lets the user
+    // move it. On another day, 09:00 is the honest default (SPEC §6.1).
+    start: existingStart ?? _defaultPlanStart(date ?? DateTime.now()),
+    end: existingEnd,
+    excludeAllocationId: editing?.id,
   );
+  if (value == null || !context.mounted) return;
+  try {
+    if (editing != null) {
+      await ref.read(rescheduleTaskAllocationProvider)(
+        id: editing.id,
+        startAt: value.start,
+        endAt: value.end,
+      );
+    } else {
+      await ref.read(createTaskAllocationProvider)(
+        todoId: todo.id,
+        startAt: value.start,
+        endAt: value.end,
+        occurrenceId: targetOccurrence,
+      );
+    }
+  } catch (error) {
+    debugPrint('r9 arrange: write failed: $error');
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(r9s.arrangeFailed)));
+    }
+    return;
+  }
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          r9s.arranged(
+            r9Md(value.start),
+            r9Clock(value.start),
+            r9Clock(value.end),
+          ),
+        ),
+      ),
+    );
+}
+
+DateTime _defaultPlanStart(DateTime date) {
+  final day = r9Day(date);
+  final now = DateTime.now();
+  if (!r9SameDay(day, now)) {
+    return DateTime(day.year, day.month, day.day, 9);
+  }
+  final minutes =
+      ((now.hour * 60 + now.minute + 29) ~/ 30) * 30 % (24 * 60);
+  return DateTime(day.year, day.month, day.day, minutes ~/ 60, minutes % 60);
 }
 
 Widget _sheetHead(BuildContext context, String title) {

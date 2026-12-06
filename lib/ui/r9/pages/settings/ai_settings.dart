@@ -23,6 +23,7 @@ class _R9AiSettingsState extends ConsumerState<R9AiSettings> {
   final _model = TextEditingController(text: 'gpt-4o-mini');
   String? _error;
   bool _saving = false;
+  bool _detecting = false;
   bool _seeded = false;
 
   @override
@@ -70,8 +71,9 @@ class _R9AiSettingsState extends ConsumerState<R9AiSettings> {
           children: [
             R9Field(
               label: s.providerLabel,
-              value: s.providerValue,
-              mutedValue: true,
+              value: _providerName(s),
+              icon: Icons.chevron_right,
+              onTap: () => _pickProvider(context),
             ),
             const SizedBox(height: 12),
             R9SettingsTextField(
@@ -91,6 +93,16 @@ class _R9AiSettingsState extends ConsumerState<R9AiSettings> {
               label: s.model,
               controller: _model,
               hint: 'gpt-4o-mini',
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: R9Button(
+                label: _detecting ? s.detecting : s.detectModels,
+                icon: Icons.radar,
+                small: true,
+                onPressed: _detecting ? null : () => _detectModels(existing),
+              ),
             ),
             if (_error != null) ...[
               const SizedBox(height: 10),
@@ -127,6 +139,97 @@ class _R9AiSettingsState extends ConsumerState<R9AiSettings> {
         R9SettingsNote(s.aiConfigNote),
       ],
     );
+  }
+
+  String _providerName(R9SettingsStrings s) {
+    final base = _normalized(_base.text);
+    for (final preset in kAiPresets) {
+      if (_normalized(preset.baseUrl) == base) return preset.name;
+    }
+    return s.customProvider;
+  }
+
+  static String _normalized(String value) {
+    final trimmed = value.trim();
+    return trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+  }
+
+  Future<void> _pickProvider(BuildContext context) async {
+    final s = context.r9s;
+    final picked = await showR9SettingsSheet<String>(
+      context,
+      title: s.chooseProvider,
+      children: [
+        for (final preset in kAiPresets)
+          R9SettingsTaskCard(
+            title: preset.name,
+            description: preset.baseUrl,
+            icon: Icons.cloud_outlined,
+            onTap: () => Navigator.of(context).pop(preset.baseUrl),
+          ),
+        R9SettingsTaskCard(
+          title: s.customProvider,
+          description: s.baseUrl,
+          icon: Icons.tune,
+          onTap: () => Navigator.of(context).pop(''),
+        ),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _base.text = picked.isEmpty ? '' : picked;
+      _error = null;
+    });
+  }
+
+  Future<void> _detectModels(AiConfig? existing) async {
+    final s = context.r9s;
+    final key = _key.text.trim().isNotEmpty
+        ? _key.text.trim()
+        : (existing?.apiKey ?? '');
+    final base = _base.text.trim().isEmpty
+        ? 'https://api.openai.com/v1'
+        : _base.text.trim();
+    if (key.isEmpty) {
+      r9Toast(context, s.detectNeedsKey);
+      return;
+    }
+    setState(() => _detecting = true);
+    final List<String> models;
+    try {
+      models = await fetchModels(base, key);
+    } catch (error) {
+      debugPrint('settings: detect models failed: $error');
+      if (!mounted) return;
+      setState(() => _detecting = false);
+      r9Toast(context, s.detectFailed);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _detecting = false);
+    if (models.isEmpty) {
+      r9Toast(context, s.noModelsFound);
+      return;
+    }
+    final picked = await showR9SettingsSheet<String>(
+      context,
+      title: s.detectedModels,
+      children: [
+        for (final model in models)
+          R9SettingsTaskCard(
+            title: model,
+            description: base,
+            icon: Icons.memory,
+            onTap: () => Navigator.of(context).pop(model),
+          ),
+      ],
+    );
+    if (picked != null && mounted) {
+      setState(() => _model.text = picked);
+      r9Toast(context, s.modelSelected(picked));
+    }
   }
 
   Future<void> _save(AiConfig? existing) async {
