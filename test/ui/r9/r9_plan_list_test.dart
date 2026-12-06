@@ -132,4 +132,19 @@ void main() {
     expect(rows, hasLength(1));
     expect(rows.single.state, 'active');
   });
+
+  r9TestWidgets('the section-head Schedule action opens the picker', (
+    tester,
+  ) async {
+    final db = await pumpR9App(tester, desktop: true);
+    await seedTodo(db, summary: '写周报', dueDate: DateTime.now());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('写周报').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('安排'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('计划执行时间'), findsOneWidget);
+  });
 }
