@@ -1,0 +1,736 @@
+part of '../editors.dart';
+
+class _TodoEditorSheet extends ConsumerStatefulWidget {
+  const _TodoEditorSheet({required this.todo, this.occurrenceId});
+
+  final Todo todo;
+  final String? occurrenceId;
+
+  @override
+  ConsumerState<_TodoEditorSheet> createState() => _TodoEditorSheetState();
+}
+
+class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
+  late final TextEditingController _title;
+  late final TextEditingController _notes;
+  late int _calendarId;
+  late int _priority;
+  late String _status;
+  late DateTime? _due;
+  late bool _dueHasTime;
+  late _RepeatDraft _repeat;
+  late bool _unknownLegacy;
+
+  Set<int> _tagIds = {};
+  Set<int> _initialTagIds = {};
+  List<_ReminderDraft> _reminders = [];
+  List<Reminder> _initialReminders = [];
+  List<_AttachmentDraft> _attachments = [];
+  List<Attachment> _initialAttachments = [];
+
+  bool _loading = true;
+  bool _saving = false;
+  String? _loadError;
+
+  Todo get _todo => widget.todo;
+
+  @override
+  void initState() {
+    super.initState();
+    final todo = widget.todo;
+    _title = TextEditingController(text: todo.summary);
+    _notes = TextEditingController(text: todo.description ?? '');
+    _calendarId = todo.calendarId;
+    _priority = todo.priority;
+    _status = todo.status;
+    _due = todo.dueDate;
+    _dueHasTime = dueHasClock(todo.dueDate, explicit: todo.dueHasTime);
+    _unknownLegacy = _detectUnknownLegacy(todo);
+    _repeat = _RepeatDraft.fromRule(
+      todo.rrule ?? todo.recurrenceRule,
+      fallbackStart: todo.dueDate ?? todo.startDate,
+    );
+    _loadAssociations();
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  bool _detectUnknownLegacy(Todo todo) {
+    try {
+      return TodoRecurrence.fromTodo(todo).isUnknownLegacy;
+    } catch (_) {
+      return todo.rrule != null;
+    }
+  }
+
+  Future<void> _loadAssociations() async {
+    try {
+      final tags = await ref.read(todoTagsProvider(_todo.id).future);
+      final reminders = await ref.read(todoRemindersProvider(_todo.id).future);
+      final attachments = await ref.read(
+        todoAttachmentsProvider(_todo.id).future,
+      );
+      if (!mounted) return;
+      setState(() {
+        _tagIds = {for (final tag in tags) tag.id};
+        _initialTagIds = {..._tagIds};
+        _reminders = [
+          for (final row in reminders)
+            _ReminderDraft(id: row.id, triggerTime: row.triggerTime),
+        ];
+        _initialReminders = reminders;
+        _attachments = [
+          for (final row in attachments) _AttachmentDraft.fromRow(row),
+        ];
+        _initialAttachments = attachments;
+        _loading = false;
+        _loadError = null;
+      });
+    } catch (error) {
+      debugPrint('r9 todo editor: association load failed: $error');
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = R9EditorStrings.of(context).associationsFailed;
+      });
+    }
+  }
+
+  void _retryAssociations() {
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    _loadAssociations();
+  }
+
+  bool get _ruleDateOnly {
+    final start = _todo.startDate;
+    if (start != null) return start.hour == 0 && start.minute == 0;
+    return !_dueHasTime;
+  }
+
+  DateTime? get _ruleAnchor => _todo.startDate ?? _due;
+
+  bool get _hasRule => !_repeat.isNone || _repeat.isUnsupported;
+
+  bool get _repeatLocked => _unknownLegacy || _repeat.isUnsupported;
+
+  RecurrenceSpec? _existingSpec(Todo todo) {
+    try {
+      return TodoRecurrence.fromTodo(todo).spec;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String? get _previewRule {
+    if (_unknownLegacy || _repeat.isUnsupported) {
+      return _todo.recurrenceRule ?? _todo.rrule;
+    }
+    final anchor = _ruleAnchor;
+    if (anchor == null) return _repeat.isNone ? null : _todo.rrule;
+    return _repeat.toRrule(
+      valueType: _ruleDateOnly
+          ? RecurrenceValueType.date
+          : RecurrenceValueType.dateTime,
+      anchor: anchor,
+    );
+  }
+
+  RecurrenceSpec? _buildSpec(R9EditorStrings l) {
+    if (_unknownLegacy) return null;
+    final existing = _existingSpec(_todo);
+    if (_repeat.isUnsupported && existing == null) return null;
+    if (_repeat.isNone && !_repeat.isUnsupported) return null;
+    final start = _todo.startDate;
+    final anchor = start ?? _due;
+    if (anchor == null) {
+      _showSnack(context, l.recurrenceNeedsDate);
+      return null;
+    }
+    final dateOnly = _ruleDateOnly;
+    final local = anchor.toLocal();
+    final value = dateOnly
+        ? LocalDate(local.year, local.month, local.day)
+        : LocalDateTime(
+            local.year,
+            local.month,
+            local.day,
+            local.hour,
+            local.minute,
+            0,
+          );
+    final raw = _repeat.isUnsupported
+        ? existing!.rule.canonical
+        : _repeat.toRrule(
+            valueType: dateOnly
+                ? RecurrenceValueType.date
+                : RecurrenceValueType.dateTime,
+            anchor: anchor,
+          );
+    if (raw == null) return null;
+    return RecurrenceSpec.parse(
+      anchor: RecurrenceAnchor(
+        source: start != null
+            ? RecurrenceAnchorSource.start
+            : RecurrenceAnchorSource.due,
+        value: value,
+      ),
+      timeZone: _recurrenceZone(_todo),
+      rrule: raw,
+    );
+  }
+
+  String _recurrenceZone(Todo todo) {
+    try {
+      final spec = TodoRecurrence.fromTodo(todo).spec;
+      if (spec != null) return spec.timeZone;
+    } catch (_) {
+      // A malformed legacy row falls back to the device zone below.
+    }
+    ensureTodoRecurrenceTimeZonesInitialized();
+    return tz.local.name;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = R9EditorStrings.of(context);
+    final desktop = MediaQuery.sizeOf(context).width >= R9Size.desktopBreakpoint;
+    final body = _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _loadError != null
+        ? _EditorError(
+            message: _loadError!,
+            retryLabel: l.retry,
+            onRetry: _retryAssociations,
+          )
+        : _buildForm(context, l);
+    return _EditorShell(
+      title: l.editorTodoTitle,
+      onClose: () => Navigator.of(context).pop(),
+      desktop: desktop,
+      footer: _EditorFooter(
+        saving: _saving || _loading,
+        onCancel: () => Navigator.of(context).pop(),
+        onSave: _save,
+        cancelLabel: l.cancel,
+        saveLabel: l.save,
+        savingLabel: l.saving,
+      ),
+      child: body,
+    );
+  }
+
+  Widget _buildForm(BuildContext context, R9EditorStrings l) {
+    final ds = context.r9;
+    final tags = ref.watch(r9TagsProvider);
+    final tagById = {for (final tag in tags) tag.id: tag};
+    final selectedTags = [
+      for (final id in _tagIds)
+        if (tagById[id] != null) tagById[id]!,
+    ];
+    final anchor = _due != null && _dueHasTime ? _due : null;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _EditorInput(
+            label: l.titleLabel,
+            controller: _title,
+            hint: l.titleHintTodo,
+            style: R9Type.sectionTitle.copyWith(fontSize: 19),
+            maxLines: 2,
+            autofocus: false,
+          ),
+          const SizedBox(height: 10),
+          _EditorSection(
+            title: l.statusSection,
+            children: [
+              const SizedBox(height: 4),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: R9Segmented<String>(
+                  value: _status,
+                  onChanged: (value) => setState(() => _status = value),
+                  options: [
+                    R9SegmentedOption('NEEDS-ACTION', l.statusNeedsAction),
+                    R9SegmentedOption('IN-PROCESS', l.statusInProcess),
+                    R9SegmentedOption('COMPLETED', l.statusCompleted),
+                    R9SegmentedOption('CANCELLED', l.statusCancelled),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (_unknownLegacy) _EditorNote(l.legacyRecurrenceLocked),
+          _EditorSection(
+            title: l.timeSection,
+            children: [
+              _EditorField(
+                label: l.dueDate,
+                value: _due == null
+                    ? l.noDue
+                    : '${l.monthDay(_due!)} ${l.weekday(_due!)}',
+                icon: Icons.event_outlined,
+                mutedValue: _due == null,
+                onTap: _unknownLegacy ? null : _pickDueDate,
+              ),
+              if (_due != null)
+                _EditorField(
+                  label: l.dueTime,
+                  value: _dueHasTime ? l.clock(_due!) : l.dateOnly,
+                  icon: Icons.schedule,
+                  onTap: _unknownLegacy ? null : _pickDueTime,
+                ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: R9Segmented<bool>(
+                  value: _dueHasTime,
+                  onChanged: _unknownLegacy ? (_) {} : _setDueHasTime,
+                  options: [
+                    R9SegmentedOption(false, l.dateOnly),
+                    R9SegmentedOption(true, l.withTime),
+                  ],
+                ),
+              ),
+              if (_due != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: R9Button(
+                    label: l.clear,
+                    variant: R9ButtonVariant.ghost,
+                    onPressed: _unknownLegacy
+                        ? null
+                        : () => setState(() {
+                            _due = null;
+                            _dueHasTime = false;
+                          }),
+                  ),
+                ),
+              _EditorField(
+                label: l.repeat,
+                value: _previewRule == null
+                    ? l.repeatNever
+                    : l.repeatSummary(_previewRule),
+                icon: Icons.repeat,
+                onTap: _repeatLocked ? _explainLockedRepeat : _pickRepeat,
+              ),
+              _EditorField(
+                label: l.reminders,
+                value: _reminders.isEmpty
+                    ? l.noReminders
+                    : l.reminderCount(_reminders.length),
+                icon: Icons.notifications_none,
+                mutedValue: _reminders.isEmpty,
+                onTap: () => _pickReminders(anchor),
+              ),
+            ],
+          ),
+          _EditorSection(
+            title: l.organizer,
+            children: [
+              _EditorField(
+                label: l.calendar,
+                value:
+                    ref.watch(r9CalendarsProvider)[_calendarId]?.name ??
+                    l.calendar,
+                icon: Icons.folder_outlined,
+                onTap: _pickCalendar,
+              ),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: R9Segmented<int>(
+                  value: _priority,
+                  onChanged: (value) => setState(() => _priority = value),
+                  options: [
+                    R9SegmentedOption(0, l.priorityNone),
+                    R9SegmentedOption(1, l.priorityLow),
+                    R9SegmentedOption(2, l.priorityMedium),
+                    R9SegmentedOption(3, l.priorityHigh),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Text(
+                    l.tags,
+                    style: R9Type.fieldValue.copyWith(color: ds.ink2),
+                  ),
+                  const Spacer(),
+                  R9Button(
+                    label: l.add,
+                    small: true,
+                    onPressed: _pickTags,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (selectedTags.isEmpty)
+                _EmptyHint(l.noTags)
+              else
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final tag in selectedTags)
+                      R9Chip(
+                        label: tag.name,
+                        leading: R9Dot(
+                          color: r9ColorFromHex(tag.color),
+                          size: 6,
+                        ),
+                        onRemove: () => setState(() => _tagIds.remove(tag.id)),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+          _EditorSection(
+            title: l.content,
+            children: [
+              _EditorInput(
+                label: l.notes,
+                controller: _notes,
+                hint: l.notesHint,
+                style: R9Type.body,
+                minLines: 2,
+                maxLines: 6,
+              ),
+            ],
+          ),
+          _EditorSection(
+            title: l.attachments,
+            action: R9Button(
+              label: l.add,
+              small: true,
+              onPressed: _addAttachment,
+            ),
+            children: [
+              const SizedBox(height: 4),
+              _attachmentRows(
+                context,
+                ref,
+                l,
+                _attachments,
+                onRemove: (draft) => setState(() => _attachments.remove(draft)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text(
+            l.metaLine(
+              l.dateAndClock(_todo.createdAt),
+              l.dateAndClock(_todo.updatedAt),
+            ),
+            style: R9Type.micro.copyWith(color: ds.faint),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickDueDate() async {
+    final now = DateTime.now();
+    final initial = _due ?? DateTime(now.year, now.month, now.day, 9);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      locale: Localizations.localeOf(context),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _due = _dueHasTime
+          ? DateTime(
+              picked.year,
+              picked.month,
+              picked.day,
+              _due?.hour ?? 9,
+              _due?.minute ?? 0,
+            )
+          : DateTime(picked.year, picked.month, picked.day);
+    });
+  }
+
+  Future<void> _pickDueTime() async {
+    final now = DateTime.now();
+    final initial = _due ?? DateTime(now.year, now.month, now.day, 9);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      final day = _due ?? now;
+      _due = DateTime(day.year, day.month, day.day, picked.hour, picked.minute);
+      _dueHasTime = true;
+    });
+  }
+
+  void _setDueHasTime(bool value) {
+    setState(() {
+      _dueHasTime = value;
+      final due = _due;
+      if (due == null) return;
+      if (value) {
+        _due = DateTime(
+          due.year,
+          due.month,
+          due.day,
+          due.hour == 0 && due.minute == 0 ? 9 : due.hour,
+          due.minute,
+        );
+      } else {
+        _due = DateTime(due.year, due.month, due.day);
+      }
+    });
+  }
+
+  Future<void> _pickRepeat() async {
+    final l = R9EditorStrings.of(context);
+    final anchor = _ruleAnchor;
+    if (anchor == null) {
+      _showSnack(context, l.recurrenceNeedsDate);
+      return;
+    }
+    final result = await _showR9RepeatEditor(
+      context,
+      initial: _repeat,
+      anchor: anchor,
+      dateOnly: _ruleDateOnly,
+      lockUnsupported: false,
+    );
+    if (result == null || !mounted) return;
+    setState(() => _repeat = result.draft);
+  }
+
+  void _explainLockedRepeat() {
+    final l = R9EditorStrings.of(context);
+    _showSnack(
+      context,
+      _unknownLegacy ? l.legacyRecurrenceLocked : l.unsupportedRepeatRule,
+    );
+  }
+
+  Future<void> _pickReminders(DateTime? anchor) async {
+    final result = await _showR9ReminderEditor(
+      context,
+      initial: _reminders,
+      anchor: anchor,
+    );
+    if (result == null || !mounted) return;
+    setState(() => _reminders = result);
+  }
+
+  Future<void> _pickCalendar() async {
+    final picked = await _showR9CalendarPicker(
+      context,
+      ref,
+      selected: _calendarId,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _calendarId = picked);
+  }
+
+  Future<void> _pickTags() async {
+    final picked = await _showR9TagEditor(
+      context,
+      ref,
+      initial: _tagIds,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _tagIds = picked);
+  }
+
+  Future<void> _addAttachment() async {
+    final l = R9EditorStrings.of(context);
+    try {
+      final draft = await _pickAttachmentDraft();
+      if (draft == null || !mounted) return;
+      setState(() => _attachments.add(draft));
+    } catch (error) {
+      debugPrint('r9 todo editor: file pick failed: $error');
+      if (mounted) _showSnack(context, l.filePickFailed);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving || _loading) return;
+    final l = R9EditorStrings.of(context);
+    final title = _title.text.trim();
+    if (title.isEmpty) {
+      _showSnack(context, l.titleRequired);
+      return;
+    }
+    final start = _todo.startDate;
+    if (start != null && _due != null && start.isAfter(_due!)) {
+      _showSnack(context, l.startAfterDue);
+      return;
+    }
+    if (!_unknownLegacy && _hasRule && _ruleAnchor == null) {
+      _showSnack(context, l.recurrenceNeedsDate);
+      return;
+    }
+    final calendars = await ref.read(calendarsProvider.future);
+    if (!mounted) return;
+    if (!calendars.any((calendar) => calendar.id == _calendarId)) {
+      _showSnack(context, l.noCalendar);
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final initialCompleted = _todo.status == 'COMPLETED';
+      final targetCompleted = _status == 'COMPLETED';
+      if (targetCompleted != initialCompleted) {
+        final result = await toggleTodoCompletion(
+          context,
+          ref,
+          todo: _todo,
+          completed: targetCompleted,
+          occurrenceId: targetCompleted ? widget.occurrenceId : null,
+        );
+        if (!mounted) return;
+        if (!result.changed) {
+          setState(() {
+            _status = _todo.status;
+            _saving = false;
+          });
+          return;
+        }
+      }
+
+      final recurrenceSpec = _unknownLegacy ? null : _buildSpec(l);
+      if (!_unknownLegacy && _hasRule && recurrenceSpec == null) {
+        setState(() => _saving = false);
+        return;
+      }
+      final due = _unknownLegacy
+          ? null
+          : dueValueFor(_due, withTime: _dueHasTime);
+      final notes = _notes.text.trim();
+      final rawRule = _unknownLegacy
+          ? null
+          : _repeat.isUnsupported
+          ? (_todo.recurrenceRule ?? _todo.rrule)
+          : (_repeat.isNone ? null : recurrenceSpec?.rule.canonical);
+      await ref.read(updateTodoProvider)(
+        _todo.id,
+        TodosCompanion(
+          summary: Value(title),
+          description: Value(notes.isEmpty ? null : notes),
+          calendarId: Value(_calendarId),
+          priority: Value(_priority),
+          status: targetCompleted
+              ? const Value.absent()
+              : Value(_status),
+          dueDate: _unknownLegacy
+              ? const Value.absent()
+              : Value(due),
+          dueHasTime: _unknownLegacy
+              ? const Value.absent()
+              : Value(dueKindFor(due, withTime: _dueHasTime)),
+          rrule: _unknownLegacy
+              ? const Value.absent()
+              : Value(rawRule),
+          updatedAt: Value(DateTime.now()),
+        ),
+        recurrenceSpec: recurrenceSpec,
+        replaceRecurrence: !_unknownLegacy,
+      );
+      await _saveTags();
+      await _saveReminders();
+      await _saveAttachments();
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      debugPrint('r9 todo editor: save failed: $error');
+      if (mounted) _showSnack(context, l.saveFailed);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveTags() async {
+    final removed = _initialTagIds.difference(_tagIds);
+    final added = _tagIds.difference(_initialTagIds);
+    for (final tagId in removed) {
+      await ref.read(removeTagFromTodoProvider)(
+        todoId: _todo.id,
+        tagId: tagId,
+      );
+    }
+    for (final tagId in added) {
+      await ref.read(addTagToTodoProvider)(
+        todoId: _todo.id,
+        tagId: tagId,
+      );
+    }
+  }
+
+  Future<void> _saveReminders() async {
+    final initialById = {
+      for (final row in _initialReminders) row.id: row,
+    };
+    final keptIds = {
+      for (final draft in _reminders)
+        if (draft.id != null) draft.id!,
+    };
+    for (final row in _initialReminders) {
+      if (!keptIds.contains(row.id)) {
+        await ref.read(deleteReminderProvider)(row.id);
+      }
+    }
+    for (final draft in _reminders) {
+      final id = draft.id;
+      if (id == null) {
+        await ref.read(createReminderProvider)(
+          parentType: 'todo',
+          parentId: _todo.id,
+          triggerTime: draft.triggerTime,
+        );
+        continue;
+      }
+      final before = initialById[id];
+      if (before != null &&
+          before.triggerTime.millisecondsSinceEpoch !=
+              draft.triggerTime.millisecondsSinceEpoch) {
+        await ref.read(updateReminderProvider)(id, draft.triggerTime);
+      }
+    }
+  }
+
+  Future<void> _saveAttachments() async {
+    final keptIds = {
+      for (final draft in _attachments)
+        if (draft.id != null) draft.id!,
+    };
+    for (final row in _initialAttachments) {
+      if (!keptIds.contains(row.id)) {
+        await ref.read(deleteAttachmentProvider)(row.id);
+      }
+    }
+    for (final draft in _attachments) {
+      if (draft.id != null) continue;
+      await ref.read(createAttachmentProvider)(
+        parentType: 'todo',
+        parentId: _todo.id,
+        fileName: draft.fileName,
+        mimeType: draft.mimeType,
+        bytes: draft.bytes,
+        sourcePath: draft.sourcePath,
+      );
+    }
+  }
+}

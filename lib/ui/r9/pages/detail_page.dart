@@ -1,0 +1,1356 @@
+import 'dart:async';
+
+import 'package:dayspark_recurrence/dayspark_recurrence.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../data/local/database/app_database.dart';
+import '../../../domain/models/calendar_event_adapter.dart';
+import '../../../domain/providers/action_projection_provider.dart';
+import '../../../domain/providers/attachments_provider.dart';
+import '../../../domain/providers/events_provider.dart';
+import '../../../domain/providers/reminders_provider.dart';
+import '../../../domain/providers/tags_provider.dart';
+import '../../../domain/providers/task_allocations_provider.dart';
+import '../../../domain/providers/todos_provider.dart';
+import '../../../domain/records/todo_occurrence.dart';
+import '../../../l10n/r9_editor_strings.dart';
+import '../data.dart';
+import '../format.dart';
+import '../primitives.dart';
+import '../state.dart';
+import '../tokens.dart';
+import 'editors.dart';
+import 'sheets.dart';
+
+class R9DetailPane extends ConsumerWidget {
+  const R9DetailPane({super.key, required this.mobile});
+
+  final bool mobile;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final workspace = ref.watch(r9WorkspaceProvider);
+    final ds = context.r9;
+    final l = R9EditorStrings.of(context);
+
+    final child = workspace.todoDetailId != null
+        ? _TodoDetail(
+            id: workspace.todoDetailId!,
+            occurrenceId: workspace.todoOccurrence,
+            mobile: mobile,
+          )
+        : workspace.eventDetailId != null
+        ? _EventDetail(
+            id: workspace.eventDetailId!,
+            occurrenceStart: workspace.eventOccurrenceStart,
+            mobile: mobile,
+          )
+        : Center(
+            child: Text(
+              l.nothingSelected,
+              style: R9Type.body.copyWith(color: ds.muted),
+            ),
+          );
+
+    if (mobile) {
+      return ColoredBox(color: ds.bg, child: child);
+    }
+    return Container(
+      width: R9Size.detailPaneWidth,
+      decoration: BoxDecoration(
+        color: ds.bg,
+        border: Border(left: BorderSide(color: ds.line)),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _DetailHeader extends StatelessWidget {
+  const _DetailHeader({
+    required this.label,
+    required this.mobile,
+    required this.onClose,
+    required this.onEdit,
+    required this.editTooltip,
+    this.showEdit = true,
+  });
+
+  final String label;
+  final bool mobile;
+  final VoidCallback onClose;
+  final VoidCallback onEdit;
+  final String editTooltip;
+  final bool showEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Container(
+      height: 54,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: ds.line)),
+      ),
+      child: Row(
+        children: [
+          if (mobile)
+            R9IconButton(
+              icon: Icons.arrow_back,
+              iconSize: 18,
+              onPressed: onClose,
+            )
+          else
+            R9IconButton(icon: Icons.close, iconSize: 16, onPressed: onClose),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: R9Type.meta.copyWith(fontSize: 12, color: ds.muted),
+          ),
+          const Spacer(),
+          if (showEdit)
+            R9IconButton(
+              icon: Icons.edit_outlined,
+              iconSize: 16,
+              tooltip: editTooltip,
+              onPressed: onEdit,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MissingDetail extends StatelessWidget {
+  const _MissingDetail({
+    required this.label,
+    required this.mobile,
+    required this.onClose,
+    required this.message,
+  });
+
+  final String label;
+  final bool mobile;
+  final VoidCallback onClose;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        _DetailHeader(
+          label: label,
+          mobile: mobile,
+          onClose: onClose,
+          onEdit: () {},
+          editTooltip: '',
+          showEdit: false,
+        ),
+        Expanded(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: R9Type.body.copyWith(color: context.r9.muted),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── Todo detail ───────────────────────────────────────────────────────────
+
+class _TodoDetail extends ConsumerWidget {
+  const _TodoDetail({
+    required this.id,
+    required this.occurrenceId,
+    required this.mobile,
+  });
+
+  final int id;
+  final String? occurrenceId;
+  final bool mobile;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = R9EditorStrings.of(context);
+    final async = ref.watch(liveTodoProvider(id));
+    return async.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, stack) => _MissingDetail(
+        label: l.todo,
+        mobile: mobile,
+        onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
+        message: l.todoLoadFailed,
+      ),
+      data: (todo) {
+        if (todo == null) {
+          return _MissingDetail(
+            label: l.todo,
+            mobile: mobile,
+            onClose: () =>
+                ref.read(r9WorkspaceProvider.notifier).closeDetail(),
+            message: l.todoGone,
+          );
+        }
+        return _TodoDetailBody(
+          todo: todo,
+          occurrenceId: occurrenceId,
+          mobile: mobile,
+        );
+      },
+    );
+  }
+}
+
+class _TodoDetailBody extends ConsumerWidget {
+  const _TodoDetailBody({
+    required this.todo,
+    required this.occurrenceId,
+    required this.mobile,
+  });
+
+  final Todo todo;
+  final String? occurrenceId;
+  final bool mobile;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = R9EditorStrings.of(context);
+    final ds = context.r9;
+    final today = r9Day(ref.watch(r9ClockProvider));
+    final calendars = ref.watch(r9CalendarsProvider);
+    final states =
+        ref.watch(actionTaskInstanceStatesProvider).valueOrNull ??
+        const <TaskInstanceState>[];
+    final reminders =
+        ref.watch(todoRemindersProvider(todo.id)).valueOrNull ??
+        const <Reminder>[];
+    final attachments =
+        ref.watch(todoAttachmentsProvider(todo.id)).valueOrNull ??
+        const <Attachment>[];
+    final tags =
+        ref.watch(todoTagsProvider(todo.id)).valueOrNull ?? const <Tag>[];
+    final allPlans =
+        ref.watch(taskAllocationsForTodoProvider(todo.id)).valueOrNull ??
+        const <TaskAllocation>[];
+    final plans = allPlans
+        .where(
+          (row) =>
+              row.state == 'active' &&
+              (occurrenceId == null || row.occurrenceId == occurrenceId),
+        )
+        .toList();
+
+    final occurrenceState = _stateForOccurrence(states, todo, occurrenceId);
+    final done = occurrenceId != null
+        ? occurrenceState?.status == 'completed'
+        : r9TodoDone(todo);
+    final cancelled = r9TodoCancelled(todo);
+    final due = _occurrenceDue(todo, occurrenceId);
+    final hasTime = r9TodoHasTime(todo);
+    final overdue = _isOverdue(due, hasTime, today, done, cancelled);
+    final recurring = r9TodoRecurring(todo);
+    final shownRule = todo.recurrenceRule ?? todo.rrule;
+    final reminderAnchor = due != null && hasTime ? due : null;
+
+    final statusLabel = occurrenceId != null
+        ? (occurrenceState?.status == 'completed'
+              ? l.statusCompleted
+              : l.statusNeedsAction)
+        : l.statusLabel(todo.status);
+
+    return Column(
+      children: [
+        _DetailHeader(
+          label: occurrenceId != null
+              ? '${l.todo} · ${l.thisOccurrence}'
+              : l.todo,
+          mobile: mobile,
+          onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
+          onEdit: () => _edit(context, ref),
+          editTooltip: l.editTodo,
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 26),
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: R9Check(
+                      done: done,
+                      semanticLabel: done
+                          ? l.markIncomplete
+                          : l.markComplete,
+                      onTap: () => _toggle(context, ref, done),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      todo.summary,
+                      style:
+                          (mobile
+                                  ? R9Type.detailTitleMobile
+                                  : R9Type.detailTitle)
+                              .copyWith(
+                                color: done || cancelled ? ds.faint : ds.ink,
+                                decoration: done
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                                decorationColor: ds.faint,
+                              ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  R9Chip(
+                    label: _calendarName(calendars, todo.calendarId, l),
+                    leading: R9Dot(
+                      color: r9CalendarColor(
+                        calendars,
+                        todo.calendarId,
+                        context,
+                      ),
+                      size: 6,
+                    ),
+                  ),
+                  if (done) R9Chip(label: l.completedBadge, tone: R9ChipTone.warn),
+                  if (cancelled) R9Chip(label: l.cancelledBadge),
+                  if (recurring)
+                    R9Chip(
+                      label: l.repeatSummary(shownRule),
+                      icon: Icons.repeat,
+                    ),
+                  if (occurrenceId != null)
+                    R9Chip(
+                      label: l.occurrenceBadge(
+                        l.occurrenceDay(occurrenceId!),
+                      ),
+                      soft: true,
+                    ),
+                  if (todo.priority > 0)
+                    R9Chip(
+                      label:
+                          '${l.priority} ${l.priorityLabel(todo.priority)}',
+                      soft: true,
+                    ),
+                ],
+              ),
+              if (occurrenceId != null) ...[
+                const SizedBox(height: 12),
+                _InfoNote(l.thisOccurrenceCompletionNote),
+              ] else if (recurring) ...[
+                const SizedBox(height: 12),
+                _InfoNote(l.todoSeriesNote),
+              ],
+              R9SectionHead(label: l.timeSection),
+              _DetailField(
+                label: l.due,
+                value: due == null
+                    ? l.noDue
+                    : l.deadlineLabel(due, hasTime, today),
+                icon: Icons.schedule,
+                valueColor: overdue ? ds.danger : null,
+                mutedValue: due == null,
+                onTap: () => _edit(context, ref),
+              ),
+              _DetailField(
+                label: l.planExecution,
+                value: plans.isEmpty
+                    ? l.unscheduled
+                    : l.planCount(plans.length),
+                icon: Icons.check_box_outlined,
+                mutedValue: plans.isEmpty,
+                onTap: () => _arrange(context, ref, due: due),
+              ),
+              _DetailField(
+                label: l.repeat,
+                value: recurring ? l.repeatSummary(shownRule) : l.repeatNever,
+                icon: Icons.repeat,
+                mutedValue: !recurring,
+                onTap: () => _edit(context, ref),
+              ),
+              _DetailField(
+                label: l.reminders,
+                value: reminders.isEmpty
+                    ? l.noReminders
+                    : _reminderSummary(
+                        l,
+                        reminders,
+                        reminderAnchor,
+                        today,
+                      ),
+                icon: Icons.notifications_none,
+                mutedValue: reminders.isEmpty,
+                onTap: () => _edit(context, ref),
+              ),
+              R9SectionHead(label: l.organizer),
+              _DetailField(
+                label: l.calendar,
+                value: _calendarName(calendars, todo.calendarId, l),
+                icon: Icons.folder_outlined,
+                onTap: () => _edit(context, ref),
+              ),
+              _DetailField(
+                label: l.priority,
+                value: l.priorityLabel(todo.priority),
+                icon: Icons.flag_outlined,
+                onTap: () => _edit(context, ref),
+              ),
+              _DetailField(
+                label: l.status,
+                value: statusLabel,
+                icon: Icons.adjust,
+                mutedValue: true,
+              ),
+              _TagsSection(
+                tags: tags,
+                l: l,
+                onAdd: () => _edit(context, ref),
+                onRemove: (tag) => _removeTag(context, ref, tag),
+              ),
+              R9SectionHead(label: l.content),
+              if (todo.description == null ||
+                  todo.description!.trim().isEmpty)
+                _EmptyHint(l.noNotes)
+              else
+                Text(
+                  todo.description!,
+                  style: R9Type.body.copyWith(color: ds.ink2, height: 1.6),
+                ),
+              R9SectionHead(
+                label: l.attachments,
+                action: R9Button(
+                  label: l.add,
+                  small: true,
+                  onPressed: () => _edit(context, ref),
+                ),
+              ),
+              _AttachmentSection(
+                attachments: attachments,
+                l: l,
+                onOpen: (attachment) =>
+                    openR9Attachment(context, ref, attachment),
+                onRemove: (attachment) =>
+                    _removeAttachment(context, ref, attachment),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                l.metaLine(
+                  l.dateAndClock(todo.createdAt),
+                  l.dateAndClock(todo.updatedAt),
+                ),
+                style: R9Type.micro.copyWith(color: ds.faint),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  R9Button(
+                    label: done ? l.markIncomplete : l.markComplete,
+                    variant: R9ButtonVariant.primary,
+                    icon: done ? Icons.undo : Icons.check,
+                    onPressed: () => _toggle(context, ref, done),
+                  ),
+                  R9Button(
+                    label: l.arrange,
+                    icon: Icons.check_box_outlined,
+                    onPressed: () => _arrange(context, ref, due: due),
+                  ),
+                  R9Button(
+                    label: l.edit,
+                    icon: Icons.edit_outlined,
+                    onPressed: () => _edit(context, ref),
+                  ),
+                  if (occurrenceId != null)
+                    R9Button(
+                      label: l.viewSeries,
+                      variant: R9ButtonVariant.ghost,
+                      onPressed: () => ref
+                          .read(r9WorkspaceProvider.notifier)
+                          .openTodo(todo.id),
+                    ),
+                  R9Button(
+                    label: l.moveToTrash,
+                    variant: R9ButtonVariant.danger,
+                    onPressed: () => _delete(context, ref),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _edit(BuildContext context, WidgetRef ref) async {
+    await showTodoEditor(
+      context,
+      ref,
+      todo: todo,
+      occurrenceId: occurrenceId,
+    );
+  }
+
+  Future<void> _toggle(
+    BuildContext context,
+    WidgetRef ref,
+    bool done,
+  ) async {
+    await toggleTodoCompletion(
+      context,
+      ref,
+      todo: todo,
+      completed: !done,
+      occurrenceId: occurrenceId,
+    );
+  }
+
+  Future<void> _arrange(
+    BuildContext context,
+    WidgetRef ref, {
+    DateTime? due,
+  }) async {
+    final l = R9EditorStrings.of(context);
+    var target = occurrenceId;
+    var targetDate = due;
+    if (target == null && r9TodoRecurring(todo)) {
+      final selected = await showR9OccurrencePicker(
+        context,
+        ref,
+        todo: todo,
+      );
+      if (selected == null || !context.mounted) return;
+      target = selected.occurrenceId;
+      targetDate = _occurrenceDate(selected) ?? due;
+    }
+    try {
+      await showArrangeSheet(
+        context,
+        ref,
+        todo: todo,
+        occurrenceId: target,
+        date: targetDate,
+      );
+    } catch (error) {
+      debugPrint('r9 detail: arrange failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    final l = R9EditorStrings.of(context);
+    final restore = ref.read(restoreTodoProvider);
+    try {
+      await ref.read(deleteTodoProvider)(todo.id);
+      if (!context.mounted) return;
+      ref.read(r9WorkspaceProvider.notifier).closeDetail();
+      _showUndoSnack(
+        context,
+        l.movedToTrashNamed(todo.summary),
+        l.undo,
+        () => unawaited(restore(todo.id)),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: todo delete failed: $error');
+      if (context.mounted) _showSnack(context, l.deleteFailed);
+    }
+  }
+
+  Future<void> _removeTag(
+    BuildContext context,
+    WidgetRef ref,
+    Tag tag,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    try {
+      await ref.read(removeTagFromTodoProvider)(
+        todoId: todo.id,
+        tagId: tag.id,
+      );
+      if (!context.mounted) return;
+      _showUndoSnack(
+        context,
+        l.tagRemoved,
+        l.undo,
+        () => unawaited(
+          ref.read(addTagToTodoProvider)(todoId: todo.id, tagId: tag.id),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: remove todo tag failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _removeAttachment(
+    BuildContext context,
+    WidgetRef ref,
+    Attachment attachment,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    try {
+      await ref.read(deleteAttachmentProvider)(attachment.id);
+      if (!context.mounted) return;
+      _showSnack(context, l.attachmentRemoved);
+    } catch (error) {
+      debugPrint('r9 detail: remove todo attachment failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+}
+
+// ── Event detail ──────────────────────────────────────────────────────────
+
+class _EventDetail extends ConsumerWidget {
+  const _EventDetail({
+    required this.id,
+    required this.occurrenceStart,
+    required this.mobile,
+  });
+
+  final int id;
+  final DateTime? occurrenceStart;
+  final bool mobile;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = R9EditorStrings.of(context);
+    final async = ref.watch(liveEventProvider(id));
+    return async.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, stack) => _MissingDetail(
+        label: l.event,
+        mobile: mobile,
+        onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
+        message: l.eventLoadFailed,
+      ),
+      data: (event) {
+        if (event == null) {
+          return _MissingDetail(
+            label: l.event,
+            mobile: mobile,
+            onClose: () =>
+                ref.read(r9WorkspaceProvider.notifier).closeDetail(),
+            message: l.eventGone,
+          );
+        }
+        return _EventDetailBody(
+          event: event,
+          occurrenceStart: occurrenceStart,
+          mobile: mobile,
+        );
+      },
+    );
+  }
+}
+
+class _EventDetailBody extends ConsumerWidget {
+  const _EventDetailBody({
+    required this.event,
+    required this.occurrenceStart,
+    required this.mobile,
+  });
+
+  final CalendaEventAdapter event;
+  final DateTime? occurrenceStart;
+  final bool mobile;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = R9EditorStrings.of(context);
+    final ds = context.r9;
+    final today = r9Day(ref.watch(r9ClockProvider));
+    final calendars = ref.watch(r9CalendarsProvider);
+    final reminders =
+        ref.watch(eventRemindersProvider(event.drifId)).valueOrNull ??
+        const <Reminder>[];
+    final attachments =
+        ref.watch(eventAttachmentsProvider(event.drifId)).valueOrNull ??
+        const <Attachment>[];
+    final tags =
+        ref.watch(eventTagsProvider(event.drifId)).valueOrNull ??
+        const <Tag>[];
+
+    final recurring = event.rrule != null && event.rrule!.isNotEmpty;
+    final isOccurrence = recurring && occurrenceStart != null;
+    final start = occurrenceStart ?? event.start;
+    final duration = event.end.difference(event.start);
+    final end = start.add(duration);
+    final color =
+        event.color ??
+        r9CalendarColor(calendars, event.calendarId, context);
+    final reminderAnchor = event.isAllDay ? null : start;
+
+    return Column(
+      children: [
+        _DetailHeader(
+          label: isOccurrence
+              ? '${l.event} · ${l.thisOccurrence}'
+              : l.event,
+          mobile: mobile,
+          onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
+          onEdit: () => _edit(context, ref),
+          editTooltip: l.editEvent,
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 26),
+            children: [
+              Row(
+                children: [
+                  R9Dot(color: color, size: 9),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      event.title,
+                      style:
+                          (mobile
+                                  ? R9Type.detailTitleMobile
+                                  : R9Type.detailTitle)
+                              .copyWith(color: ds.ink),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  R9Chip(
+                    label: _calendarName(calendars, event.calendarId, l),
+                    leading: R9Dot(color: color, size: 6),
+                  ),
+                  if (event.isAllDay) R9Chip(label: l.allDay),
+                  if (recurring)
+                    R9Chip(
+                      label: l.repeatSummary(event.rrule),
+                      icon: Icons.repeat,
+                    ),
+                  if (isOccurrence)
+                    R9Chip(
+                      label: l.occurrenceBadge(l.monthDay(start)),
+                      soft: true,
+                    ),
+                  if (event.location != null && event.location!.isNotEmpty)
+                    R9Chip(
+                      label: event.location!,
+                      icon: Icons.place_outlined,
+                    ),
+                ],
+              ),
+              if (isOccurrence) ...[
+                const SizedBox(height: 12),
+                _InfoNote(l.eventOccurrenceNote),
+              ] else if (recurring) ...[
+                const SizedBox(height: 12),
+                _InfoNote(l.eventSeriesNote),
+              ],
+              R9SectionHead(label: l.timeSection),
+              _DetailField(
+                label: l.date,
+                value: '${l.monthDay(start)} ${l.weekday(start)}',
+                icon: Icons.event_outlined,
+                onTap: () => _edit(context, ref),
+              ),
+              _DetailField(
+                label: l.time,
+                value: l.timeRange(start, end, allDay: event.isAllDay),
+                icon: Icons.schedule,
+                onTap: () => _edit(context, ref),
+              ),
+              _DetailField(
+                label: l.repeat,
+                value: recurring ? l.repeatSummary(event.rrule) : l.repeatNever,
+                icon: Icons.repeat,
+                mutedValue: !recurring,
+                onTap: () => _edit(context, ref),
+              ),
+              _DetailField(
+                label: l.reminders,
+                value: reminders.isEmpty
+                    ? l.noReminders
+                    : _reminderSummary(
+                        l,
+                        reminders,
+                        reminderAnchor,
+                        today,
+                      ),
+                icon: Icons.notifications_none,
+                mutedValue: reminders.isEmpty,
+                onTap: () => _edit(context, ref),
+              ),
+              R9SectionHead(label: l.organizer),
+              _DetailField(
+                label: l.calendar,
+                value: _calendarName(calendars, event.calendarId, l),
+                icon: Icons.folder_outlined,
+                onTap: () => _edit(context, ref),
+              ),
+              _DetailField(
+                label: l.location,
+                value: event.location == null || event.location!.isEmpty
+                    ? l.noLocation
+                    : event.location!,
+                icon: Icons.place_outlined,
+                mutedValue:
+                    event.location == null || event.location!.isEmpty,
+                onTap: () => _edit(context, ref),
+              ),
+              _TagsSection(
+                tags: tags,
+                l: l,
+                onAdd: () => _edit(context, ref),
+                onRemove: (tag) => _removeTag(context, ref, tag),
+              ),
+              R9SectionHead(label: l.content),
+              if (event.description == null ||
+                  event.description!.trim().isEmpty)
+                _EmptyHint(l.noNotes)
+              else
+                Text(
+                  event.description!,
+                  style: R9Type.body.copyWith(color: ds.ink2, height: 1.6),
+                ),
+              R9SectionHead(
+                label: l.attachments,
+                action: R9Button(
+                  label: l.add,
+                  small: true,
+                  onPressed: () => _edit(context, ref),
+                ),
+              ),
+              _AttachmentSection(
+                attachments: attachments,
+                l: l,
+                onOpen: (attachment) =>
+                    openR9Attachment(context, ref, attachment),
+                onRemove: (attachment) =>
+                    _removeAttachment(context, ref, attachment),
+              ),
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  R9Button(
+                    label: l.edit,
+                    variant: R9ButtonVariant.primary,
+                    icon: Icons.edit_outlined,
+                    onPressed: () => _edit(context, ref),
+                  ),
+                  if (isOccurrence)
+                    R9Button(
+                      label: l.deleteThisOccurrence,
+                      variant: R9ButtonVariant.danger,
+                      onPressed: () => _deleteOccurrence(context, ref, start),
+                    ),
+                  R9Button(
+                    label: recurring ? l.deleteSeries : l.moveToTrash,
+                    variant: R9ButtonVariant.danger,
+                    onPressed: () => _deleteSeries(context, ref),
+                  ),
+                  if (isOccurrence)
+                    R9Button(
+                      label: l.viewSeries,
+                      variant: R9ButtonVariant.ghost,
+                      onPressed: () => ref
+                          .read(r9WorkspaceProvider.notifier)
+                          .openEvent(event.drifId),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _edit(BuildContext context, WidgetRef ref) async {
+    await showEventEditor(
+      context,
+      ref,
+      event: event,
+      occurrenceStart: occurrenceStart,
+    );
+  }
+
+  Future<void> _removeTag(
+    BuildContext context,
+    WidgetRef ref,
+    Tag tag,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    try {
+      await ref.read(removeTagFromEventProvider)(
+        eventId: event.drifId,
+        tagId: tag.id,
+      );
+      if (!context.mounted) return;
+      _showUndoSnack(
+        context,
+        l.tagRemoved,
+        l.undo,
+        () => unawaited(
+          ref.read(addTagToEventProvider)(
+            eventId: event.drifId,
+            tagId: tag.id,
+          ),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: remove event tag failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _removeAttachment(
+    BuildContext context,
+    WidgetRef ref,
+    Attachment attachment,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    try {
+      await ref.read(deleteAttachmentProvider)(attachment.id);
+      if (!context.mounted) return;
+      _showSnack(context, l.attachmentRemoved);
+    } catch (error) {
+      debugPrint('r9 detail: remove event attachment failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _deleteOccurrence(
+    BuildContext context,
+    WidgetRef ref,
+    DateTime start,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    final include = ref.read(includeEventOccurrenceProvider);
+    try {
+      await ref.read(excludeEventOccurrenceProvider)(
+        id: event.drifId,
+        occurrenceStart: start,
+      );
+      if (!context.mounted) return;
+      ref.read(r9WorkspaceProvider.notifier).closeDetail();
+      _showUndoSnack(
+        context,
+        l.occurrenceDeleted(l.monthDay(start)),
+        l.undo,
+        () => unawaited(
+          include(id: event.drifId, occurrenceStart: start),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: delete event occurrence failed: $error');
+      if (context.mounted) _showSnack(context, l.deleteFailed);
+    }
+  }
+
+  Future<void> _deleteSeries(BuildContext context, WidgetRef ref) async {
+    final l = R9EditorStrings.of(context);
+    final recurring = event.rrule != null && event.rrule!.isNotEmpty;
+    final restore = ref.read(restoreEventProvider);
+    try {
+      await ref.read(deleteEventProvider)(event.drifId);
+      if (!context.mounted) return;
+      ref.read(r9WorkspaceProvider.notifier).closeDetail();
+      _showUndoSnack(
+        context,
+        recurring
+            ? l.seriesDeleted
+            : l.movedToTrashNamed(event.title),
+        l.undo,
+        () => unawaited(restore(event.drifId)),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: delete event failed: $error');
+      if (context.mounted) _showSnack(context, l.deleteFailed);
+    }
+  }
+}
+
+// ── Shared detail pieces ─────────────────────────────────────────────────
+
+class _DetailField extends StatelessWidget {
+  const _DetailField({
+    required this.label,
+    required this.value,
+    this.icon,
+    this.onTap,
+    this.valueColor,
+    this.mutedValue = false,
+  });
+
+  final String label;
+  final String value;
+  final IconData? icon;
+  final VoidCallback? onTap;
+  final Color? valueColor;
+  final bool mutedValue;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return R9Field(
+      label: label,
+      value: value,
+      icon: icon,
+      onTap: onTap,
+      valueColor: valueColor,
+      mutedValue: mutedValue,
+      trailing: onTap == null
+          ? null
+          : Icon(Icons.chevron_right, size: 14, color: ds.faint),
+    );
+  }
+}
+
+class _InfoNote extends StatelessWidget {
+  const _InfoNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
+      decoration: BoxDecoration(
+        color: ds.surface2,
+        borderRadius: BorderRadius.circular(R9Size.r4),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, size: 13, color: ds.muted),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              text,
+              style: R9Type.meta.copyWith(color: ds.muted, height: 1.55),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyHint extends StatelessWidget {
+  const _EmptyHint(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Text(
+      text,
+      style: R9Type.meta.copyWith(color: context.r9.faint),
+    ),
+  );
+}
+
+class _TagsSection extends StatelessWidget {
+  const _TagsSection({
+    required this.tags,
+    required this.l,
+    required this.onAdd,
+    required this.onRemove,
+  });
+
+  final List<Tag> tags;
+  final R9EditorStrings l;
+  final VoidCallback onAdd;
+  final ValueChanged<Tag> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              l.tags,
+              style: R9Type.fieldValue.copyWith(color: context.r9.ink2),
+            ),
+            const Spacer(),
+            R9Button(label: l.add, small: true, onPressed: onAdd),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (tags.isEmpty)
+          _EmptyHint(l.noTags)
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final tag in tags)
+                R9Chip(
+                  label: tag.name,
+                  leading: R9Dot(
+                    color: r9ColorFromHex(tag.color),
+                    size: 6,
+                  ),
+                  onRemove: () => onRemove(tag),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class _AttachmentSection extends StatelessWidget {
+  const _AttachmentSection({
+    required this.attachments,
+    required this.l,
+    required this.onOpen,
+    required this.onRemove,
+  });
+
+  final List<Attachment> attachments;
+  final R9EditorStrings l;
+  final ValueChanged<Attachment> onOpen;
+  final ValueChanged<Attachment> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    if (attachments.isEmpty) return _EmptyHint(l.noAttachments);
+    final ds = context.r9;
+    return Column(
+      children: [
+        for (final attachment in attachments)
+          Container(
+            constraints: const BoxConstraints(minHeight: 50),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: ds.lineSoft)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: ds.surface3,
+                    borderRadius: BorderRadius.circular(R9Size.r3),
+                  ),
+                  child: Icon(
+                    Icons.insert_drive_file_outlined,
+                    size: 14,
+                    color: ds.muted,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        attachment.fileName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: R9Type.body.copyWith(color: ds.ink2),
+                      ),
+                      Text(
+                        [
+                          if (attachment.fileSize > 0)
+                            l.fileSize(attachment.fileSize),
+                          attachment.serverFileRef != null
+                              ? l.attachmentSynced
+                              : l.attachmentLocalOnly,
+                        ].join(' · '),
+                        style: R9Type.micro.copyWith(color: ds.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                R9IconButton(
+                  icon: Icons.open_in_new,
+                  iconSize: 15,
+                  tooltip: l.openAttachment,
+                  onPressed: () => onOpen(attachment),
+                ),
+                R9IconButton(
+                  icon: Icons.delete_outline,
+                  iconSize: 15,
+                  tooltip: l.removeAttachment,
+                  onPressed: () => onRemove(attachment),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+
+String _calendarName(
+  Map<int, Calendar> calendars,
+  int? id,
+  R9EditorStrings l,
+) {
+  final calendar = id == null ? null : calendars[id];
+  return calendar?.name ?? l.calendar;
+}
+
+TaskInstanceState? _stateForOccurrence(
+  List<TaskInstanceState> states,
+  Todo todo,
+  String? occurrenceId,
+) {
+  if (occurrenceId == null) return null;
+  final syncId = todo.syncId;
+  for (final state in states) {
+    if (state.occurrenceId != occurrenceId) continue;
+    if (syncId != null && state.todoSyncId != syncId) continue;
+    return state;
+  }
+  return null;
+}
+
+DateTime? _occurrenceDue(Todo todo, String? occurrenceId) {
+  if (occurrenceId == null) return todo.dueDate;
+  try {
+    final occurrence = resolveTodoOccurrence(todo, occurrenceId);
+    final nominal = occurrence?.nominalAnchor;
+    final base = todo.dueDate;
+    if (nominal is LocalDate) {
+      return DateTime(
+        nominal.year,
+        nominal.month,
+        nominal.day,
+        base?.hour ?? 0,
+        base?.minute ?? 0,
+      );
+    }
+    if (nominal is LocalDateTime) {
+      return DateTime(
+        nominal.year,
+        nominal.month,
+        nominal.day,
+        nominal.hour,
+        nominal.minute,
+      );
+    }
+  } catch (_) {
+    // A malformed occurrence id falls back to the series deadline.
+  }
+  return todo.dueDate;
+}
+
+DateTime? _occurrenceDate(ProjectedTaskInstance item) {
+  final nominal = item.occurrence.nominalAnchor;
+  if (nominal is LocalDate) {
+    return DateTime(nominal.year, nominal.month, nominal.day);
+  }
+  if (nominal is LocalDateTime) {
+    return DateTime(
+      nominal.year,
+      nominal.month,
+      nominal.day,
+      nominal.hour,
+      nominal.minute,
+    );
+  }
+  return item.occurrence.resolvedStartInstant?.toLocal();
+}
+
+bool _isOverdue(
+  DateTime? due,
+  bool hasTime,
+  DateTime today,
+  bool done,
+  bool cancelled,
+) {
+  if (due == null || done || cancelled) return false;
+  if (r9SameDay(due, today)) {
+    if (!hasTime) return false;
+    return due.isBefore(DateTime.now());
+  }
+  return r9Day(due).isBefore(r9Day(today));
+}
+
+String _reminderSummary(
+  R9EditorStrings l,
+  List<Reminder> reminders,
+  DateTime? anchor,
+  DateTime today,
+) {
+  if (reminders.isEmpty) return l.noReminders;
+  final sorted = [...reminders]
+    ..sort((a, b) => a.triggerTime.compareTo(b.triggerTime));
+  final first = _reminderText(l, sorted.first.triggerTime, anchor, today);
+  if (sorted.length == 1) return first;
+  return '${l.reminderCount(sorted.length)} · $first';
+}
+
+String _reminderText(
+  R9EditorStrings l,
+  DateTime trigger,
+  DateTime? anchor,
+  DateTime today,
+) {
+  if (anchor != null) {
+    final delta = anchor.difference(trigger);
+    if (delta == Duration.zero) return l.reminderOnTime;
+    if (delta.inDays >= 1 && delta.inHours % 24 == 0) {
+      return l.reminderBeforeDays(delta.inDays);
+    }
+    if (delta.inHours >= 1 && delta.inMinutes % 60 == 0) {
+      return l.reminderBeforeHours(delta.inHours);
+    }
+    if (delta.inMinutes >= 1) {
+      return l.reminderBeforeMinutes(delta.inMinutes);
+    }
+  }
+  return l.reminderAt(l.relative(trigger, today), l.clock(trigger));
+}
+
+void _showSnack(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
+
+void _showUndoSnack(
+  BuildContext context,
+  String message,
+  String undoLabel,
+  VoidCallback onUndo,
+) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: SnackBarAction(label: undoLabel, onPressed: onUndo),
+      ),
+    );
+}

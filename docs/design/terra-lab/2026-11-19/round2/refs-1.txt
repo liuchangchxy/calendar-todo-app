@@ -1,0 +1,10 @@
+docs/design/visual-direction/refs/things3-anytime.png
+docs/design/visual-direction/refs/todoist-calendar.png
+docs/design/visual-direction/refs/ticktick-today-empty.png
+docs/design/visual-direction/refs/asana-web-schedule.png
+docs/design/visual-direction/refs/evernote-web-note.png
+docs/design/visual-direction/refs/timepage-calendar-reminder.png
+docs/design/visual-direction/refs/superhuman-command.png
+docs/design/visual-direction/refs/motion-web-calendar.png
+docs/design/visual-direction/refs/trello-web-kanban.png
+docs/design/visual-direction/refs/reminders-empty.png

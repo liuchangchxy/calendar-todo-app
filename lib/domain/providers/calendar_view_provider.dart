@@ -1,6 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:dayspark/ui/widgets/calendar/view_switcher.dart';
+
+/// Calendar browse density. This lived in the old presentation layer's
+/// view-switcher; the domain provider owns it now so the rebuilt UI can read
+/// the persisted preference without importing a widget file.
+enum CalendarViewMode { day, week, month }
 
 const _keyCalendarViewMode = 'calendar_view_mode';
 

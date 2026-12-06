@@ -1,0 +1,3134 @@
+import 'dart:math' as math;
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../data/local/database/app_database.dart';
+import '../../../domain/models/calendar_event_adapter.dart';
+import '../../../domain/providers/calendar_view_provider.dart';
+import '../../../domain/providers/events_provider.dart';
+import '../../../domain/providers/task_allocations_provider.dart';
+import '../../../domain/providers/todos_provider.dart';
+import '../../../domain/records/todo_occurrence.dart';
+import '../../../l10n/r9_calendar_strings.dart';
+import '../data.dart';
+import '../format.dart';
+import '../primitives.dart';
+import '../state.dart';
+import '../tokens.dart';
+import 'planning_panel.dart';
+
+const double _hourHeight = 54;
+const double _mobileGutter = 52;
+const double _agendaTimeWidth = 46;
+
+/// The rebuilt R9.1 calendar: Month / Week / Day over real events, plans and
+/// deadlines. The prototype is the visual specification; the domain providers
+/// are the only data source.
+class CalendarPage extends ConsumerWidget {
+  const CalendarPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final strings = R9CalendarStrings.of(context);
+    final workspace = ref.watch(r9WorkspaceProvider);
+    final now = ref.watch(r9ClockProvider);
+    final today = r9Day(now);
+    final browse = workspace.browseDate;
+    final mode = ref.watch(calendarViewModeProvider);
+    final calendars = ref.watch(r9CalendarsProvider);
+    final hidden = ref.watch(r9HiddenCalendarsProvider);
+
+    final days = switch (mode) {
+      CalendarViewMode.month => r9MonthGrid(browse),
+      CalendarViewMode.week => r9WeekDays(browse),
+      CalendarViewMode.day => <DateTime>[r9Day(browse)],
+    };
+    final rangeStart = days.first;
+    final rangeEnd = r9AddDays(days.last, 1);
+    final rangeKey = r9RangeKey(rangeStart, rangeEnd);
+
+    final eventRows =
+        ref.watch(eventCandidatesInDateRangeProvider(rangeKey)).valueOrNull ??
+        const <Event>[];
+    final allocationRows =
+        ref.watch(taskAllocationsInDateRangeProvider(rangeKey)).valueOrNull ??
+        const <TaskAllocationCalendarItem>[];
+    final todos = ref.watch(pendingTodosProvider).valueOrNull ?? const <Todo>[];
+    final events = r9ExpandEvents(
+      eventRows,
+      rangeStart,
+      rangeEnd,
+      calendars,
+      context,
+    );
+
+    final model = _CalendarModel.build(
+      days: days,
+      events: events,
+      allocations: allocationRows,
+      todos: todos,
+      hidden: hidden,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+    );
+
+    void openEvent(CalendaEventAdapter event) => ref
+        .read(r9WorkspaceProvider.notifier)
+        .openEvent(event.drifId, occurrenceStart: event.occurrenceStart);
+    void openTodo(Todo todo, String? occurrence) => ref
+        .read(r9WorkspaceProvider.notifier)
+        .openTodo(todo.id, occurrence: occurrence);
+    void selectDay(DateTime day) =>
+        ref.read(r9WorkspaceProvider.notifier).setBrowseDate(day);
+    void enterDay(DateTime day) {
+      ref.read(r9WorkspaceProvider.notifier).setBrowseDate(day);
+      ref
+          .read(calendarViewModeProvider.notifier)
+          .setViewMode(CalendarViewMode.day);
+    }
+
+    void openSlot(DateTime day, DateTime start, DateTime end) =>
+        _showSlotActions(context, ref, day, start, end, strings);
+    Future<void> drop(_CalendarDragData data, DateTime day, int minute) =>
+        _handleDrop(
+          context: context,
+          ref: ref,
+          data: data,
+          day: day,
+          minute: minute,
+          strings: strings,
+        );
+
+    final header = _CalendarHeader(
+      mode: mode,
+      browse: browse,
+      strings: strings,
+      hiddenCount: hidden.where(calendars.containsKey).length,
+      calendarCount: calendars.length,
+      onPrevious: () => _shift(ref, mode, browse, -1),
+      onNext: () => _shift(ref, mode, browse, 1),
+      onToday: () =>
+          ref.read(r9WorkspaceProvider.notifier).setBrowseDate(today),
+      onMode: (value) =>
+          ref.read(calendarViewModeProvider.notifier).setViewMode(value),
+      onPickDate: () => _pickDate(context, ref, browse, strings),
+      onFilter: () => _showCalendarFilter(context, ref, calendars, strings),
+      onAdd: () => ref
+          .read(r9WorkspaceProvider.notifier)
+          .openComposer(R9ComposerRequest(isEvent: true, date: browse)),
+      planOpen: workspace.planOpen,
+      unscheduledCount:
+          ref.watch(unplannedTodosProvider).valueOrNull?.length ?? 0,
+      onTogglePlan: () => ref
+          .read(r9WorkspaceProvider.notifier)
+          .setPlanOpen(!workspace.planOpen),
+    );
+
+    final Widget content;
+    switch (mode) {
+      case CalendarViewMode.month:
+        final board = _MonthBoard(
+          days: days,
+          browse: browse,
+          today: today,
+          now: now,
+          model: model,
+          calendars: calendars,
+          strings: strings,
+          fill: context.r9Desktop,
+          onSelect: selectDay,
+          onEnterDay: enterDay,
+          onOpenEvent: openEvent,
+          onOpenTodo: openTodo,
+        );
+        final agenda = _AgendaPanel(
+          day: browse,
+          today: today,
+          now: now,
+          digest: model.day(browse),
+          calendars: calendars,
+          strings: strings,
+          onDayView: () => enterDay(browse),
+          onOpenEvent: openEvent,
+          onOpenTodo: openTodo,
+        );
+        content = context.r9Desktop
+            ? (workspace.hasDetail
+                  ? board
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: board),
+                        Container(
+                          width: 302,
+                          decoration: BoxDecoration(
+                            border: Border(
+                              left: BorderSide(color: context.r9.line),
+                            ),
+                          ),
+                          child: agenda,
+                        ),
+                      ],
+                    ))
+            : ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  board,
+                  const SizedBox(height: 10),
+                  SizedBox(height: 340, child: agenda),
+                ],
+              );
+      case CalendarViewMode.week:
+        final grid = _TimeGrid(
+          key: ValueKey('week-${days.first.millisecondsSinceEpoch}'),
+          days: days,
+          browse: browse,
+          today: today,
+          now: now,
+          model: model,
+          calendars: calendars,
+          strings: strings,
+          onSelectDay: selectDay,
+          onOpenEvent: openEvent,
+          onOpenTodo: openTodo,
+          onSlot: openSlot,
+          onDrop: drop,
+        );
+        content = context.r9Desktop
+            ? _withPlanning(context, ref, grid, workspace, today, strings,
+                openTodo)
+            : Column(
+                children: [
+                  _WeekStrip(
+                    days: days,
+                    browse: browse,
+                    today: today,
+                    model: model,
+                    strings: strings,
+                    onSelect: selectDay,
+                    onEnterDay: enterDay,
+                  ),
+                  Expanded(
+                    child: _TimeGrid(
+                      key: ValueKey(
+                        'week-mobile-${r9Day(browse).millisecondsSinceEpoch}',
+                      ),
+                      days: [r9Day(browse)],
+                      browse: browse,
+                      today: today,
+                      now: now,
+                      model: model,
+                      calendars: calendars,
+                      strings: strings,
+                      onSelectDay: selectDay,
+                      onOpenEvent: openEvent,
+                      onOpenTodo: openTodo,
+                      onSlot: openSlot,
+                      onDrop: drop,
+                    ),
+                  ),
+                ],
+              );
+      case CalendarViewMode.day:
+        final grid = _TimeGrid(
+          key: ValueKey('day-${r9Day(browse).millisecondsSinceEpoch}'),
+          days: [r9Day(browse)],
+          browse: browse,
+          today: today,
+          now: now,
+          model: model,
+          calendars: calendars,
+          strings: strings,
+          onSelectDay: selectDay,
+          onOpenEvent: openEvent,
+          onOpenTodo: openTodo,
+          onSlot: openSlot,
+          onDrop: drop,
+        );
+        content = context.r9Desktop
+            ? _withPlanning(context, ref, grid, workspace, today, strings,
+                openTodo)
+            : grid;
+    }
+
+    return Column(
+      children: [
+        header,
+        Expanded(child: content),
+        _CalendarComposerBar(
+          strings: strings,
+          onTap: () => ref
+              .read(r9WorkspaceProvider.notifier)
+              .openComposer(R9ComposerRequest(isEvent: true, date: browse)),
+        ),
+      ],
+    );
+  }
+
+  /// Week / Day on desktop: the time grid with the 待安排 rail on the right
+  /// when it is open. The prototype only shows the rail at wide breakpoints
+  /// (`railWide || bp === 'wide'`), which matches desktop here.
+  static Widget _withPlanning(
+    BuildContext context,
+    WidgetRef ref,
+    Widget grid,
+    R9Workspace workspace,
+    DateTime today,
+    R9CalendarStrings strings,
+    void Function(Todo todo, String? occurrence) openTodo,
+  ) {
+    final showPlan = workspace.planOpen && !workspace.hasDetail;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: grid),
+        if (showPlan)
+          R9PlanningPanel(
+            today: today,
+            strings: strings,
+            onClose: () => ref
+                .read(r9WorkspaceProvider.notifier)
+                .setPlanOpen(false),
+            onOpenTodo: (todo) => openTodo(todo, null),
+          ),
+      ],
+    );
+  }
+
+  static DateTime _safeMonth(DateTime date, int delta) {    final first = DateTime(date.year, date.month + delta);
+    final lastDay = DateTime(first.year, first.month + 1, 0).day;
+    return DateTime(first.year, first.month, date.day.clamp(1, lastDay));
+  }
+
+  static void _shift(
+    WidgetRef ref,
+    CalendarViewMode mode,
+    DateTime browse,
+    int direction,
+  ) {
+    final next = switch (mode) {
+      CalendarViewMode.month => _safeMonth(browse, direction),
+      CalendarViewMode.week => r9AddDays(browse, 7 * direction),
+      CalendarViewMode.day => r9AddDays(browse, direction),
+    };
+    ref.read(r9WorkspaceProvider.notifier).setBrowseDate(next);
+  }
+
+  static Future<void> _pickDate(
+    BuildContext context,
+    WidgetRef ref,
+    DateTime browse,
+    R9CalendarStrings strings,
+  ) async {
+    final firstDate = DateTime(2000);
+    final lastDate = DateTime(2100, 12, 31);
+    final initialDate = browse.isBefore(firstDate)
+        ? firstDate
+        : browse.isAfter(lastDate)
+        ? lastDate
+        : browse;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      locale: Localizations.localeOf(context),
+      helpText: strings.pickDate,
+    );
+    if (picked == null || !context.mounted) return;
+    ref.read(r9WorkspaceProvider.notifier).setBrowseDate(picked);
+  }
+
+  static Future<void> _showCalendarFilter(
+    BuildContext context,
+    WidgetRef ref,
+    Map<int, Calendar> calendars,
+    R9CalendarStrings strings,
+  ) async {
+    final draft = {...ref.read(hiddenCalendarIdsProvider)};
+    await showR9Sheet<void>(
+      context,
+      desktopDialog: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setState) {
+          final ds = sheetContext.r9;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 10, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        strings.calendarsShown,
+                        style: R9Type.sheetTitle.copyWith(color: ds.ink),
+                      ),
+                    ),
+                    R9IconButton(
+                      icon: Icons.close,
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  children: [
+                    for (final calendar in calendars.values)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            R9Dot(
+                              color: r9CalendarColor(
+                                calendars,
+                                calendar.id,
+                                sheetContext,
+                              ),
+                              size: 8,
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                calendar.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: R9Type.body.copyWith(
+                                  fontSize: 13,
+                                  color: ds.ink,
+                                ),
+                              ),
+                            ),
+                            if (calendar.isDefault)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: 6,
+                                  right: 8,
+                                ),
+                                child: R9Badge(
+                                  strings.defaultCalendar,
+                                  tone: R9BadgeTone.plan,
+                                ),
+                              ),
+                            R9Switch(
+                              value: !draft.contains(calendar.id),
+                              onChanged: (value) {
+                                setState(() {
+                                  if (value) {
+                                    draft.remove(calendar.id);
+                                  } else {
+                                    draft.add(calendar.id);
+                                  }
+                                });
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        strings.filterNote,
+                        style: R9Type.micro.copyWith(
+                          color: ds.muted,
+                          height: 1.6,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
+                child: Row(
+                  children: [
+                    R9Button(
+                      label: strings.showAll,
+                      small: true,
+                      variant: R9ButtonVariant.ghost,
+                      onPressed: () => setState(draft.clear),
+                    ),
+                    const Spacer(),
+                    R9Button(
+                      label: strings.done,
+                      variant: R9ButtonVariant.primary,
+                      onPressed: () {
+                        ref.read(hiddenCalendarIdsProvider.notifier).state = {
+                          ...draft,
+                        };
+                        Navigator.of(sheetContext).pop();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  static Future<void> _showSlotActions(
+    BuildContext context,
+    WidgetRef ref,
+    DateTime day,
+    DateTime start,
+    DateTime end,
+    R9CalendarStrings strings,
+  ) async {
+    final isEvent = await showR9Sheet<bool>(
+      context,
+      desktopDialog: true,
+      builder: (sheetContext) {
+        final ds = sheetContext.r9;
+
+        Widget action({
+          required IconData icon,
+          required String title,
+          required String subtitle,
+          required bool value,
+        }) {
+          return InkWell(
+            onTap: () => Navigator.of(sheetContext).pop(value),
+            borderRadius: BorderRadius.circular(R9Size.r4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  Icon(icon, size: 16, color: ds.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: R9Type.rowTitle.copyWith(
+                            fontSize: 14,
+                            color: ds.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: R9Type.micro.copyWith(
+                            fontSize: 11,
+                            color: ds.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, size: 14, color: ds.faint),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${strings.monthDay(day)} '
+                '${strings.clock(start)}–${strings.clock(end)}',
+                style: R9Type.sheetTitle.copyWith(color: ds.ink),
+              ),
+              const SizedBox(height: 8),
+              action(
+                icon: Icons.event_outlined,
+                title: strings.newEvent,
+                subtitle: strings.newEventHint,
+                value: true,
+              ),
+              Container(height: 1, color: ds.lineSoft),
+              action(
+                icon: Icons.check_box_outlined,
+                title: strings.newTodo,
+                subtitle: strings.newTodoHint,
+                value: false,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                strings.slotNote,
+                style: R9Type.micro.copyWith(color: ds.muted, height: 1.6),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (isEvent == null || !context.mounted) return;
+    ref
+        .read(r9WorkspaceProvider.notifier)
+        .openComposer(
+          R9ComposerRequest(
+            isEvent: isEvent,
+            date: day,
+            start: start,
+            end: end,
+          ),
+        );
+  }
+
+  static Future<void> _handleDrop({
+    required BuildContext context,
+    required WidgetRef ref,
+    required _CalendarDragData data,
+    required DateTime day,
+    required int minute,
+    required R9CalendarStrings strings,
+  }) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final targetStart = DateTime(
+      day.year,
+      day.month,
+      day.day,
+      minute ~/ 60,
+      minute % 60,
+    );
+    try {
+      switch (data) {
+        case _EventDragData(:final event, :final fromDay):
+          if (!r9SameDay(r9Day(fromDay), r9Day(event.start))) {
+            messenger?.showSnackBar(
+              SnackBar(content: Text(strings.dragEventTailBlocked)),
+            );
+            return;
+          }
+          final duration = event.end.difference(event.start);
+          final safeDuration = duration.inMinutes > 0
+              ? duration
+              : const Duration(minutes: 15);
+          final startDt = event.occurrenceStart != null
+              ? event.seriesStart.add(targetStart.difference(event.start))
+              : targetStart;
+          final endDt = event.occurrenceStart != null
+              ? event.seriesEnd.add(targetStart.difference(event.start))
+              : targetStart.add(safeDuration);
+          await ref.read(updateEventProvider)(
+            event.drifId,
+            EventsCompanion(
+              startDt: Value(startDt),
+              endDt: Value(endDt),
+              updatedAt: Value(DateTime.now()),
+            ),
+          );
+        case _AllocationDragData(:final item, :final fromDay):
+          final startAt = item.allocation.startAt.toLocal();
+          if (!r9SameDay(r9Day(fromDay), r9Day(startAt))) {
+            messenger?.showSnackBar(
+              SnackBar(content: Text(strings.dragTailBlocked)),
+            );
+            return;
+          }
+          final duration = item.allocation.endAt.difference(
+            item.allocation.startAt,
+          );
+          final safeDuration = duration.inMinutes > 0
+              ? duration
+              : const Duration(minutes: 15);
+          await ref.read(rescheduleTaskAllocationProvider)(
+            id: item.allocation.id,
+            startAt: targetStart,
+            endAt: targetStart.add(safeDuration),
+          );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        messenger?.showSnackBar(SnackBar(content: Text(strings.moveFailed)));
+      }
+    }
+  }
+}
+
+class _CalendarHeader extends StatelessWidget {
+  const _CalendarHeader({
+    required this.mode,
+    required this.browse,
+    required this.strings,
+    required this.hiddenCount,
+    required this.calendarCount,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onToday,
+    required this.onMode,
+    required this.onPickDate,
+    required this.onFilter,
+    required this.onAdd,
+    required this.planOpen,
+    required this.onTogglePlan,
+    this.unscheduledCount = 0,
+  });
+
+  final CalendarViewMode mode;
+  final DateTime browse;
+  final R9CalendarStrings strings;
+  final int hiddenCount;
+  final int calendarCount;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final VoidCallback onToday;
+  final ValueChanged<CalendarViewMode> onMode;
+  final VoidCallback onPickDate;
+  final VoidCallback onFilter;
+  final VoidCallback onAdd;
+
+  /// The 待安排 rail is only offered in Week / Day (the prototype hides it in
+  /// Month, where the right rail is the day agenda instead).
+  final bool planOpen;
+  final VoidCallback onTogglePlan;
+  final int unscheduledCount;
+
+  String get _title => switch (mode) {
+    CalendarViewMode.month => strings.monthYear(browse),
+    CalendarViewMode.week => strings.weekRange(
+      r9WeekDays(browse).first,
+      r9WeekDays(browse).last,
+    ),
+    CalendarViewMode.day => strings.dayTitle(browse),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final title = InkWell(
+      onTap: onPickDate,
+      borderRadius: BorderRadius.circular(R9Size.r3),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                _title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: R9Type.rowTitle.copyWith(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: ds.ink,
+                ),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Icon(Icons.expand_more, size: 13, color: ds.faint),
+          ],
+        ),
+      ),
+    );
+    final previous = R9IconButton(
+      icon: Icons.chevron_left,
+      tooltip: strings.previous,
+      onPressed: onPrevious,
+    );
+    final next = R9IconButton(
+      icon: Icons.chevron_right,
+      tooltip: strings.next,
+      onPressed: onNext,
+    );
+    final today = R9Button(
+      label: strings.today,
+      small: true,
+      variant: R9ButtonVariant.ghost,
+      onPressed: onToday,
+    );
+    final segmented = R9Segmented<CalendarViewMode>(
+      value: mode,
+      onChanged: onMode,
+      options: [
+        R9SegmentedOption(CalendarViewMode.month, strings.month),
+        R9SegmentedOption(CalendarViewMode.week, strings.week),
+        R9SegmentedOption(CalendarViewMode.day, strings.day),
+      ],
+    );
+    final filter = R9IconButton(
+      icon: Icons.filter_alt_outlined,
+      tooltip: calendarCount == 0
+          ? strings.showCalendars
+          : strings.calendarCount(calendarCount - hiddenCount, calendarCount),
+      onPressed: onFilter,
+    );
+    // Week / Day can plan onto the grid, so they offer the 待安排 rail toggle.
+    final planToggle = mode == CalendarViewMode.month
+        ? null
+        : R9Button(
+            label: '${strings.planning} $unscheduledCount',
+            small: true,
+            variant: planOpen ? R9ButtonVariant.primary : R9ButtonVariant.standard,
+            icon: Icons.check_box_outlined,
+            onPressed: onTogglePlan,
+          );
+    final add = R9IconButton(
+      icon: Icons.add,
+      tooltip: strings.newEvent,
+      onPressed: onAdd,
+      iconSize: 18,
+    );
+
+    if (!context.r9Desktop) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(14, 6, 10, 8),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: ds.line)),
+        ),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(child: title),
+                R9IconButton(
+                  icon: Icons.today_outlined,
+                  tooltip: strings.today,
+                  onPressed: onToday,
+                ),
+                filter,
+                add,
+              ],
+            ),
+            const SizedBox(height: 2),
+            Row(
+              children: [
+                previous,
+                const Spacer(),
+                segmented,
+                const Spacer(),
+                next,
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      height: 58,
+      padding: const EdgeInsets.symmetric(horizontal: 26),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: ds.line)),
+      ),
+      child: Row(
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: title,
+          ),
+          const SizedBox(width: 8),
+          previous,
+          next,
+          const SizedBox(width: 4),
+          today,
+          const Spacer(),
+          segmented,
+          const SizedBox(width: 8),
+          filter,
+          if (planToggle != null) ...[const SizedBox(width: 8), planToggle],
+          add,
+        ],
+      ),
+    );
+  }
+}
+
+class _CalendarModel {
+  const _CalendarModel._(this.byDay);
+
+  final Map<DateTime, _DayDigest> byDay;
+
+  _DayDigest day(DateTime day) =>
+      byDay[r9Day(day)] ?? _DayDigest.empty(r9Day(day));
+
+  factory _CalendarModel.build({
+    required List<DateTime> days,
+    required List<CalendaEventAdapter> events,
+    required List<TaskAllocationCalendarItem> allocations,
+    required List<Todo> todos,
+    required Set<int> hidden,
+    required DateTime rangeStart,
+    required DateTime rangeEnd,
+  }) {
+    final dueByDay = _dueByDay(
+      todos: todos,
+      hidden: hidden,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+    );
+    final byDay = <DateTime, _DayDigest>{};
+    for (final day in days) {
+      final start = r9Day(day);
+      final end = r9AddDays(start, 1);
+      final dayEvents =
+          <CalendaEventAdapter>[
+            for (final event in events)
+              if (!hidden.contains(event.calendarId) &&
+                  event.start.isBefore(end) &&
+                  event.end.isAfter(start))
+                event,
+          ]..sort((a, b) {
+            if (a.isAllDay != b.isAllDay) return a.isAllDay ? -1 : 1;
+            return a.start.compareTo(b.start);
+          });
+      final dayAllocations = <TaskAllocationCalendarItem>[
+        for (final item in allocations)
+          if (!hidden.contains(item.todo.calendarId) &&
+              item.allocation.startAt.toLocal().isBefore(end) &&
+              item.allocation.endAt.toLocal().isAfter(start))
+            item,
+      ]..sort((a, b) => a.allocation.startAt.compareTo(b.allocation.startAt));
+      final dues = [...?dueByDay[start]]..sort((a, b) => a.at.compareTo(b.at));
+      byDay[start] = _DayDigest(
+        day: start,
+        events: dayEvents,
+        allocations: dayAllocations,
+        dues: dues,
+      );
+    }
+    return _CalendarModel._(byDay);
+  }
+
+  static Map<DateTime, List<_DueItem>> _dueByDay({
+    required List<Todo> todos,
+    required Set<int> hidden,
+    required DateTime rangeStart,
+    required DateTime rangeEnd,
+  }) {
+    final out = <DateTime, List<_DueItem>>{};
+    void add(DateTime day, _DueItem item) {
+      final key = r9Day(day);
+      if (key.isBefore(rangeStart) || !key.isBefore(rangeEnd)) return;
+      out.putIfAbsent(key, () => []).add(item);
+    }
+
+    for (final todo in todos) {
+      final due = todo.dueDate;
+      if (due == null) continue;
+      if (hidden.contains(todo.calendarId)) continue;
+      if (todo.deletedAt != null || todo.parentId != null) continue;
+      if (r9TodoDone(todo) || r9TodoCancelled(todo)) continue;
+      final hasTime = r9TodoHasTime(todo);
+      if (!r9TodoRecurring(todo)) {
+        add(
+          due,
+          _DueItem(todo: todo, occurrenceId: null, at: due, hasTime: hasTime),
+        );
+        continue;
+      }
+      var expanded = false;
+      try {
+        final expansion = expandTodoOccurrences(
+          todo,
+          startInclusive: rangeStart,
+          endExclusive: rangeEnd,
+          maxOccurrences: 64,
+        );
+        if (expansion.status == TodoOccurrenceExpansionStatus.expanded) {
+          expanded = true;
+          for (final occurrence in expansion.occurrences) {
+            final instant = r9OccurrenceTime(occurrence);
+            if (instant == null) continue;
+            add(
+              instant,
+              _DueItem(
+                todo: todo,
+                occurrenceId: occurrence.occurrenceId,
+                at: hasTime
+                    ? DateTime(
+                        instant.year,
+                        instant.month,
+                        instant.day,
+                        due.hour,
+                        due.minute,
+                      )
+                    : r9Day(instant),
+                hasTime: hasTime,
+              ),
+            );
+          }
+        }
+      } catch (_) {
+        // A malformed rule must not take the calendar down.
+      }
+      if (!expanded) {
+        add(
+          due,
+          _DueItem(todo: todo, occurrenceId: null, at: due, hasTime: hasTime),
+        );
+      }
+    }
+    return out;
+  }
+}
+
+class _DayDigest {
+  const _DayDigest({
+    required this.day,
+    required this.events,
+    required this.allocations,
+    required this.dues,
+  });
+
+  const _DayDigest.empty(DateTime day)
+    : this(day: day, events: const [], allocations: const [], dues: const []);
+
+  final DateTime day;
+  final List<CalendaEventAdapter> events;
+  final List<TaskAllocationCalendarItem> allocations;
+  final List<_DueItem> dues;
+
+  bool get isEmpty => events.isEmpty && allocations.isEmpty && dues.isEmpty;
+
+  int get count => events.length + allocations.length + dues.length;
+
+  List<CalendaEventAdapter> get allDayEvents =>
+      events.where((event) => event.isAllDay).toList();
+
+  List<CalendaEventAdapter> get timedEvents =>
+      events.where((event) => !event.isAllDay).toList();
+
+  List<_DueItem> get timedDues =>
+      dues.where((due) => due.hasTime).toList()
+        ..sort((a, b) => a.startMin.compareTo(b.startMin));
+
+  List<_DueItem> get untimedDues => dues.where((due) => !due.hasTime).toList();
+}
+
+class _DueItem {
+  const _DueItem({
+    required this.todo,
+    required this.occurrenceId,
+    required this.at,
+    required this.hasTime,
+  });
+
+  final Todo todo;
+  final String? occurrenceId;
+  final DateTime at;
+  final bool hasTime;
+
+  int get startMin => r9Minutes(at);
+
+  bool isOverdue(DateTime today, DateTime now) {
+    final day = r9Day(at);
+    if (day.isBefore(today)) return true;
+    if (day.isAfter(today)) return false;
+    return hasTime && at.isBefore(now);
+  }
+}
+
+sealed class _CalendarDragData {
+  const _CalendarDragData();
+}
+
+class _EventDragData extends _CalendarDragData {
+  const _EventDragData({required this.event, required this.fromDay});
+
+  final CalendaEventAdapter event;
+  final DateTime fromDay;
+}
+
+class _AllocationDragData extends _CalendarDragData {
+  const _AllocationDragData({required this.item, required this.fromDay});
+
+  final TaskAllocationCalendarItem item;
+  final DateTime fromDay;
+}
+
+class _MonthBoard extends StatelessWidget {
+  const _MonthBoard({
+    required this.days,
+    required this.browse,
+    required this.today,
+    required this.now,
+    required this.model,
+    required this.calendars,
+    required this.strings,
+    required this.fill,
+    required this.onSelect,
+    required this.onEnterDay,
+    required this.onOpenEvent,
+    required this.onOpenTodo,
+  });
+
+  final List<DateTime> days;
+  final DateTime browse;
+  final DateTime today;
+  final DateTime now;
+  final _CalendarModel model;
+  final Map<int, Calendar> calendars;
+  final R9CalendarStrings strings;
+  final bool fill;
+  final ValueChanged<DateTime> onSelect;
+  final ValueChanged<DateTime> onEnterDay;
+  final ValueChanged<CalendaEventAdapter> onOpenEvent;
+  final void Function(Todo todo, String? occurrence) onOpenTodo;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final weeks = <List<DateTime>>[
+      for (var index = 0; index < days.length; index += 7)
+        days.sublist(index, math.min(index + 7, days.length)),
+    ];
+    final header = Row(
+      children: [
+        for (var weekday = 1; weekday <= 7; weekday++)
+          Expanded(
+            child: Container(
+              height: 27,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                border: Border(
+                  left: weekday > 1
+                      ? BorderSide(color: ds.line)
+                      : BorderSide.none,
+                  bottom: BorderSide(color: ds.line),
+                ),
+              ),
+              child: Text(
+                strings.weekdayNarrow(weekday),
+                style: R9Type.micro.copyWith(
+                  fontSize: 10.5,
+                  letterSpacing: 0.6,
+                  color: ds.muted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+
+    Widget weekRow(List<DateTime> week) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var index = 0; index < week.length; index++)
+            Expanded(
+              child: _MonthCell(
+                day: week[index],
+                browse: browse,
+                today: today,
+                now: now,
+                digest: model.day(week[index]),
+                calendars: calendars,
+                strings: strings,
+                showText: context.r9Desktop,
+                borderLeft: index > 0,
+                onSelect: onSelect,
+                onEnterDay: onEnterDay,
+                onOpenEvent: onOpenEvent,
+                onOpenTodo: onOpenTodo,
+              ),
+            ),
+        ],
+      );
+    }
+
+    if (fill) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          return Column(
+            children: [
+              header,
+              Expanded(
+                child: Column(
+                  children: [
+                    for (final week in weeks) Expanded(child: weekRow(week)),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    }
+
+    return Column(
+      children: [
+        header,
+        for (final week in weeks) SizedBox(height: 70, child: weekRow(week)),
+      ],
+    );
+  }
+}
+
+class _MonthCell extends StatelessWidget {
+  const _MonthCell({
+    required this.day,
+    required this.browse,
+    required this.today,
+    required this.now,
+    required this.digest,
+    required this.calendars,
+    required this.strings,
+    required this.showText,
+    required this.borderLeft,
+    required this.onSelect,
+    required this.onEnterDay,
+    required this.onOpenEvent,
+    required this.onOpenTodo,
+  });
+
+  final DateTime day;
+  final DateTime browse;
+  final DateTime today;
+  final DateTime now;
+  final _DayDigest digest;
+  final Map<int, Calendar> calendars;
+  final R9CalendarStrings strings;
+  final bool showText;
+  final bool borderLeft;
+  final ValueChanged<DateTime> onSelect;
+  final ValueChanged<DateTime> onEnterDay;
+  final ValueChanged<CalendaEventAdapter> onOpenEvent;
+  final void Function(Todo todo, String? occurrence) onOpenTodo;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final isSelected = r9SameDay(day, browse);
+    final isToday = r9SameDay(day, today);
+    final outside = day.month != browse.month;
+    final entries = _entries(context);
+    final number = Text(
+      '${day.day}',
+      style: R9Type.meta.copyWith(
+        fontSize: 12,
+        fontWeight: isToday ? FontWeight.w600 : FontWeight.w500,
+        color: outside
+            ? ds.faint
+            : isToday
+            ? ds.primary
+            : ds.ink2,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+
+    final Widget content;
+    if (showText) {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          number,
+          const SizedBox(height: 2),
+          Expanded(
+            child: ClipRect(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final entry in entries.take(3))
+                    _MonthTextEntry(entry: entry),
+                  if (entries.length > 3)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6, top: 1),
+                      child: Text(
+                        strings.moreCount(entries.length - 3),
+                        style: R9Type.micro.copyWith(
+                          fontSize: 9.5,
+                          color: ds.muted,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    } else {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          number,
+          const Spacer(),
+          if (entries.isNotEmpty)
+            Wrap(
+              spacing: 3,
+              children: [
+                for (final entry in entries.take(3))
+                  Container(
+                    width: 5,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: entry.color,
+                      shape: entry.kind == _MonthEntryKind.due
+                          ? BoxShape.rectangle
+                          : BoxShape.circle,
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      );
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onSelect(day),
+      onDoubleTap: () => onEnterDay(day),
+      child: Stack(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(5, 3, 5, 4),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? ds.surface
+                  : outside
+                  ? ds.surface2
+                  : Colors.transparent,
+              border: Border(
+                left: borderLeft ? BorderSide(color: ds.line) : BorderSide.none,
+                bottom: BorderSide(color: ds.line),
+              ),
+            ),
+            child: content,
+          ),
+          if (isSelected)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: ds.ink, width: 2),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<_MonthEntry> _entries(BuildContext context) {
+    final ds = context.r9;
+    final out = <_MonthEntry>[];
+    for (final event in digest.allDayEvents) {
+      out.add(
+        _MonthEntry(
+          kind: _MonthEntryKind.allDay,
+          title: event.title,
+          color: _eventColor(event, calendars, context),
+          startMin: 0,
+          time: '',
+          hasClock: false,
+          overdue: false,
+          onTap: () => onOpenEvent(event),
+        ),
+      );
+    }
+    for (final event in digest.timedEvents) {
+      final start = event.start.isBefore(day) ? day : event.start;
+      out.add(
+        _MonthEntry(
+          kind: _MonthEntryKind.event,
+          title: event.title,
+          color: _eventColor(event, calendars, context),
+          startMin: r9Minutes(start),
+          time: strings.clock(start),
+          hasClock: true,
+          overdue: false,
+          onTap: () => onOpenEvent(event),
+        ),
+      );
+    }
+    for (final item in digest.allocations) {
+      final rawStart = item.allocation.startAt.toLocal();
+      final start = rawStart.isBefore(day) ? day : rawStart;
+      out.add(
+        _MonthEntry(
+          kind: _MonthEntryKind.allocation,
+          title: item.todo.summary,
+          color: r9CalendarColor(calendars, item.todo.calendarId, context),
+          startMin: r9Minutes(start),
+          time: strings.clock(start),
+          hasClock: true,
+          overdue: false,
+          onTap: () => onOpenTodo(item.todo, item.allocation.occurrenceId),
+        ),
+      );
+    }
+    for (final due in digest.dues) {
+      final overdue = due.isOverdue(today, now);
+      out.add(
+        _MonthEntry(
+          kind: _MonthEntryKind.due,
+          title: due.todo.summary,
+          color: overdue ? ds.danger : ds.warn,
+          startMin: due.startMin,
+          time: due.hasTime ? strings.clock(due.at) : '',
+          hasClock: due.hasTime,
+          overdue: overdue,
+          onTap: () => onOpenTodo(due.todo, due.occurrenceId),
+        ),
+      );
+    }
+    out.sort((a, b) {
+      final rank = a.rank.compareTo(b.rank);
+      if (rank != 0) return rank;
+      final minute = a.startMin.compareTo(b.startMin);
+      if (minute != 0) return minute;
+      return a.title.compareTo(b.title);
+    });
+    return out;
+  }
+}
+
+enum _MonthEntryKind { allDay, event, allocation, due }
+
+class _MonthEntry {
+  const _MonthEntry({
+    required this.kind,
+    required this.title,
+    required this.color,
+    required this.startMin,
+    required this.time,
+    required this.hasClock,
+    required this.overdue,
+    required this.onTap,
+  });
+
+  final _MonthEntryKind kind;
+  final String title;
+  final Color color;
+  final int startMin;
+  final String time;
+  final bool hasClock;
+  final bool overdue;
+  final VoidCallback onTap;
+
+  int get rank {
+    if (kind == _MonthEntryKind.allDay) return 0;
+    if (!hasClock) return 2;
+    return 1;
+  }
+}
+
+class _MonthTextEntry extends StatelessWidget {
+  const _MonthTextEntry({required this.entry});
+
+  final _MonthEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final isDue = entry.kind == _MonthEntryKind.due;
+    return InkWell(
+      onTap: entry.onTap,
+      child: SizedBox(
+        height: 15,
+        child: Row(
+          children: [
+            Container(
+              width: isDue ? 5 : 2,
+              height: isDue ? 5 : 10,
+              margin: const EdgeInsets.only(right: 4),
+              decoration: BoxDecoration(
+                color: entry.color,
+                borderRadius: BorderRadius.circular(1),
+              ),
+            ),
+            if (entry.time.isNotEmpty)
+              SizedBox(
+                width: 27,
+                child: Text(
+                  entry.time,
+                  maxLines: 1,
+                  overflow: TextOverflow.clip,
+                  style: R9Type.micro.copyWith(
+                    fontSize: 9.5,
+                    color: ds.muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            Expanded(
+              child: Text(
+                entry.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: R9Type.micro.copyWith(
+                  fontSize: 10,
+                  color: entry.overdue
+                      ? ds.danger
+                      : isDue
+                      ? ds.warn
+                      : ds.ink2,
+                  fontWeight: isDue ? FontWeight.w500 : FontWeight.w400,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WeekStrip extends StatelessWidget {
+  const _WeekStrip({
+    required this.days,
+    required this.browse,
+    required this.today,
+    required this.model,
+    required this.strings,
+    required this.onSelect,
+    required this.onEnterDay,
+  });
+
+  final List<DateTime> days;
+  final DateTime browse;
+  final DateTime today;
+  final _CalendarModel model;
+  final R9CalendarStrings strings;
+  final ValueChanged<DateTime> onSelect;
+  final ValueChanged<DateTime> onEnterDay;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      decoration: BoxDecoration(
+        color: ds.bg,
+        border: Border(bottom: BorderSide(color: ds.line)),
+      ),
+      child: Row(
+        children: [
+          for (final day in days)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onSelect(day),
+                onDoubleTap: () => onEnterDay(day),
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 1),
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  decoration: BoxDecoration(
+                    color: r9SameDay(day, browse)
+                        ? ds.surface
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(R9Size.r3),
+                    border: Border.all(
+                      color: r9SameDay(day, browse)
+                          ? ds.line
+                          : Colors.transparent,
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        r9SameDay(day, today)
+                            ? strings.today
+                            : strings.weekdayShort(day),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: R9Type.micro.copyWith(
+                          fontSize: 10,
+                          color: ds.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${day.day}',
+                        style: R9Type.rowTitle.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: r9SameDay(day, today) ? ds.primary : ds.ink2,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Container(
+                        width: 4,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: model.day(day).isEmpty
+                              ? Colors.transparent
+                              : r9SameDay(day, browse)
+                              ? ds.primary
+                              : ds.ink.withValues(alpha: 0.3),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimeGrid extends StatefulWidget {
+  const _TimeGrid({
+    super.key,
+    required this.days,
+    required this.browse,
+    required this.today,
+    required this.now,
+    required this.model,
+    required this.calendars,
+    required this.strings,
+    required this.onSelectDay,
+    required this.onOpenEvent,
+    required this.onOpenTodo,
+    required this.onSlot,
+    required this.onDrop,
+  });
+
+  final List<DateTime> days;
+  final DateTime browse;
+  final DateTime today;
+  final DateTime now;
+  final _CalendarModel model;
+  final Map<int, Calendar> calendars;
+  final R9CalendarStrings strings;
+  final ValueChanged<DateTime> onSelectDay;
+  final ValueChanged<CalendaEventAdapter> onOpenEvent;
+  final void Function(Todo todo, String? occurrence) onOpenTodo;
+  final void Function(DateTime day, DateTime start, DateTime end) onSlot;
+  final Future<void> Function(_CalendarDragData data, DateTime day, int minute)
+  onDrop;
+
+  @override
+  State<_TimeGrid> createState() => _TimeGridState();
+}
+
+class _TimeGridState extends State<_TimeGrid> {
+  late final ScrollController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = ScrollController(initialScrollOffset: _initialOffset());
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  double _initialOffset() {
+    var hour = 8;
+    final todayShown = widget.days.any((day) => r9SameDay(day, widget.today));
+    if (todayShown) {
+      hour = widget.now.hour - 2;
+    } else {
+      int? earliest;
+      for (final day in widget.days) {
+        final digest = widget.model.day(day);
+        for (final event in digest.events) {
+          if (event.isAllDay) continue;
+          final start = event.start.isBefore(day) ? day : event.start;
+          earliest = earliest == null
+              ? start.hour
+              : math.min(earliest, start.hour);
+        }
+        for (final item in digest.allocations) {
+          final rawStart = item.allocation.startAt.toLocal();
+          final start = rawStart.isBefore(day) ? day : rawStart;
+          earliest = earliest == null
+              ? start.hour
+              : math.min(earliest, start.hour);
+        }
+      }
+      if (earliest != null) {
+        hour = math.min(8, math.max(0, earliest - 1));
+      }
+    }
+    return math.max(0, hour) * _hourHeight;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final gutter = context.r9Desktop ? R9Size.timeGutter : _mobileGutter;
+    final hasLane = widget.days.any((day) {
+      final digest = widget.model.day(day);
+      return digest.allDayEvents.isNotEmpty || digest.untimedDues.isNotEmpty;
+    });
+    final header = Row(
+      children: [
+        SizedBox(width: gutter),
+        for (var index = 0; index < widget.days.length; index++)
+          Expanded(
+            child: _GridDayHead(
+              day: widget.days[index],
+              browse: widget.browse,
+              today: widget.today,
+              strings: widget.strings,
+              borderLeft: index > 0,
+              onTap: () => widget.onSelectDay(widget.days[index]),
+            ),
+          ),
+      ],
+    );
+
+    return Column(
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: ds.line)),
+          ),
+          child: header,
+        ),
+        if (hasLane)
+          _AllDayLane(
+            days: widget.days,
+            today: widget.today,
+            now: widget.now,
+            model: widget.model,
+            calendars: widget.calendars,
+            strings: widget.strings,
+            gutter: gutter,
+            onOpenEvent: widget.onOpenEvent,
+            onOpenTodo: widget.onOpenTodo,
+          ),
+        Expanded(
+          child: SingleChildScrollView(
+            controller: _controller,
+            child: SizedBox(
+              height: 24 * _hourHeight,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: gutter,
+                    child: _HourGutter(strings: widget.strings),
+                  ),
+                  for (var index = 0; index < widget.days.length; index++)
+                    Expanded(
+                      child: _DayColumn(
+                        key: ValueKey(
+                          'column-${widget.days[index].millisecondsSinceEpoch}',
+                        ),
+                        day: widget.days[index],
+                        today: widget.today,
+                        now: widget.now,
+                        digest: widget.model.day(widget.days[index]),
+                        calendars: widget.calendars,
+                        strings: widget.strings,
+                        showDueTitle: widget.days.length == 1,
+                        borderLeft: index > 0,
+                        onOpenEvent: widget.onOpenEvent,
+                        onOpenTodo: widget.onOpenTodo,
+                        onSlot: widget.onSlot,
+                        onDrop: widget.onDrop,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _GridDayHead extends StatelessWidget {
+  const _GridDayHead({
+    required this.day,
+    required this.browse,
+    required this.today,
+    required this.strings,
+    required this.borderLeft,
+    required this.onTap,
+  });
+
+  final DateTime day;
+  final DateTime browse;
+  final DateTime today;
+  final R9CalendarStrings strings;
+  final bool borderLeft;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final isToday = r9SameDay(day, today);
+    final isSelected = r9SameDay(day, browse);
+    return Container(
+      height: 48,
+      decoration: BoxDecoration(
+        color: isToday
+            ? ds.primaryTint
+            : isSelected
+            ? ds.surface
+            : Colors.transparent,
+        border: Border(
+          left: borderLeft ? BorderSide(color: ds.lineSoft) : BorderSide.none,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              isToday ? strings.today : strings.weekdayShort(day),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.muted),
+            ),
+            const SizedBox(height: 1),
+            Text(
+              '${day.day}',
+              style: R9Type.rowTitle.copyWith(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: isToday ? ds.primary : ds.ink,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HourGutter extends StatelessWidget {
+  const _HourGutter({required this.strings});
+
+  final R9CalendarStrings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        for (var hour = 0; hour < 24; hour++)
+          Positioned(
+            top: hour * _hourHeight - 6,
+            left: 0,
+            right: 8,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                strings.clockMinutes(hour * 60),
+                maxLines: 1,
+                style: R9Type.gutter.copyWith(
+                  fontSize: 10.5,
+                  color: ds.muted,
+                  height: 1,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _AllDayLane extends StatelessWidget {
+  const _AllDayLane({
+    required this.days,
+    required this.today,
+    required this.now,
+    required this.model,
+    required this.calendars,
+    required this.strings,
+    required this.gutter,
+    required this.onOpenEvent,
+    required this.onOpenTodo,
+  });
+
+  final List<DateTime> days;
+  final DateTime today;
+  final DateTime now;
+  final _CalendarModel model;
+  final Map<int, Calendar> calendars;
+  final R9CalendarStrings strings;
+  final double gutter;
+  final ValueChanged<CalendaEventAdapter> onOpenEvent;
+  final void Function(Todo todo, String? occurrence) onOpenTodo;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final hasAllDay = days.any((day) => model.day(day).allDayEvents.isNotEmpty);
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: ds.line)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: gutter,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8, top: 2),
+              child: Align(
+                alignment: Alignment.topRight,
+                child: Text(
+                  hasAllDay ? strings.allDay : strings.deadline,
+                  maxLines: 1,
+                  style: R9Type.micro.copyWith(fontSize: 9.5, color: ds.muted),
+                ),
+              ),
+            ),
+          ),
+          for (final day in days) Expanded(child: _dayCell(context, day)),
+        ],
+      ),
+    );
+  }
+
+  Widget _dayCell(BuildContext context, DateTime day) {
+    final ds = context.r9;
+    final digest = model.day(day);
+    final items = <Widget>[
+      for (final event in digest.allDayEvents)
+        _AllDayChip(
+          event: event,
+          calendars: calendars,
+          strings: strings,
+          expand: true,
+          onTap: () => onOpenEvent(event),
+        ),
+      for (final due in digest.untimedDues)
+        _DueChip(
+          due: due,
+          today: today,
+          now: now,
+          strings: strings,
+          expand: true,
+          onTap: () => onOpenTodo(due.todo, due.occurrenceId),
+        ),
+    ];
+    final shown = items.take(3).toList();
+    final more = items.length - shown.length;
+    return Padding(
+      padding: const EdgeInsets.only(right: 3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final item in shown)
+            Padding(padding: const EdgeInsets.only(bottom: 2), child: item),
+          if (more > 0)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Text(
+                strings.moreCount(more),
+                maxLines: 1,
+                style: R9Type.micro.copyWith(fontSize: 9.5, color: ds.muted),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DayColumn extends StatelessWidget {
+  const _DayColumn({
+    super.key,
+    required this.day,
+    required this.today,
+    required this.now,
+    required this.digest,
+    required this.calendars,
+    required this.strings,
+    required this.showDueTitle,
+    required this.borderLeft,
+    required this.onOpenEvent,
+    required this.onOpenTodo,
+    required this.onSlot,
+    required this.onDrop,
+  });
+
+  final DateTime day;
+  final DateTime today;
+  final DateTime now;
+  final _DayDigest digest;
+  final Map<int, Calendar> calendars;
+  final R9CalendarStrings strings;
+  final bool showDueTitle;
+  final bool borderLeft;
+  final ValueChanged<CalendaEventAdapter> onOpenEvent;
+  final void Function(Todo todo, String? occurrence) onOpenTodo;
+  final void Function(DateTime day, DateTime start, DateTime end) onSlot;
+  final Future<void> Function(_CalendarDragData data, DateTime day, int minute)
+  onDrop;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final dayStart = r9Day(day);
+    final segments = _segments(context, dayStart);
+    _layout(segments);
+    final isToday = r9SameDay(day, today);
+    final nowMin = r9Minutes(now);
+
+    final content = LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (details) {
+                  final minutes = _snap(
+                    details.localPosition.dy / _hourHeight * 60,
+                    30,
+                  ).clamp(0, 23 * 60);
+                  final start = dayStart.add(Duration(minutes: minutes));
+                  onSlot(dayStart, start, start.add(const Duration(hours: 1)));
+                },
+                child: const SizedBox.expand(),
+              ),
+            ),
+            for (var hour = 0; hour < 24; hour++)
+              Positioned(
+                top: hour * _hourHeight,
+                left: 0,
+                right: 0,
+                child: Container(height: 1, color: ds.lineSoft),
+              ),
+            if (borderLeft)
+              Positioned(
+                top: 0,
+                bottom: 0,
+                left: 0,
+                width: 1,
+                child: ColoredBox(color: ds.line),
+              ),
+            for (final segment in segments)
+              Positioned(
+                top: segment.startMin / 60 * _hourHeight,
+                left: segment.lane * (width / segment.lanes) + 2,
+                width: math.max(8, width / segment.lanes - 4),
+                height: math.max(
+                  18,
+                  (segment.endMin - segment.startMin) / 60 * _hourHeight - 2,
+                ),
+                child: _buildBlock(
+                  context: context,
+                  segment: segment,
+                  width: math.max(8, width / segment.lanes - 4),
+                ),
+              ),
+            for (final due in digest.timedDues)
+              Positioned(
+                top: due.startMin / 60 * _hourHeight,
+                left: 0,
+                right: 0,
+                child: _DueLine(
+                  label: showDueTitle
+                      ? '${strings.clock(due.at)} ${due.todo.summary}'
+                      : strings.clock(due.at),
+                  tone: due.isOverdue(today, now) ? ds.danger : ds.warn,
+                ),
+              ),
+            if (isToday)
+              Positioned(
+                top: nowMin / 60 * _hourHeight,
+                left: 0,
+                right: 0,
+                child: _NowLine(now: now, strings: strings),
+              ),
+          ],
+        );
+      },
+    );
+
+    return DragTarget<_CalendarDragData>(
+      onWillAcceptWithDetails: (details) => true,
+      onAcceptWithDetails: (details) {
+        final box = context.findRenderObject() as RenderBox?;
+        if (box == null) return;
+        final local = box.globalToLocal(details.offset);
+        final minutes = _snap(
+          local.dy / _hourHeight * 60,
+          15,
+        ).clamp(0, 23 * 60 + 45);
+        onDrop(details.data, dayStart, minutes);
+      },
+      builder: (context, candidate, rejected) {
+        final hot = candidate.isNotEmpty;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: hot ? ds.primary.withValues(alpha: 0.05) : null,
+          ),
+          child: content,
+        );
+      },
+    );
+  }
+
+  List<_GridSegment> _segments(BuildContext context, DateTime dayStart) {
+    final dayEnd = r9AddDays(dayStart, 1);
+    final out = <_GridSegment>[];
+    for (final event in digest.events) {
+      if (event.isAllDay) continue;
+      final start = event.start.isBefore(dayStart) ? dayStart : event.start;
+      final end = event.end.isAfter(dayEnd) ? dayEnd : event.end;
+      if (!end.isAfter(start)) continue;
+      out.add(
+        _GridSegment(
+          event: event,
+          allocation: null,
+          startMin: start.difference(dayStart).inMinutes,
+          endMin: end.difference(dayStart).inMinutes,
+          color: _eventColor(event, calendars, context),
+          title: event.title,
+          canDrag: r9SameDay(event.start, dayStart),
+        ),
+      );
+    }
+    for (final item in digest.allocations) {
+      final rawStart = item.allocation.startAt.toLocal();
+      final rawEnd = item.allocation.endAt.toLocal();
+      final start = rawStart.isBefore(dayStart) ? dayStart : rawStart;
+      final end = rawEnd.isAfter(dayEnd) ? dayEnd : rawEnd;
+      if (!end.isAfter(start)) continue;
+      out.add(
+        _GridSegment(
+          event: null,
+          allocation: item,
+          startMin: start.difference(dayStart).inMinutes,
+          endMin: end.difference(dayStart).inMinutes,
+          color: r9CalendarColor(calendars, item.todo.calendarId, context),
+          title: item.todo.summary,
+          canDrag: r9SameDay(rawStart, dayStart),
+        ),
+      );
+    }
+    out.sort((a, b) => a.startMin.compareTo(b.startMin));
+    return out;
+  }
+
+  Widget _buildBlock({
+    required BuildContext context,
+    required _GridSegment segment,
+    required double width,
+  }) {
+    final height = math.max(
+      18.0,
+      (segment.endMin - segment.startMin) / 60 * _hourHeight - 2,
+    );
+    final block = _TimeBlock(
+      segment: segment,
+      width: width,
+      height: height,
+      strings: strings,
+      calendarName: _calendarName(calendars, _calendarIdOf(segment), strings),
+      onTap: () {
+        final event = segment.event;
+        if (event != null) {
+          onOpenEvent(event);
+          return;
+        }
+        final allocation = segment.allocation;
+        if (allocation != null) {
+          onOpenTodo(allocation.todo, allocation.allocation.occurrenceId);
+        }
+      },
+    );
+    if (!segment.canDrag) return block;
+    final data = segment.event != null
+        ? _EventDragData(event: segment.event!, fromDay: day)
+        : _AllocationDragData(item: segment.allocation!, fromDay: day);
+    return _DragSource(
+      data: data,
+      feedback: _DragFeedback(
+        title: segment.title,
+        color: segment.color,
+        plan: segment.allocation != null,
+      ),
+      child: block,
+    );
+  }
+
+  int? _calendarIdOf(_GridSegment segment) {
+    final event = segment.event;
+    if (event != null) return event.calendarId;
+    return segment.allocation?.todo.calendarId;
+  }
+}
+
+class _GridSegment {
+  _GridSegment({
+    required this.event,
+    required this.allocation,
+    required this.startMin,
+    required this.endMin,
+    required this.color,
+    required this.title,
+    required this.canDrag,
+  });
+
+  final CalendaEventAdapter? event;
+  final TaskAllocationCalendarItem? allocation;
+  final int startMin;
+  final int endMin;
+  final Color color;
+  final String title;
+  final bool canDrag;
+  int lane = 0;
+  int lanes = 1;
+}
+
+/// The prototype's overlap-lane packing: a cluster of overlapping blocks is
+/// assigned the smallest free lane, then every member of the cluster reports
+/// the cluster's lane count so widths stay equal.
+void _layout(List<_GridSegment> blocks) {
+  final items = [...blocks]
+    ..sort((a, b) {
+      final start = a.startMin.compareTo(b.startMin);
+      if (start != 0) return start;
+      return b.endMin.compareTo(a.endMin);
+    });
+  var cluster = <_GridSegment>[];
+  var clusterEnd = -1;
+
+  void flush() {
+    if (cluster.isEmpty) return;
+    final laneEnds = <int>[];
+    for (final item in cluster) {
+      var lane = laneEnds.indexWhere((end) => end <= item.startMin);
+      if (lane < 0) {
+        lane = laneEnds.length;
+        laneEnds.add(item.endMin);
+      } else {
+        laneEnds[lane] = item.endMin;
+      }
+      item.lane = lane;
+    }
+    final lanes = laneEnds.length;
+    for (final item in cluster) {
+      item.lanes = lanes;
+    }
+    cluster = [];
+    clusterEnd = -1;
+  }
+
+  for (final item in items) {
+    if (cluster.isNotEmpty && item.startMin >= clusterEnd) flush();
+    cluster.add(item);
+    clusterEnd = math.max(clusterEnd, item.endMin);
+  }
+  flush();
+}
+
+class _TimeBlock extends StatelessWidget {
+  const _TimeBlock({
+    required this.segment,
+    required this.width,
+    required this.height,
+    required this.strings,
+    required this.calendarName,
+    required this.onTap,
+  });
+
+  final _GridSegment segment;
+  final double width;
+  final double height;
+  final R9CalendarStrings strings;
+  final String calendarName;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final isPlan = segment.allocation != null;
+    final compact = width < 64;
+    final showMeta = height >= 32;
+    final showCalendar = width >= 140 && !compact;
+    final time = strings.timeRangeMinutes(segment.startMin, segment.endMin);
+    final meta = isPlan
+        ? '${strings.plan} · ${showCalendar ? '$calendarName · ' : ''}$time'
+        : '${showCalendar ? '$calendarName · ' : ''}$time';
+    final titleStyle = R9Type.micro.copyWith(
+      fontSize: compact ? 9.5 : 10.5,
+      fontWeight: FontWeight.w600,
+      height: 1.25,
+      color: ds.ink,
+    );
+    final metaStyle = R9Type.micro.copyWith(
+      fontSize: 9.5,
+      height: 1.25,
+      color: ds.muted,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final title = Text(
+      segment.title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: titleStyle,
+    );
+    final content = Padding(
+      padding: EdgeInsets.fromLTRB(isPlan ? 4 : 6, 3, 4, 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isPlan)
+            Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: segment.color, width: 1.2),
+                    borderRadius: BorderRadius.circular(1),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Expanded(child: title),
+              ],
+            )
+          else
+            title,
+          if (showMeta) ...[
+            const SizedBox(height: 1),
+            Text(
+              meta,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: metaStyle,
+            ),
+          ],
+        ],
+      ),
+    );
+    final Widget body;
+    if (isPlan) {
+      body = R9DashedBorder(
+        color: segment.color.withValues(alpha: 0.55),
+        radius: R9Size.r5,
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: ds.surface,
+            borderRadius: BorderRadius.circular(R9Size.r5),
+            border: Border(left: BorderSide(color: segment.color, width: 2)),
+          ),
+          child: content,
+        ),
+      );
+    } else {
+      body = Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: segment.color.withValues(alpha: context.r9Dark ? 0.24 : 0.10),
+          borderRadius: BorderRadius.circular(R9Size.r5),
+          border: Border(left: BorderSide(color: segment.color, width: 3)),
+        ),
+        child: content,
+      );
+    }
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(R9Size.r5),
+      child: body,
+    );
+  }
+}
+
+class _DragSource extends StatelessWidget {
+  const _DragSource({
+    required this.data,
+    required this.feedback,
+    required this.child,
+  });
+
+  final _CalendarDragData data;
+  final Widget feedback;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final feedbackWidget = Material(
+      type: MaterialType.transparency,
+      child: Transform.translate(
+        offset: const Offset(-72, -18),
+        child: feedback,
+      ),
+    );
+    if (context.r9Desktop) {
+      return Draggable<_CalendarDragData>(
+        data: data,
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        feedback: feedbackWidget,
+        childWhenDragging: Opacity(opacity: 0.35, child: child),
+        child: child,
+      );
+    }
+    return LongPressDraggable<_CalendarDragData>(
+      data: data,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: feedbackWidget,
+      childWhenDragging: Opacity(opacity: 0.35, child: child),
+      child: child,
+    );
+  }
+}
+
+class _DragFeedback extends StatelessWidget {
+  const _DragFeedback({
+    required this.title,
+    required this.color,
+    required this.plan,
+  });
+
+  final String title;
+  final Color color;
+  final bool plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Container(
+      width: 144,
+      height: 34,
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+      decoration: BoxDecoration(
+        color: ds.surface,
+        borderRadius: BorderRadius.circular(R9Size.r4),
+        border: Border.all(color: ds.line),
+        boxShadow: R9Shadows.one,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 18,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(1),
+            ),
+          ),
+          const SizedBox(width: 6),
+          if (plan) ...[
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                border: Border.all(color: color, width: 1.2),
+                borderRadius: BorderRadius.circular(1),
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: R9Type.micro.copyWith(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: ds.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NowLine extends StatelessWidget {
+  const _NowLine({required this.now, required this.strings});
+
+  final DateTime now;
+  final R9CalendarStrings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return IgnorePointer(
+      child: SizedBox(
+        height: 2,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: Container(height: 2, color: ds.primary),
+            ),
+            Positioned(
+              left: 0,
+              top: -2,
+              child: Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: ds.primary,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+            Positioned(
+              right: 3,
+              top: -15,
+              child: Container(
+                color: ds.bg,
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: Text(
+                  strings.clock(now),
+                  style: R9Type.micro.copyWith(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w600,
+                    color: ds.primary,
+                    height: 1,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DueLine extends StatelessWidget {
+  const _DueLine({required this.label, required this.tone});
+
+  final String label;
+  final Color tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return IgnorePointer(
+      child: SizedBox(
+        height: 14,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: Container(height: 1, color: tone),
+            ),
+            Positioned(
+              right: 2,
+              top: -10,
+              child: Container(
+                color: ds.bg,
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: R9Type.micro.copyWith(
+                    fontSize: 9,
+                    color: tone,
+                    height: 1,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AllDayChip extends StatelessWidget {
+  const _AllDayChip({
+    required this.event,
+    required this.calendars,
+    required this.strings,
+    required this.onTap,
+    this.expand = false,
+  });
+
+  final CalendaEventAdapter event;
+  final Map<int, Calendar> calendars;
+  final R9CalendarStrings strings;
+  final VoidCallback onTap;
+  final bool expand;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final color = _eventColor(event, calendars, context);
+    final text = Text(
+      event.title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.ink2),
+    );
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(R9Size.r2),
+      child: Container(
+        height: 20,
+        padding: const EdgeInsets.only(left: 5, right: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: context.r9Dark ? 0.20 : 0.10),
+          borderRadius: BorderRadius.circular(R9Size.r2),
+          border: Border(left: BorderSide(color: color, width: 2)),
+        ),
+        child: Row(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          children: [
+            if (expand) Expanded(child: text) else Flexible(child: text),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DueChip extends StatelessWidget {
+  const _DueChip({
+    required this.due,
+    required this.today,
+    required this.now,
+    required this.strings,
+    required this.onTap,
+    this.expand = false,
+  });
+
+  final _DueItem due;
+  final DateTime today;
+  final DateTime now;
+  final R9CalendarStrings strings;
+  final VoidCallback onTap;
+  final bool expand;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final overdue = due.isOverdue(today, now);
+    final tone = overdue ? ds.danger : ds.warn;
+    final text = Text(
+      due.todo.summary,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: R9Type.micro.copyWith(
+        fontSize: 10.5,
+        color: tone,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(R9Size.r2),
+      child: Container(
+        height: 20,
+        padding: const EdgeInsets.only(left: 5, right: 4),
+        decoration: BoxDecoration(
+          color: overdue ? ds.dangerSoft : ds.warnSoft,
+          borderRadius: BorderRadius.circular(R9Size.r2),
+          border: Border(left: BorderSide(color: tone, width: 2)),
+        ),
+        child: Row(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          children: [
+            if (!expand) ...[
+              Text(
+                strings.deadline,
+                style: R9Type.micro.copyWith(
+                  fontSize: 9.5,
+                  color: tone,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            if (expand) ...[
+              Container(
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: tone,
+                  borderRadius: BorderRadius.circular(1),
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            if (expand) Expanded(child: text) else Flexible(child: text),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AgendaPanel extends StatelessWidget {
+  const _AgendaPanel({
+    required this.day,
+    required this.today,
+    required this.now,
+    required this.digest,
+    required this.calendars,
+    required this.strings,
+    required this.onDayView,
+    required this.onOpenEvent,
+    required this.onOpenTodo,
+  });
+
+  final DateTime day;
+  final DateTime today;
+  final DateTime now;
+  final _DayDigest digest;
+  final Map<int, Calendar> calendars;
+  final R9CalendarStrings strings;
+  final VoidCallback onDayView;
+  final ValueChanged<CalendaEventAdapter> onOpenEvent;
+  final void Function(Todo todo, String? occurrence) onOpenTodo;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final entries = _entries(context);
+    final chips = <Widget>[
+      for (final event in digest.allDayEvents)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 210),
+          child: _AllDayChip(
+            event: event,
+            calendars: calendars,
+            strings: strings,
+            onTap: () => onOpenEvent(event),
+          ),
+        ),
+      for (final due in digest.untimedDues)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 210),
+          child: _DueChip(
+            due: due,
+            today: today,
+            now: now,
+            strings: strings,
+            onTap: () => onOpenTodo(due.todo, due.occurrenceId),
+          ),
+        ),
+    ];
+
+    return Container(
+      color: ds.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 10, 8),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: ds.lineSoft)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        strings.monthDay(day),
+                        style: R9Type.sectionTitle.copyWith(
+                          fontSize: 18,
+                          color: ds.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${strings.weekdayShort(day)} · '
+                        '${strings.itemCount(digest.count)}',
+                        style: R9Type.meta.copyWith(color: ds.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                InkWell(
+                  onTap: onDayView,
+                  borderRadius: BorderRadius.circular(R9Size.r3),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 5,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          strings.dayView,
+                          style: R9Type.button.copyWith(color: ds.primary),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(Icons.chevron_right, size: 12, color: ds.primary),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (chips.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 108),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Wrap(spacing: 6, runSpacing: 4, children: chips),
+              ),
+            ),
+          Expanded(
+            child: digest.isEmpty
+                ? R9EmptyState(
+                    title: strings.agendaEmptyTitle,
+                    body: strings.agendaEmptyBody,
+                    compact: true,
+                  )
+                : ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 16),
+                    children: _timeline(entries),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<_AgendaEntry> _entries(BuildContext context) {
+    final ds = context.r9;
+    final out = <_AgendaEntry>[];
+    for (final event in digest.timedEvents) {
+      final start = event.start.isBefore(day) ? day : event.start;
+      final rawEnd = event.end.isAfter(r9AddDays(day, 1))
+          ? r9AddDays(day, 1)
+          : event.end;
+      final startMin = start.difference(day).inMinutes;
+      final endMin = rawEnd.difference(day).inMinutes;
+      out.add(
+        _AgendaEntry(
+          kind: _AgendaKind.event,
+          title: event.title,
+          startMin: startMin,
+          time: strings.clockMinutes(startMin),
+          meta:
+              '${strings.timeRangeMinutes(startMin, endMin)} · '
+              '${_calendarName(calendars, event.calendarId, strings)}',
+          color: _eventColor(event, calendars, context),
+          overdue: false,
+          onTap: () => onOpenEvent(event),
+        ),
+      );
+    }
+    for (final item in digest.allocations) {
+      final rawStart = item.allocation.startAt.toLocal();
+      final rawEnd = item.allocation.endAt.toLocal();
+      final start = rawStart.isBefore(day) ? day : rawStart;
+      final end = rawEnd.isAfter(r9AddDays(day, 1))
+          ? r9AddDays(day, 1)
+          : rawEnd;
+      final startMin = start.difference(day).inMinutes;
+      final endMin = end.difference(day).inMinutes;
+      out.add(
+        _AgendaEntry(
+          kind: _AgendaKind.allocation,
+          title: item.todo.summary,
+          startMin: startMin,
+          time: strings.clockMinutes(startMin),
+          meta:
+              '${strings.timeRangeMinutes(startMin, endMin)} · '
+              '${strings.plannedExecution}',
+          color: r9CalendarColor(calendars, item.todo.calendarId, context),
+          overdue: false,
+          onTap: () => onOpenTodo(item.todo, item.allocation.occurrenceId),
+        ),
+      );
+    }
+    for (final due in digest.timedDues) {
+      final overdue = due.isOverdue(today, now);
+      out.add(
+        _AgendaEntry(
+          kind: _AgendaKind.due,
+          title: due.todo.summary,
+          startMin: due.startMin,
+          time: strings.clock(due.at),
+          meta: overdue ? strings.overdueOffTimeline : strings.dueOffTimeline,
+          color: overdue ? ds.danger : ds.warn,
+          overdue: overdue,
+          onTap: () => onOpenTodo(due.todo, due.occurrenceId),
+        ),
+      );
+    }
+    out.sort((a, b) {
+      final minute = a.startMin.compareTo(b.startMin);
+      if (minute != 0) return minute;
+      final kind = _agendaRank(a.kind).compareTo(_agendaRank(b.kind));
+      if (kind != 0) return kind;
+      return a.title.compareTo(b.title);
+    });
+    return out;
+  }
+
+  List<Widget> _timeline(List<_AgendaEntry> entries) {
+    final out = <Widget>[];
+    final isToday = r9SameDay(day, today);
+    final nowMin = r9Minutes(now);
+    var inserted = false;
+    for (final entry in entries) {
+      if (isToday && !inserted && entry.startMin > nowMin) {
+        out.add(_AgendaNowRow(now: now, strings: strings));
+        inserted = true;
+      }
+      out.add(_AgendaRow(entry: entry));
+    }
+    if (isToday && !inserted) {
+      out.add(_AgendaNowRow(now: now, strings: strings));
+    }
+    return out;
+  }
+}
+
+enum _AgendaKind { event, allocation, due }
+
+int _agendaRank(_AgendaKind kind) => switch (kind) {
+  _AgendaKind.event => 0,
+  _AgendaKind.allocation => 1,
+  _AgendaKind.due => 2,
+};
+
+class _AgendaEntry {
+  const _AgendaEntry({
+    required this.kind,
+    required this.title,
+    required this.startMin,
+    required this.time,
+    required this.meta,
+    required this.color,
+    required this.overdue,
+    required this.onTap,
+  });
+
+  final _AgendaKind kind;
+  final String title;
+  final int startMin;
+  final String time;
+  final String meta;
+  final Color color;
+  final bool overdue;
+  final VoidCallback onTap;
+}
+
+class _AgendaRow extends StatelessWidget {
+  const _AgendaRow({required this.entry});
+
+  final _AgendaEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return InkWell(
+      onTap: entry.onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: ds.lineSoft)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: _agendaTimeWidth,
+              child: Text(
+                entry.time,
+                maxLines: 1,
+                style: R9Type.gutter.copyWith(
+                  fontSize: 11,
+                  color: entry.overdue ? ds.danger : ds.muted,
+                ),
+              ),
+            ),
+            Container(
+              width: 7,
+              height: 7,
+              margin: const EdgeInsets.only(top: 5, right: 7),
+              decoration: _agendaDot(entry.kind, entry.color),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: R9Type.rowTitle.copyWith(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: entry.overdue ? ds.danger : ds.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    entry.meta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: R9Type.micro.copyWith(fontSize: 11, color: ds.muted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  BoxDecoration _agendaDot(_AgendaKind kind, Color color) {
+    return switch (kind) {
+      _AgendaKind.event => BoxDecoration(color: color, shape: BoxShape.circle),
+      _AgendaKind.allocation => BoxDecoration(
+        border: Border.all(color: color, width: 1.4),
+        borderRadius: BorderRadius.circular(1),
+      ),
+      _AgendaKind.due => BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(1),
+      ),
+    };
+  }
+}
+
+class _AgendaNowRow extends StatelessWidget {
+  const _AgendaNowRow({required this.now, required this.strings});
+
+  final DateTime now;
+  final R9CalendarStrings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _agendaTimeWidth,
+            child: Text(
+              strings.clock(now),
+              maxLines: 1,
+              style: R9Type.gutter.copyWith(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: ds.primary,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Container(
+              height: 2,
+              decoration: BoxDecoration(
+                color: ds.primary.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(1),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CalendarComposerBar extends StatelessWidget {
+  const _CalendarComposerBar({required this.strings, required this.onTap});
+
+  final R9CalendarStrings strings;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        context.r9Desktop ? 26 : 16,
+        0,
+        context.r9Desktop ? 26 : 16,
+        14,
+      ),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: R9Size.composerWidth),
+          child: Material(
+            color: ds.surface,
+            borderRadius: BorderRadius.circular(R9Size.r5),
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(R9Size.r5),
+              child: Container(
+                height: R9Size.composerBarHeight,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(R9Size.r5),
+                  border: Border.all(color: ds.line),
+                  boxShadow: R9Shadows.one,
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.add, size: 14, color: ds.muted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        strings.addEventOrTodo,
+                        style: R9Type.body.copyWith(color: ds.faint),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: ds.line),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text(
+                        strings.shortcutN,
+                        style: R9Type.micro.copyWith(
+                          fontSize: 9.5,
+                          color: ds.faint,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Color _eventColor(
+  CalendaEventAdapter event,
+  Map<int, Calendar> calendars,
+  BuildContext context,
+) => event.color ?? r9CalendarColor(calendars, event.calendarId, context);
+
+String _calendarName(
+  Map<int, Calendar> calendars,
+  int? id,
+  R9CalendarStrings strings,
+) => (id == null ? null : calendars[id])?.name ?? strings.calendar;
+
+int _snap(num minutes, int step) => (minutes / step).round() * step;

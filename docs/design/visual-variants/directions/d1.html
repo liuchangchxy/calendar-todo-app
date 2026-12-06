@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方向 1 · 密集工作台</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --surface: #ffffff;
+    --ink: #15181d;
+    --muted: #636b78;
+    --faint: #8b93a1;
+    --line: #e2e5ea;
+    --line-strong: #cfd4dc;
+    --accent: #2f5bd7;
+    --accent-soft: #edf1fe;
+    --warn: #9a5b1a;
+    --row-h: 36px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 12px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  .topbar {
+    flex: 0 0 44px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: baseline; gap: 6px; font-weight: 700; font-size: 13px; }
+  .brand span { color: var(--faint); font-weight: 400; font-size: 11px; letter-spacing: .04em; }
+  .nav { display: flex; gap: 2px; }
+  .nav a {
+    display: flex; align-items: center; height: 28px;
+    padding: 0 10px; border-radius: 4px;
+    color: var(--muted); text-decoration: none; font-size: 12px;
+  }
+  .nav a.is-on { color: var(--ink); background: #eef0f4; font-weight: 600; }
+  .top-date { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .top-date b { color: var(--ink); font-weight: 600; }
+  .top-btn {
+    height: 28px; padding: 0 12px;
+    color: #fff; background: var(--ink);
+    border: 0; border-radius: 4px;
+    font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .top-search {
+    width: 180px; height: 28px;
+    padding: 0 8px;
+    font: inherit; color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+  }
+
+  .body { flex: 1; display: grid; grid-template-columns: 236px minmax(0, 1fr) 252px; min-height: 0; }
+
+  .col { min-height: 0; overflow: auto; background: var(--surface); }
+  .col + .col { border-left: 1px solid var(--line); }
+
+  .col-head {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; align-items: center; gap: 8px;
+    height: 34px; padding: 0 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--faint);
+  }
+  .col-head b { margin-left: auto; color: var(--muted); font-weight: 600; letter-spacing: 0; }
+
+  .queue-item {
+    display: flex; align-items: center; gap: 8px;
+    height: var(--row-h); padding: 0 12px;
+    border-bottom: 1px solid #f0f2f5;
+    cursor: default;
+  }
+  .queue-item:hover { background: #f7f8fa; }
+  .queue-item .dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+  .queue-item[data-cat="work"] .dot { background: #6b7f9e; }
+  .queue-item[data-cat="life"] .dot { background: #8b9a7a; }
+  .queue-item[data-cat="health"] .dot { background: #b08a5a; }
+  .queue-item[data-cat="home"] .dot { background: #8a7f9a; }
+  .queue-item .q-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .queue-item .q-meta { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .queue-item.is-done .q-title { color: var(--faint); text-decoration: line-through; }
+
+  .main { background: var(--surface); }
+  .day-head {
+    position: sticky; top: 0; z-index: 3;
+    display: flex; align-items: baseline; gap: 10px;
+    padding: 12px 16px 10px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .day-head h1 { margin: 0; font-size: 20px; line-height: 1.1; font-weight: 700; letter-spacing: -.01em; }
+  .day-head .wd { color: var(--muted); font-size: 12px; }
+  .day-head .stats { margin-left: auto; display: flex; gap: 14px; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .day-head .stats b { color: var(--ink); font-weight: 600; }
+
+  .table-head, .row, .group-row {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr) 92px 64px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 16px;
+    border-bottom: 1px solid #f0f2f5;
+  }
+  .table-head {
+    position: sticky; top: 55px; z-index: 2;
+    height: 28px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    color: var(--faint);
+    font-size: 10px; letter-spacing: .06em; text-transform: uppercase;
+  }
+  .group-row {
+    height: 28px;
+    background: #fafbfc;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 11px; font-weight: 600;
+  }
+  .group-row .g-count { margin-left: auto; color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .row { height: var(--row-h); background: var(--surface); }
+  .row:hover { background: #f7f8fa; }
+  .row.is-live { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+  .row.is-overdue .r-title { color: var(--warn); }
+
+  .r-time { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .r-time b { color: var(--ink); font-weight: 600; }
+  .r-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .r-title .place { color: var(--faint); font-size: 11px; }
+  .r-cat { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+  .r-cat i { width: 6px; height: 6px; border-radius: 50%; background: #9aa2af; }
+  .row[data-cat="work"] .r-cat i { background: #6b7f9e; }
+  .row[data-cat="life"] .r-cat i { background: #8b9a7a; }
+  .row[data-cat="health"] .r-cat i { background: #b08a5a; }
+  .row[data-cat="home"] .r-cat i { background: #8a7f9a; }
+  .r-tail { text-align: right; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .r-tail .live { color: var(--accent); font-weight: 600; }
+  .r-tail .over { color: var(--warn); font-weight: 600; }
+
+  .focus { padding: 12px; }
+  .f-label { color: var(--faint); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  .f-now { padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+  .f-now .t { margin-top: 4px; font-size: 14px; font-weight: 650; }
+  .f-now .m { margin-top: 3px; color: var(--muted); font-size: 11px; }
+  .f-next { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .f-next .item { display: flex; gap: 8px; padding: 4px 0; color: var(--muted); }
+  .f-next .item b { color: var(--ink); font-weight: 600; }
+  .f-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-top: 12px; background: var(--line); border: 1px solid var(--line); }
+  .f-nums div { background: var(--surface); padding: 10px; }
+  .f-nums b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .f-nums span { color: var(--faint); font-size: 11px; }
+
+  .capture { display: none; }
+  .phone-only { display: none; }
+
+  @media (max-width: 760px) {
+    body { overflow: auto; }
+    .app { height: auto; min-height: 100vh; }
+    .topbar { position: sticky; top: 0; z-index: 10; gap: 10px; padding: 0 12px; }
+    .top-btn { margin-left: auto; }
+    .phone-only { display: grid; }
+    .r-time .end { display: none; }
+    .nav, .top-search, .top-date { display: none; }
+    .brand span { display: none; }
+    .body { display: block; }
+    .col-queue, .col-focus { display: none; }
+    .main { overflow: visible; }
+    .day-head { position: static; padding: 14px 16px 12px; }
+    .day-head h1 { font-size: 22px; }
+    .day-head .stats { display: none; }
+    .table-head { display: none; }
+    .row {
+      grid-template-columns: 58px minmax(0, 1fr) auto;
+      height: 44px;
+      padding: 0 16px;
+      gap: 8px;
+    }
+    .row .r-cat { display: none; }
+    .group-row { padding: 0 16px; }
+    .r-time { font-size: 11px; }
+    .r-title { font-size: 13px; }
+    .r-tail { font-size: 11px; }
+    .capture {
+      position: sticky; bottom: 0; z-index: 10;
+      display: flex; align-items: center; gap: 8px;
+      height: 52px; padding: 0 12px;
+      background: var(--surface);
+      border-top: 1px solid var(--line);
+    }
+    .capture-btn {
+      flex: 1; height: 36px;
+      color: var(--muted); text-align: left;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      font: inherit; padding: 0 12px;
+    }
+    .capture-add { width: 36px; height: 36px; border: 0; border-radius: 4px; background: var(--ink); color: #fff; font-size: 18px; }
+    .tabs { display: flex; gap: 2px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+    .tabs a { padding: 5px 10px; border-radius: 4px; color: var(--muted); text-decoration: none; font-size: 12px; }
+    .tabs a.is-on { background: #eef0f4; color: var(--ink); font-weight: 600; }
+  }
+  @media (min-width: 761px) { .tabs { display: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">灵光<span>DAYSPARK</span></div>
+    <nav class="nav">
+      <a href="#today" class="is-on">今天</a>
+      <a href="#todo">待办</a>
+      <a href="#calendar">日历</a>
+    </nav>
+    <div class="top-date"><b>11月15日</b> 周日</div>
+    <input class="top-search" value="搜索任务、事件" readonly>
+    <button class="top-btn" type="button">新建</button>
+  </header>
+
+  <div class="tabs">
+    <a href="#today" class="is-on">今天</a>
+    <a href="#todo">待办</a>
+    <a href="#calendar">日历</a>
+  </div>
+
+  <div class="body">
+    <aside class="col col-queue">
+      <div class="col-head">未安排 <b id="q-count">0</b></div>
+      <div id="queue"></div>
+      <div class="col-head" style="border-top:1px solid var(--line)">已完成 <b id="done-count">0</b></div>
+      <div id="done"></div>
+    </aside>
+
+    <main class="main">
+      <div class="day-head">
+        <h1>11月15日</h1>
+        <span class="wd">周日</span>
+        <div class="stats">
+          <span><b id="s-events">0</b> 个事件</span>
+          <span><b id="s-due">0</b> 今天截止</span>
+          <span><b id="s-over">0</b> 已逾期</span>
+        </div>
+      </div>
+      <div class="table-head">
+        <span>时间</span><span>事项</span><span>类别</span><span style="text-align:right">时长 / 状态</span>
+      </div>
+      <div id="feed"></div>
+    </main>
+
+    <aside class="col col-focus">
+      <div class="col-head">焦点</div>
+      <div class="focus">
+        <div class="f-now">
+          <div class="f-label">现在</div>
+          <div class="t" id="f-now-title">—</div>
+          <div class="m" id="f-now-meta"></div>
+        </div>
+        <div class="f-next">
+          <div class="f-label">接下来</div>
+          <div id="f-next-list"></div>
+        </div>
+        <div class="f-nums">
+          <div><b id="f-over">0</b><span>已逾期</span></div>
+          <div><b id="f-uns">0</b><span>未安排</span></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="capture">
+    <button class="capture-btn" type="button">添加任务或事件</button>
+    <button class="capture-add" type="button" aria-label="新建">+</button>
+  </div>
+</div>
+
+<script src="../data.js"></script>
+<script>
+(function () {
+  'use strict';
+  var DS = window.DS;
+  function minutes(s) { var p = s.split(':'); return +p[0] * 60 + +p[1]; }
+  function el(t, c, x) { var n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; }
+  var now = DS.now.minutes;
+
+  var live = DS.events.filter(function (e) { return minutes(e.start) <= now && minutes(e.end) > now; });
+  var next = DS.events.filter(function (e) { return minutes(e.start) > now; });
+  var dueToday = DS.todos.filter(function (t) { return t.status === 'today'; });
+  var overdue = DS.todos.filter(function (t) { return t.status === 'overdue' && !t.done; });
+  var unscheduled = DS.todos.filter(function (t) { return !t.due && !t.done; });
+  var done = DS.todos.filter(function (t) { return t.done; });
+
+  function catName(c) { return DS.categories[c] ? DS.categories[c].label : ''; }
+
+  function eventRow(e, isLive) {
+    var row = el('div', 'row row-event' + (isLive ? ' is-live' : ''));
+    row.setAttribute('data-cat', e.cat);
+    var time = el('div', 'r-time');
+    time.appendChild(el('b', '', e.start));
+    time.appendChild(el('span', 'end', '–' + e.end));
+    row.appendChild(time);
+    var title = el('div', 'r-title');
+    title.appendChild(document.createTextNode(e.title));
+    if (e.place) title.appendChild(el('span', 'place', ' · ' + e.place));
+    row.appendChild(title);
+    var cat = el('div', 'r-cat');
+    cat.appendChild(el('i'));
+    cat.appendChild(el('span', '', catName(e.cat)));
+    row.appendChild(cat);
+    var tail = el('div', 'r-tail');
+    if (isLive) tail.appendChild(el('span', 'live', '进行中'));
+    else tail.textContent = (minutes(e.end) - minutes(e.start)) + ' 分钟';
+    row.appendChild(tail);
+    return row;
+  }
+
+  function todoRow(t) {
+    var row = el('div', 'row row-todo' + (t.status === 'overdue' ? ' is-overdue' : ''));
+    row.setAttribute('data-cat', t.cat);
+    row.appendChild(el('div', 'r-time', t.dueShort || '—'));
+    row.appendChild(el('div', 'r-title', t.title));
+    var cat = el('div', 'r-cat');
+    cat.appendChild(el('i'));
+    cat.appendChild(el('span', '', catName(t.cat)));
+    row.appendChild(cat);
+    var tail = el('div', 'r-tail');
+    if (t.status === 'overdue') tail.appendChild(el('span', 'over', '逾期 ' + t.dueShort));
+    else tail.textContent = '截止 ' + t.dueShort;
+    row.appendChild(tail);
+    return row;
+  }
+
+  function group(title, count, rows, extraClass) {
+    var g = document.createDocumentFragment();
+    var head = el('div', 'group-row' + (extraClass ? ' ' + extraClass : ''));
+    head.appendChild(el('span', '', title));
+    head.appendChild(el('span', 'g-count', String(count)));
+    g.appendChild(head);
+    rows.forEach(function (r) { g.appendChild(r); });
+    return g;
+  }
+
+  var feed = document.getElementById('feed');
+  feed.appendChild(group('现在', live.length, live.map(function (e) { return eventRow(e, true); })));
+  feed.appendChild(group('接下来', next.length, next.map(function (e) { return eventRow(e, false); })));
+  feed.appendChild(group('今天截止', dueToday.length, dueToday.map(todoRow)));
+  feed.appendChild(group('已逾期', overdue.length, overdue.map(todoRow)));
+  var phoneGroup = group('未安排', unscheduled.length, unscheduled.map(function (t) {
+    var row = el('div', 'row row-todo phone-only');
+    row.setAttribute('data-cat', t.cat);
+    row.appendChild(el('div', 'r-time', '—'));
+    row.appendChild(el('div', 'r-title', t.title));
+    var cat = el('div', 'r-cat');
+    cat.appendChild(el('i'));
+    cat.appendChild(el('span', '', catName(t.cat)));
+    row.appendChild(cat);
+    row.appendChild(el('div', 'r-tail', ''));
+    return row;
+  }), 'phone-only');
+  feed.appendChild(phoneGroup);
+
+  var queue = document.getElementById('queue');
+  unscheduled.forEach(function (t) {
+    var item = el('div', 'queue-item');
+    item.setAttribute('data-cat', t.cat);
+    item.appendChild(el('span', 'dot'));
+    item.appendChild(el('span', 'q-title', t.title));
+    item.appendChild(el('span', 'q-meta', '—'));
+    queue.appendChild(item);
+  });
+  var doneBox = document.getElementById('done');
+  done.forEach(function (t) {
+    var item = el('div', 'queue-item is-done');
+    item.setAttribute('data-cat', t.cat);
+    item.appendChild(el('span', 'dot'));
+    item.appendChild(el('span', 'q-title', t.title));
+    doneBox.appendChild(item);
+  });
+
+  document.getElementById('q-count').textContent = unscheduled.length;
+  document.getElementById('done-count').textContent = done.length;
+  document.getElementById('s-events').textContent = DS.events.length;
+  document.getElementById('s-due').textContent = dueToday.length;
+  document.getElementById('s-over').textContent = overdue.length;
+
+  var nowTitle = live.length ? live[0].title : (next.length ? next[0].title : '没有安排');
+  document.getElementById('f-now-title').textContent = nowTitle;
+  document.getElementById('f-now-meta').textContent = live.length
+    ? (live[0].start + '–' + live[0].end + (live[0].place ? ' · ' + live[0].place : ''))
+    : (next.length ? ('下一件 ' + next[0].start) : '');
+
+  var nextList = document.getElementById('f-next-list');
+  next.slice(0, 3).forEach(function (e) {
+    var item = el('div', 'item');
+    item.appendChild(el('span', '', e.start));
+    item.appendChild(el('b', '', e.title));
+    nextList.appendChild(item);
+  });
+
+  document.getElementById('f-over').textContent = overdue.length;
+  document.getElementById('f-uns').textContent = unscheduled.length;
+
+  window.__READY__ = true;
+})();
+</script>
+</body>
+</html>

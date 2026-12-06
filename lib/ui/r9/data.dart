@@ -1,0 +1,208 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../data/local/database/app_database.dart';
+import '../../domain/providers/calendar_view_provider.dart';
+import '../../domain/providers/events_provider.dart';
+import '../../domain/providers/task_allocations_provider.dart';
+import '../../domain/providers/tags_provider.dart';
+import '../../domain/records/todo_occurrence.dart';
+import '../../domain/utils/recurring_event_helper.dart';
+import '../../domain/models/calendar_event_adapter.dart';
+import '../../l10n/r9_strings.dart';
+import 'format.dart';
+import 'tokens.dart';
+
+/// The calendars the app draws with, keyed by row id.
+final r9CalendarsProvider = Provider<Map<int, Calendar>>((ref) {
+  final async = ref.watch(calendarsProvider);
+  return {
+    for (final calendar in async.valueOrNull ?? const <Calendar>[])
+      calendar.id: calendar,
+  };
+});
+
+final r9HiddenCalendarsProvider = Provider<Set<int>>(
+  (ref) => ref.watch(hiddenCalendarIdsProvider),
+);
+
+final r9TagsProvider = Provider<List<Tag>>((ref) {
+  return ref.watch(tagsProvider).valueOrNull ?? const [];
+});
+
+final r9TodoTagMapProvider = Provider<Map<int, Set<int>>>((ref) {
+  return ref.watch(todoTagIdsMapProvider).valueOrNull ?? const {};
+});
+
+Color r9ColorFromHex(String? hex, {Color fallback = const Color(0xFF5F7183)}) {
+  if (hex == null) return fallback;
+  final raw = hex.replaceAll('#', '').trim();
+  if (raw.length != 6) return fallback;
+  final value = int.tryParse(raw, radix: 16);
+  return value == null ? fallback : Color(0xFF000000 | value);
+}
+
+Color r9CalendarColor(
+  Map<int, Calendar> calendars,
+  int? id,
+  BuildContext context,
+) {
+  final calendar = id == null ? null : calendars[id];
+  final fallback = calendar == null ? const Color(0xFF5F7183) : null;
+  final base = r9ColorFromHex(
+    calendar?.color,
+    fallback: fallback ?? const Color(0xFF5F7183),
+  );
+  if (!context.r9Dark) return base;
+  // Lift the calendar hue for dark paper without turning it into a pastel.
+  final hsl = HSLColor.fromColor(base);
+  return hsl.withLightness((hsl.lightness + 0.18).clamp(0.0, 0.82)).toColor();
+}
+
+String r9CalendarName(Map<int, Calendar> calendars, int? id) =>
+    (id == null ? null : calendars[id])?.name ?? r9s.calendar;
+
+bool r9TodoDone(Todo todo) => todo.status == 'COMPLETED';
+
+bool r9TodoCancelled(Todo todo) => todo.status == 'CANCELLED';
+
+bool r9TodoRecurring(Todo todo) =>
+    (todo.rrule != null && todo.rrule!.isNotEmpty) ||
+    (todo.recurrenceRule != null && todo.recurrenceRule!.isNotEmpty);
+
+bool r9TodoHasTime(Todo todo) {
+  if (todo.dueHasTime != null) return todo.dueHasTime!;
+  final due = todo.dueDate;
+  return due != null && (due.hour != 0 || due.minute != 0);
+}
+
+bool r9TodoOverdue(Todo todo, DateTime today) {
+  final due = todo.dueDate;
+  if (due == null || r9TodoDone(todo) || r9TodoCancelled(todo)) return false;
+  if (r9SameDay(due, today)) {
+    if (!r9TodoHasTime(todo)) return false;
+    return due.isBefore(DateTime.now());
+  }
+  return r9Day(due).isBefore(r9Day(today));
+}
+
+bool r9TodoDueToday(Todo todo, DateTime today) {
+  final due = todo.dueDate;
+  return due != null &&
+      !r9TodoDone(todo) &&
+      !r9TodoCancelled(todo) &&
+      r9SameDay(due, today);
+}
+
+String r9DeadlineLabel(Todo todo, DateTime today) {
+  final due = todo.dueDate;
+  if (due == null) return r9s.noDue;
+  if (r9TodoOverdue(todo, today) && !r9SameDay(due, today)) {
+    return r9s.overdueDays(r9OverdueDays(due, today));
+  }
+  return r9DeadlineText(due, r9TodoHasTime(todo), today);
+}
+
+/// The occurrence of [todo] that lands on [day], or null when the series has
+/// none. Expansion failures are treated as "no occurrence" so one malformed
+/// rule cannot take the list down.
+TodoOccurrence? r9OccurrenceOn(Todo todo, DateTime day) {
+  if (!r9TodoRecurring(todo)) return null;
+  try {
+    final start = r9Day(day);
+    final expansion = expandTodoOccurrences(
+      todo,
+      startInclusive: start,
+      endExclusive: r9AddDays(start, 1),
+      maxOccurrences: 4,
+    );
+    if (expansion.status != TodoOccurrenceExpansionStatus.expanded) return null;
+    return expansion.occurrences.isEmpty ? null : expansion.occurrences.first;
+  } catch (_) {
+    return null;
+  }
+}
+
+DateTime? r9OccurrenceTime(TodoOccurrence occurrence) {
+  final instant = occurrence.resolvedStartInstant;
+  return instant?.toLocal();
+}
+
+/// Expanded event instances for a visible window, with calendar colours.
+List<CalendaEventAdapter> r9ExpandEvents(
+  List<Event> rows,
+  DateTime before,
+  DateTime after,
+  Map<int, Calendar> calendars,
+  BuildContext context,
+) {
+  return expandRecurringEvents(
+    rows,
+    before: before,
+    after: after,
+    colorForCalendar: (id) => r9CalendarColor(calendars, id, context),
+  );
+}
+
+/// Watch a date range as one range key; helper so pages do not hand-build it.
+String r9RangeKey(DateTime start, DateTime end) =>
+    '${start.millisecondsSinceEpoch}-${end.millisecondsSinceEpoch}';
+
+R9DaySummary r9SummariseDay({
+  required DateTime day,
+  required List<CalendaEventAdapter> events,
+  required List<TaskAllocationCalendarItem> allocations,
+  required List<Todo> todos,
+  required Set<int> hiddenCalendars,
+}) {
+  final dayStart = r9Day(day);
+  final dayEnd = r9AddDays(dayStart, 1);
+  final visibleEvents = events
+      .where(
+        (event) =>
+            !hiddenCalendars.contains(event.calendarId) &&
+            event.start.isBefore(dayEnd) &&
+            event.end.isAfter(dayStart),
+      )
+      .toList();
+  final visibleAllocations = allocations
+      .where(
+        (item) =>
+            !hiddenCalendars.contains(item.todo.calendarId) &&
+            item.allocation.startAt.toLocal().isBefore(dayEnd) &&
+            item.allocation.endAt.toLocal().isAfter(dayStart),
+      )
+      .toList();
+  final dues = todos
+      .where(
+        (todo) =>
+            !hiddenCalendars.contains(todo.calendarId) &&
+            todo.deletedAt == null &&
+            todo.parentId == null &&
+            !r9TodoDone(todo) &&
+            !r9TodoCancelled(todo) &&
+            todo.dueDate != null &&
+            r9SameDay(todo.dueDate!, day),
+      )
+      .toList();
+  return R9DaySummary(
+    events: visibleEvents,
+    allocations: visibleAllocations,
+    dues: dues,
+  );
+}
+
+class R9DaySummary {
+  const R9DaySummary({
+    required this.events,
+    required this.allocations,
+    required this.dues,
+  });
+
+  final List<CalendaEventAdapter> events;
+  final List<TaskAllocationCalendarItem> allocations;
+  final List<Todo> dues;
+
+  bool get isEmpty => events.isEmpty && allocations.isEmpty && dues.isEmpty;
+  int get markerCount => events.length + allocations.length + dues.length;
+}

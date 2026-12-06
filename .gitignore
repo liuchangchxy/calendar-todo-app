@@ -112,3 +112,9 @@ design/opendesign/todo-mobile-v030/final/
 
 # Playwright CLI session artifacts
 .playwright-cli/
+
+# 本机临时工作树与 CodeGraph 索引（非项目内容）
+.codegraph/
+.r6-worktree/
+.r7-worktree/
+.r8-worktree/
