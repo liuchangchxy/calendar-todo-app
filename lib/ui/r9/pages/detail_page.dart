@@ -714,6 +714,17 @@ class _TodoDetailBody extends ConsumerWidget {
     final start = DateTime.tryParse('${picked['start']}')?.toLocal();
     final end = DateTime.tryParse('${picked['end']}')?.toLocal();
     if (start == null || end == null) return;
+    // The list is computed against busy time; re-check right before the write
+    // so a slot taken in between is not double-booked.
+    final free = await ref.read(validateSlotAvailabilityProvider)(
+      start: start,
+      end: end,
+    );
+    if (!context.mounted) return;
+    if (!free) {
+      _showSnack(context, l.slotBusy);
+      return;
+    }
     String? occurrence;
     if (r9TodoRecurring(todo)) {
       final selected = await showR9OccurrencePicker(

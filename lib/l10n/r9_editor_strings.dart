@@ -466,6 +466,9 @@ final class R9EditorStrings {
   String get suggestedSlots => zh ? '可用时段' : 'Available slots';
   String get noFreeSlots =>
       zh ? '未来 7 天没有空闲时段。' : 'No free slot in the next 7 days.';
+  String get slotBusy => zh
+      ? '这个时段刚刚被占用了，请另选一个。'
+      : 'That slot just became busy; pick another one.';
   String get freeSlot => zh ? '空闲' : 'Free';
   String get aiBreakdown => zh ? 'AI 拆解' : 'AI breakdown';
   String get breakdownIntro =>
