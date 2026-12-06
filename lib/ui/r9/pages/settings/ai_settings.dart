@@ -25,13 +25,27 @@ class _R9AiSettingsState extends ConsumerState<R9AiSettings> {
   bool _saving = false;
   bool _detecting = false;
   bool _seeded = false;
+  bool _seedingText = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _base.addListener(_onBaseChanged);
+  }
 
   @override
   void dispose() {
+    _base.removeListener(_onBaseChanged);
     _key.dispose();
     _base.dispose();
     _model.dispose();
     super.dispose();
+  }
+
+  /// The provider row reads the endpoint live, so editing the URL by hand must
+  /// repaint the name instead of leaving a stale preset label.
+  void _onBaseChanged() {
+    if (!_seedingText && mounted) setState(() {});
   }
 
   @override
@@ -44,8 +58,10 @@ class _R9AiSettingsState extends ConsumerState<R9AiSettings> {
     final existing = ref.watch(aiConfigProvider).valueOrNull;
     if (!_seeded && existing != null) {
       _seeded = true;
+      _seedingText = true;
       _base.text = existing.baseUrl;
       _model.text = existing.model;
+      _seedingText = false;
     }
 
     return R9SettingsScroll(
