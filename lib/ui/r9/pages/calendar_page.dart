@@ -21,6 +21,7 @@ import '../state.dart';
 import '../tokens.dart';
 import '../widgets.dart';
 import 'editors.dart';
+import 'pickers/date_pickers.dart';
 import 'planning_panel.dart';
 
 const double _hourHeight = 54;
@@ -396,21 +397,7 @@ class CalendarPage extends ConsumerWidget {
     DateTime browse,
     R9CalendarStrings strings,
   ) async {
-    final firstDate = DateTime(2000);
-    final lastDate = DateTime(2100, 12, 31);
-    final initialDate = browse.isBefore(firstDate)
-        ? firstDate
-        : browse.isAfter(lastDate)
-        ? lastDate
-        : browse;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initialDate,
-      firstDate: firstDate,
-      lastDate: lastDate,
-      locale: Localizations.localeOf(context),
-      helpText: strings.pickDate,
-    );
+    final picked = await showR9BrowsePicker(context, initial: browse);
     if (picked == null || !context.mounted) return;
     ref.read(r9WorkspaceProvider.notifier).setBrowseDate(picked);
   }

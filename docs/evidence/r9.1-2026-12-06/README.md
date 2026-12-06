@@ -10,6 +10,7 @@ are 420×860.
 | --- | --- |
 | `desktop-today-light.png` | Today, desktop, light — attention zone, overdue groups and timeline |
 | `desktop-today-dark.png` | Today, desktop, dark |
+| `desktop-todo-detail-plan-light.png` | To-do detail — a real planned block listed with its time and duration, reschedule by tap, cancel with Undo |
 | `desktop-todo-light.png` | To-dos, desktop — modes, week rail, overdue and unscheduled groups |
 | `desktop-calendar-light.png` | Calendar month, desktop — month grid, event/allocation marks, day pane |
 | `desktop-search-dark.png` | Search overlay with a live query and a real result |

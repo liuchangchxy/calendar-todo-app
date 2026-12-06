@@ -19,6 +19,7 @@ import '../tokens.dart';
 import '../widgets.dart';
 import 'editors.dart';
 import 'planning_panel.dart';
+import 'pickers/date_pickers.dart';
 import 'sheets.dart';
 
 class TodoPage extends ConsumerWidget {
@@ -1151,13 +1152,7 @@ class TodoPage extends ConsumerWidget {
     WidgetRef ref,
     DateTime initial,
   ) async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-      locale: Localizations.localeOf(context),
-    );
+    final picked = await showR9BrowsePicker(context, initial: initial);
     if (picked != null) {
       ref.read(r9WorkspaceProvider.notifier).setBrowseDate(picked);
     }
