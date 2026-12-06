@@ -27,6 +27,8 @@ class R9TodoRow extends ConsumerWidget {
     this.plannedAt,
     this.missedCount,
     this.completedAt,
+    this.occurrenceDue,
+    this.occurrenceHasTime,
     this.neutral = false,
     this.compact = false,
     this.showCalendar,
@@ -53,8 +55,15 @@ class R9TodoRow extends ConsumerWidget {
 
   /// When the row was completed, printed as `完成于 3/4` on done rows.
   final DateTime? completedAt;
+
+  /// The instance's own deadline. A series row leaves this null and uses the
+  /// series deadline; an instance row must not print the historical anchor.
+  final DateTime? occurrenceDue;
+  final bool? occurrenceHasTime;
+
   final bool neutral;
   final bool compact;
+
   /// Null means "follow the user's list preference" (Settings · 待办). An
   /// explicit value wins, because a done row never prints a deadline.
   final bool? showCalendar;
@@ -69,7 +78,8 @@ class R9TodoRow extends ConsumerWidget {
     final ds = context.r9;
     final isDone = done ?? r9TodoDone(todo);
     final calColor = r9CalendarColor(calendars, todo.calendarId, context);
-    final showCalendarName = showCalendar ?? ref.watch(todoShowCalendarProvider);
+    final showCalendarName =
+        showCalendar ?? ref.watch(todoShowCalendarProvider);
     final showDueDate = showDue ?? ref.watch(todoShowDueProvider);
     final meta = <String>[
       if (showCalendarName == true) r9CalendarName(calendars, todo.calendarId),
@@ -82,9 +92,19 @@ class R9TodoRow extends ConsumerWidget {
       if (completedAt != null) r9s.completedOn(r9MdShort(completedAt!)),
       if (extraMeta != null && extraMeta!.isNotEmpty) extraMeta!,
     ];
-    final dueTone = r9TodoOverdue(todo, today)
-        ? ds.danger
-        : (r9TodoDueToday(todo, today) ? ds.warn : ds.muted);
+    final dueValue = occurrenceDue ?? todo.dueDate;
+    final dueHasTime = occurrenceDue != null
+        ? (occurrenceHasTime ?? true)
+        : r9TodoHasTime(todo);
+    final cancelled = r9TodoCancelled(todo);
+    final overdue =
+        dueValue != null &&
+        !isDone &&
+        !cancelled &&
+        r9DueOverdue(dueValue, today, hasTime: dueHasTime);
+    final dueToday =
+        dueValue != null && !isDone && !cancelled && r9SameDay(dueValue, today);
+    final dueTone = overdue ? ds.danger : (dueToday ? ds.warn : ds.muted);
 
     final content = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -147,34 +167,30 @@ class R9TodoRow extends ConsumerWidget {
             ),
           ),
         ),
-        if (showDueDate == true && todo.dueDate != null && !compact)
+        if (showDueDate == true && dueValue != null && !compact)
           Padding(
             padding: const EdgeInsets.only(left: 8),
             child: Text(
-              r9DeadlineLabel(todo, today),
+              r9DeadlineLabelFor(dueValue, today, hasTime: dueHasTime),
               style: R9Type.meta.copyWith(
                 color: dueTone,
-                fontWeight: r9TodoOverdue(todo, today)
-                    ? FontWeight.w600
-                    : FontWeight.w400,
+                fontWeight: overdue ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
           ),
         // mobile.js `mRow`: a phone row keeps its deadline chip (`.due`) on the
         // right, next to the arrange square — the desktop table moves it into
         // the side slot instead.
-        if (compact && showDueDate == true && todo.dueDate != null)
+        if (compact && showDueDate == true && dueValue != null)
           Padding(
             padding: const EdgeInsets.only(left: 6),
             child: Text(
-              r9DeadlineLabel(todo, today),
+              r9DeadlineLabelFor(dueValue, today, hasTime: dueHasTime),
               maxLines: 1,
               style: R9Type.meta.copyWith(
                 fontSize: 11,
                 color: dueTone,
-                fontWeight: r9TodoOverdue(todo, today)
-                    ? FontWeight.w600
-                    : FontWeight.w400,
+                fontWeight: overdue ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
           ),
@@ -337,11 +353,16 @@ class R9AllocationBlock extends StatelessWidget {
     required this.item,
     required this.calendars,
     this.onTap,
+    this.onComplete,
   });
 
   final TaskAllocationCalendarItem item;
   final Map<int, Calendar> calendars;
   final VoidCallback? onTap;
+
+  /// Direct completion, the action the product already had. Null when the
+  /// surface is read-only (e.g. a drag preview).
+  final VoidCallback? onComplete;
 
   @override
   Widget build(BuildContext context) {
@@ -351,67 +372,146 @@ class R9AllocationBlock extends StatelessWidget {
     final end = item.allocation.endAt.toLocal();
     return InkWell(
       onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        decoration: BoxDecoration(
-          color: ds.surface,
-          border: Border.all(color: ds.line),
-          borderRadius: const BorderRadius.horizontal(
-            right: Radius.circular(R9Size.blockRadius),
+      child: CustomPaint(
+        // `.tl-block.alloc`: a dashed outline, not a solid card. The solid
+        // left edge is what still marks it as a plan.
+        painter: _DashedRoundedRectPainter(color: ds.line),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          decoration: BoxDecoration(
+            color: ds.surface,
+            borderRadius: const BorderRadius.horizontal(
+              right: Radius.circular(R9Size.blockRadius),
+            ),
           ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: 3, color: color),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              border: Border.all(color: color, width: 1.4),
-                              borderRadius: BorderRadius.circular(2),
+          clipBehavior: Clip.antiAlias,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(width: 3, color: color),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(7, 6, 12, 9),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            _AllocationMarker(
+                              color: color,
+                              onComplete: onComplete,
+                              label: r9s.complete(item.todo.summary),
                             ),
-                          ),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: Text(
-                              item.todo.summary,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: R9Type.planTitle.copyWith(color: ds.ink),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                item.todo.summary,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: R9Type.planTitle.copyWith(color: ds.ink),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${r9Clock(start)}–${r9Clock(end)} · ${r9s.plan} · '
-                        '${r9CalendarName(calendars, item.todo.calendarId)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: R9Type.blockMeta.copyWith(color: ds.muted),
-                      ),
-                    ],
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${r9Clock(start)}–${r9Clock(end)} · ${r9s.plan} · '
+                          '${r9CalendarName(calendars, item.todo.calendarId)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: R9Type.blockMeta.copyWith(color: ds.muted),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// The prototype's 12×12 outlined square. It sits in a 32px touch target and
+/// completes the to-do directly instead of opening the detail first.
+class _AllocationMarker extends StatelessWidget {
+  const _AllocationMarker({
+    required this.color,
+    required this.onComplete,
+    required this.label,
+  });
+
+  final Color color;
+  final VoidCallback? onComplete;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final square = Container(
+      width: 12,
+      height: 12,
+      decoration: BoxDecoration(
+        border: Border.all(color: color, width: 1.4),
+        borderRadius: BorderRadius.circular(2),
+      ),
+    );
+    if (onComplete == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: square,
+      );
+    }
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkResponse(
+        onTap: onComplete,
+        radius: 16,
+        child: SizedBox(width: 24, height: 24, child: Center(child: square)),
+      ),
+    );
+  }
+}
+
+class _DashedRoundedRectPainter extends CustomPainter {
+  const _DashedRoundedRectPainter({required this.color});
+
+  final Color color;
+
+  static const double radius = R9Size.blockRadius;
+  static const double strokeWidth = 1;
+  static const double dash = 4;
+  static const double gap = 3;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndCorners(
+      Offset.zero & size,
+      topRight: const Radius.circular(radius),
+      bottomRight: const Radius.circular(radius),
+    );
+    final path = Path()..addRRect(rrect);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final next = (distance + dash).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance = next + gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedRoundedRectPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class R9DueRow extends StatelessWidget {
@@ -420,19 +520,25 @@ class R9DueRow extends StatelessWidget {
     required this.todo,
     required this.today,
     this.onTap,
+    this.at,
   });
 
   final Todo todo;
   final DateTime today;
   final VoidCallback? onTap;
 
+  /// The exact instant of a recurring instance. Null means the series' own
+  /// deadline; an instance must never borrow the series' historical anchor.
+  final DateTime? at;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
-    final overdue =
-        r9TodoOverdue(todo, today) && !r9SameDay(todo.dueDate!, today);
+    final due = at ?? todo.dueDate!;
+    final overdue = at != null
+        ? due.isBefore(DateTime.now())
+        : r9TodoOverdue(todo, today) && !r9SameDay(due, today);
     final tone = overdue ? ds.danger : ds.warn;
-    final due = todo.dueDate!;
     final label = overdue ? r9s.overdueNoTimeline : r9s.dueNoTimeline;
     return InkWell(
       onTap: onTap,
@@ -685,7 +791,6 @@ class R9ComposerBar extends ConsumerWidget {
   }
 }
 
-
 /// The workspace's composer slot: the live draft card when the composer is
 /// expanded, otherwise the quiet "record something" bar. Both live in the same
 /// place so opening the composer does not move the page under the user.
@@ -703,7 +808,11 @@ class R9ComposerSlot extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final draft = ref.watch(r9ComposerProvider);
     final open = ref.watch(r9ComposerOpenProvider);
-    if (draft != null && open) {
+    // On a phone the shell already floats the draft as a sheet. This slot
+    // keeps the quiet bar underneath; rendering the inline card here too
+    // produced a second composer behind the sheet.
+    final mobile = MediaQuery.sizeOf(context).width < R9Size.desktopBreakpoint;
+    if (!mobile && draft != null && open) {
       return const R9ComposerSurface(mobile: false);
     }
     return R9ComposerBar(

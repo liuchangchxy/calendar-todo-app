@@ -6,6 +6,7 @@ import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/records/writers/todo_writer.dart';
+import 'package:dayspark/domain/records/writers/task_instance_writer.dart';
 import 'package:dayspark/domain/sync/sync_outbox.dart';
 import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 import 'package:dayspark_contracts/dayspark_contracts.dart';
@@ -247,6 +248,33 @@ final ensureTodoSyncIdentityProvider = Provider<Future<Todo> Function(int)>((
     )..where((row) => row.id.equals(todoId))).getSingle();
   });
 });
+
+/// Skips one occurrence of a repeating to-do (or restores it). The series row
+/// itself is untouched.
+final skipTodoInstanceProvider =
+    Provider<
+      Future<void> Function({
+        required int todoId,
+        required String occurrenceId,
+        required bool skipped,
+      })
+    >((ref) {
+      final db = ref.read(databaseProvider);
+      return ({
+        required int todoId,
+        required String occurrenceId,
+        required bool skipped,
+      }) => RecordScope.run(
+        db,
+        (tx) => TaskInstanceWriter.setSkipped(
+          db,
+          tx,
+          todoId: todoId,
+          occurrenceId: occurrenceId,
+          skipped: skipped,
+        ),
+      );
+    });
 
 final deleteTodoProvider = Provider<Future<void> Function(int)>((ref) {
   final db = ref.read(databaseProvider);

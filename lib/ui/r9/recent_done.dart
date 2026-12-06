@@ -28,15 +28,26 @@ class R9RecentDone {
 }
 
 class R9RecentDoneNotifier extends Notifier<List<R9RecentDone>> {
-  Timer? _sweep;
+  /// One timer per completed row: a second completion must not restart the
+  /// first row's clock, or an older row would outlive the five-second window
+  /// every time the user finishes something else.
+  final Map<String, Timer> _sweeps = <String, Timer>{};
 
   @override
   List<R9RecentDone> build() {
-    ref.onDispose(() => _sweep?.cancel());
+    ref.onDispose(() {
+      for (final timer in _sweeps.values) {
+        timer.cancel();
+      }
+      _sweeps.clear();
+    });
     return const [];
   }
 
   static const window = Duration(seconds: 5);
+
+  static String _key(int todoId, String? occurrence) =>
+      '$todoId|${occurrence ?? ''}';
 
   /// Records a completion, replacing any earlier record for the same
   /// todo + occurrence so two occurrences can both keep their in-place row.
@@ -47,10 +58,10 @@ class R9RecentDoneNotifier extends Notifier<List<R9RecentDone>> {
     String? group,
   }) {
     final now = DateTime.now();
+    final key = _key(todoId, occurrence);
     state = [
       for (final record in state)
-        if (!(record.todoId == todoId && record.occurrence == occurrence))
-          record,
+        if (_key(record.todoId, record.occurrence) != key) record,
       R9RecentDone(
         todoId: todoId,
         occurrence: occurrence,
@@ -59,30 +70,33 @@ class R9RecentDoneNotifier extends Notifier<List<R9RecentDone>> {
         at: now,
       ),
     ];
-    _sweep?.cancel();
-    _sweep = Timer(window + const Duration(milliseconds: 60), () {
-      _sweep = null;
-      // Every mark reschedules this timer, so whatever is still in `state` when
-      // it fires has outlived its own window. (Wall-clock comparison would
-      // disagree with a test's fake clock, and adds nothing here.)
-      state = const [];
+    _sweeps.remove(key)?.cancel();
+    _sweeps[key] = Timer(window + const Duration(milliseconds: 60), () {
+      _sweeps.remove(key);
+      // This row's own five seconds are up; other rows keep their own pin.
+      // (Wall-clock comparison would disagree with a test's fake clock, and
+      // adds nothing here.)
+      state = [
+        for (final record in state)
+          if (_key(record.todoId, record.occurrence) != key) record,
+      ];
     });
   }
 
   /// Drops a record — completing then undoing must never leave a stale pin.
   void drop(int todoId, String? occurrence) {
+    final key = _key(todoId, occurrence);
+    _sweeps.remove(key)?.cancel();
     state = [
       for (final record in state)
-        if (!(record.todoId == todoId && record.occurrence == occurrence))
-          record,
+        if (_key(record.todoId, record.occurrence) != key) record,
     ];
   }
 
   /// Is this exact todo + occurrence still pinned? The Done group must not
   /// repeat a row another group is already showing.
   bool has(int todoId, String? occurrence) => state.any(
-    (record) =>
-        record.todoId == todoId && record.occurrence == occurrence,
+    (record) => record.todoId == todoId && record.occurrence == occurrence,
   );
 
   /// Records pinned on [date] (by surface or occurrence). A null date means

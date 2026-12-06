@@ -146,7 +146,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
     );
   }
 
-  RecurrenceSpec? _buildSpec(R9EditorStrings l) {
+  RecurrenceSpec? _buildSpec(R9EditorStrings l, {bool preserveRule = false}) {
     if (_unknownLegacy) return null;
     final existing = _existingSpec(_todo);
     if (_repeat.isUnsupported && existing == null) return null;
@@ -169,7 +169,12 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
             local.minute,
             0,
           );
-    final raw = _repeat.isUnsupported
+    // An untouched rule is written back verbatim. Rebuilding it from the
+    // editor's limited vocabulary would rewrite a specific UNTIL into local
+    // midnight and drop valid parts the editor never offered.
+    final raw = preserveRule
+        ? (_todo.recurrenceRule ?? _todo.rrule)
+        : _repeat.isUnsupported
         ? existing!.rule.canonical
         : _repeat.toRrule(
             valueType: dateOnly
@@ -204,7 +209,8 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final l = R9EditorStrings.of(context);
-    final desktop = MediaQuery.sizeOf(context).width >= R9Size.desktopBreakpoint;
+    final desktop =
+        MediaQuery.sizeOf(context).width >= R9Size.desktopBreakpoint;
     final body = _loading
         ? const Center(child: CircularProgressIndicator())
         : _loadError != null
@@ -262,12 +268,10 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
     if (_calendarId != _todo.calendarId) return true;
     if (_priority != _todo.priority) return true;
     if (_status != _todo.status) return true;
-    if (_dueHasTime !=
-        dueHasClock(_todo.dueDate, explicit: _todo.dueHasTime)) {
+    if (_dueHasTime != dueHasClock(_todo.dueDate, explicit: _todo.dueHasTime)) {
       return true;
     }
-    if (_due?.millisecondsSinceEpoch !=
-        _todo.dueDate?.millisecondsSinceEpoch) {
+    if (_due?.millisecondsSinceEpoch != _todo.dueDate?.millisecondsSinceEpoch) {
       return true;
     }
     if (!_unknownLegacy && !_sameRepeat(_initialRepeat, _repeat)) return true;
@@ -514,11 +518,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
                     style: R9Type.fieldValue.copyWith(color: ds.ink2),
                   ),
                   const Spacer(),
-                  R9Button(
-                    label: l.add,
-                    small: true,
-                    onPressed: _pickTags,
-                  ),
+                  R9Button(label: l.add, small: true, onPressed: _pickTags),
                 ],
               ),
               const SizedBox(height: 8),
@@ -698,11 +698,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
   }
 
   Future<void> _pickTags() async {
-    final picked = await showR9TagEditor(
-      context,
-      ref,
-      initial: _tagIds,
-    );
+    final picked = await showR9TagEditor(context, ref, initial: _tagIds);
     if (picked == null || !mounted) return;
     setState(() => _tagIds = picked);
   }
@@ -743,28 +739,36 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
       return;
     }
     setState(() => _saving = true);
+    final stagedFiles = <String?>[];
+    final uploaded = <({int id, List<int>? bytes})>[];
+    final removedAttachments = <AttachmentResidue?>[];
     try {
       final initialCompleted = _todo.status == 'COMPLETED';
       final targetCompleted = _status == 'COMPLETED';
-      if (targetCompleted != initialCompleted) {
-        final result = await toggleTodoCompletion(
+      final completing = targetCompleted != initialCompleted;
+      // A recurring completion must name its instance. Resolve that choice
+      // before the transaction: a picker inside a write would hold it open.
+      String? completionOccurrence;
+      if (completing &&
+          targetCompleted &&
+          r9TodoRecurring(_todo) &&
+          _todo.status != 'COMPLETED') {
+        final selected = await showR9OccurrencePicker(
           context,
           ref,
           todo: _todo,
-          completed: targetCompleted,
-          occurrenceId: targetCompleted ? widget.occurrenceId : null,
         );
-        if (!mounted) return;
-        if (!result.changed) {
-          setState(() {
-            _status = _todo.status;
-            _saving = false;
-          });
+        if (selected == null || !mounted) {
+          setState(() => _saving = false);
           return;
         }
+        completionOccurrence = selected.occurrenceId;
       }
 
-      final recurrenceSpec = _unknownLegacy ? null : _buildSpec(l);
+      final repeatChanged = !_sameRepeat(_initialRepeat, _repeat);
+      final recurrenceSpec = _unknownLegacy
+          ? null
+          : _buildSpec(l, preserveRule: !repeatChanged);
       if (!_unknownLegacy && _hasRule && recurrenceSpec == null) {
         setState(() => _saving = false);
         return;
@@ -775,39 +779,59 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
       final notes = _notes.text.trim();
       final rawRule = _unknownLegacy
           ? null
-          : _repeat.isUnsupported
+          : !repeatChanged || _repeat.isUnsupported
           ? (_todo.recurrenceRule ?? _todo.rrule)
           : (_repeat.isNone ? null : recurrenceSpec?.rule.canonical);
-      await ref.read(updateTodoProvider)(
-        _todo.id,
-        TodosCompanion(
-          summary: Value(title),
-          description: Value(notes.isEmpty ? null : notes),
-          calendarId: Value(_calendarId),
-          priority: Value(_priority),
-          status: targetCompleted
-              ? const Value.absent()
-              : Value(_status),
-          dueDate: _unknownLegacy
-              ? const Value.absent()
-              : Value(due),
-          dueHasTime: _unknownLegacy
-              ? const Value.absent()
-              : Value(dueKindFor(due, withTime: _dueHasTime)),
-          rrule: _unknownLegacy
-              ? const Value.absent()
-              : Value(rawRule),
-          updatedAt: Value(DateTime.now()),
-        ),
-        recurrenceSpec: recurrenceSpec,
-        replaceRecurrence: !_unknownLegacy,
-      );
-      await _saveTags();
-      await _saveReminders();
-      await _saveAttachments();
+      final newAttachmentBytes = await _resolveNewAttachmentBytes();
+      final db = ref.read(databaseProvider);
+      // One transaction owns the completion, the row and every association.
+      // A failed write leaves the stored record untouched instead of a
+      // completed status over an unedited form.
+      await RecordScope.run(db, (tx) async {
+        if (completing) {
+          await ref.read(toggleTodoProvider)(
+            id: _todo.id,
+            isCompleted: targetCompleted,
+            occurrenceId: targetCompleted ? completionOccurrence : null,
+          );
+        }
+        await ref.read(updateTodoProvider)(
+          _todo.id,
+          TodosCompanion(
+            summary: Value(title),
+            description: Value(notes.isEmpty ? null : notes),
+            calendarId: Value(_calendarId),
+            priority: Value(_priority),
+            status: targetCompleted ? const Value.absent() : Value(_status),
+            dueDate: _unknownLegacy ? const Value.absent() : Value(due),
+            dueHasTime: _unknownLegacy
+                ? const Value.absent()
+                : Value(dueKindFor(due, withTime: _dueHasTime)),
+            rrule: _unknownLegacy ? const Value.absent() : Value(rawRule),
+            updatedAt: Value(DateTime.now()),
+          ),
+          recurrenceSpec: recurrenceSpec,
+          replaceRecurrence: !_unknownLegacy,
+        );
+        await _saveTags();
+        await _saveReminders();
+        await _saveAttachments(
+          tx,
+          newAttachmentBytes,
+          stagedFiles,
+          uploaded,
+          removedAttachments,
+        );
+      });
+      await ref.read(uploadAttachmentsProvider)(uploaded);
+      final discardResidue = ref.read(discardAttachmentResidueProvider);
+      for (final residue in removedAttachments) {
+        await discardResidue(residue);
+      }
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (error) {
+      await ref.read(discardStagedFilesProvider)(stagedFiles);
       debugPrint('r9 todo editor: save failed: $error');
       if (mounted) _showSnack(context, l.saveFailed);
     } finally {
@@ -819,23 +843,15 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
     final removed = _initialTagIds.difference(_tagIds);
     final added = _tagIds.difference(_initialTagIds);
     for (final tagId in removed) {
-      await ref.read(removeTagFromTodoProvider)(
-        todoId: _todo.id,
-        tagId: tagId,
-      );
+      await ref.read(removeTagFromTodoProvider)(todoId: _todo.id, tagId: tagId);
     }
     for (final tagId in added) {
-      await ref.read(addTagToTodoProvider)(
-        todoId: _todo.id,
-        tagId: tagId,
-      );
+      await ref.read(addTagToTodoProvider)(todoId: _todo.id, tagId: tagId);
     }
   }
 
   Future<void> _saveReminders() async {
-    final initialById = {
-      for (final row in _initialReminders) row.id: row,
-    };
+    final initialById = {for (final row in _initialReminders) row.id: row};
     final keptIds = {
       for (final draft in _reminders)
         if (draft.id != null) draft.id!,
@@ -864,26 +880,52 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
     }
   }
 
-  Future<void> _saveAttachments() async {
-    final keptIds = {
-      for (final draft in _attachments)
-        if (draft.id != null) draft.id!,
-    };
-    for (final row in _initialAttachments) {
-      if (!keptIds.contains(row.id)) {
-        await ref.read(deleteAttachmentProvider)(row.id);
-      }
-    }
+  /// Resolves attachments added in this session before the transaction opens,
+  /// so a missing source file fails the save while the form is still intact.
+  Future<List<List<int>>> _resolveNewAttachmentBytes() async {
+    final stage = ref.read(stageAttachmentProvider);
+    final out = <List<int>>[];
     for (final draft in _attachments) {
       if (draft.id != null) continue;
-      await ref.read(createAttachmentProvider)(
+      out.add(
+        await stage(
+          bytes: draft.bytes,
+          sourcePath: draft.sourcePath,
+          fileName: draft.fileName,
+        ),
+      );
+    }
+    return out;
+  }
+
+  Future<void> _saveAttachments(
+    RecordScope tx,
+    List<List<int>> newBytes,
+    List<String?> stagedFiles,
+    List<({int id, List<int>? bytes})> uploaded,
+    List<AttachmentResidue?> removed,
+  ) async {
+    final deleteRow = ref.read(deleteAttachmentRowProvider);
+    for (final row in _initialAttachments) {
+      final kept = _attachments.any((draft) => draft.id == row.id);
+      // The row leaves inside the transaction; its file and blob are not
+      // database writes, so the caller cleans them up after commit.
+      if (!kept) removed.add(await deleteRow(tx, row.id));
+    }
+    var index = 0;
+    for (final draft in _attachments) {
+      if (draft.id != null) continue;
+      final data = newBytes[index++];
+      final stage = await ref.read(insertAttachmentRowProvider)(
+        tx,
         parentType: 'todo',
         parentId: _todo.id,
         fileName: draft.fileName,
         mimeType: draft.mimeType,
-        bytes: draft.bytes,
-        sourcePath: draft.sourcePath,
+        data: data,
+        onFileWritten: stagedFiles.add,
       );
+      uploaded.add((id: stage.id, bytes: data));
     }
   }
 }

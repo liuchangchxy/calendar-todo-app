@@ -27,6 +27,11 @@ class R9CalendarStrings {
   String get previous => _t('上一页', 'Previous');
   String get next => _t('下一页', 'Next');
   String get pickDate => _t('选择日期', 'Select date');
+  String get retry => _t('重试', 'Retry');
+  String get loadFailed => _t(
+    '日历数据加载失败，请重试',
+    'Calendar data could not be loaded. Please retry.',
+  );
 
   String get showCalendars => _t('显示日历', 'Show calendars');
   String get calendarsShown => _t('显示日历', 'Calendars shown');

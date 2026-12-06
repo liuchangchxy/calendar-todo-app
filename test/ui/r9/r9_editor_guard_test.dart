@@ -107,7 +107,7 @@ void main() {
     tester,
   ) async {
     await pumpR9App(tester, desktop: true);
-    await tester.tap(find.text('添加待办或日程'));
+    await tester.tap(find.text('记一件事……'));
     await tester.pumpAndSettle();
 
     expect(find.text('Personal'), findsWidgets);

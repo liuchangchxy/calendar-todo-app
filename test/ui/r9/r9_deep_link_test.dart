@@ -19,6 +19,26 @@ void main() {
       return Uri.parse(location!).queryParameters;
     }
 
+    test('detail and edit links open the same live record', () {
+      expect(redirect('/todo/detail?id=7&occurrence=occ-7'), {
+        'tab': '2',
+        'open': 'todo',
+        'id': '7',
+        'occurrence': 'occ-7',
+      });
+      expect(redirect('/todo/edit?id=7'), {
+        'tab': '2',
+        'open': 'todo',
+        'id': '7',
+      });
+      expect(redirect('/event/edit?id=9&occurrenceStart=2026-01-02T09:00:00'), {
+        'tab': '1',
+        'open': 'event',
+        'id': '9',
+        'occurrenceStart': '2026-01-02T09:00:00',
+      });
+    });
+
     test('settings keeps its section', () {
       expect(redirect('/settings?section=tags'), {
         'open': 'settings',

@@ -1,11 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Value;
+import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/local/database/app_database.dart';
 import '../../../domain/models/calendar_event_adapter.dart';
+import '../../../domain/providers/action_projection_provider.dart';
 import '../../../domain/providers/calendar_view_provider.dart';
 import '../../../domain/providers/database_provider.dart';
 import '../../../domain/providers/events_provider.dart';
@@ -54,13 +56,37 @@ class CalendarPage extends ConsumerWidget {
     final rangeEnd = r9AddDays(days.last, 1);
     final rangeKey = r9RangeKey(rangeStart, rangeEnd);
 
-    final eventRows =
-        ref.watch(eventCandidatesInDateRangeProvider(rangeKey)).valueOrNull ??
-        const <Event>[];
+    final eventAsync = ref.watch(eventCandidatesInDateRangeProvider(rangeKey));
+    final allocationAsync = ref.watch(
+      taskAllocationsInDateRangeProvider(rangeKey),
+    );
+    final todoAsync = ref.watch(pendingTodosProvider);
+    final instanceStateAsync = ref.watch(actionTaskInstanceStatesProvider);
+    // A failed query is not an empty calendar. Keep the real error visible
+    // with a retry instead of drawing a clean page that is quietly wrong.
+    final loadError =
+        eventAsync.error ??
+        allocationAsync.error ??
+        todoAsync.error ??
+        instanceStateAsync.error;
+    if (loadError != null) {
+      return _CalendarLoadError(
+        message: strings.loadFailed,
+        retryLabel: strings.retry,
+        onRetry: () {
+          ref.invalidate(eventCandidatesInDateRangeProvider(rangeKey));
+          ref.invalidate(taskAllocationsInDateRangeProvider(rangeKey));
+          ref.invalidate(pendingTodosProvider);
+          ref.invalidate(actionTaskInstanceStatesProvider);
+        },
+      );
+    }
+    final eventRows = eventAsync.valueOrNull ?? const <Event>[];
     final allocationRows =
-        ref.watch(taskAllocationsInDateRangeProvider(rangeKey)).valueOrNull ??
-        const <TaskAllocationCalendarItem>[];
-    final todos = ref.watch(pendingTodosProvider).valueOrNull ?? const <Todo>[];
+        allocationAsync.valueOrNull ?? const <TaskAllocationCalendarItem>[];
+    final todos = todoAsync.valueOrNull ?? const <Todo>[];
+    final instanceStates =
+        instanceStateAsync.valueOrNull ?? const <TaskInstanceState>[];
     final events = r9ExpandEvents(
       eventRows,
       rangeStart,
@@ -74,6 +100,7 @@ class CalendarPage extends ConsumerWidget {
       events: events,
       allocations: allocationRows,
       todos: todos,
+      instanceStates: instanceStates,
       hidden: hidden,
       rangeStart: rangeStart,
       rangeEnd: rangeEnd,
@@ -96,15 +123,14 @@ class CalendarPage extends ConsumerWidget {
 
     void openSlot(DateTime day, DateTime start, DateTime end) =>
         _showSlotActions(context, ref, day, start, end, strings);
-    Future<void> drop(Object data, DateTime day, int minute) =>
-        _handleDrop(
-          context: context,
-          ref: ref,
-          data: data,
-          day: day,
-          minute: minute,
-          strings: strings,
-        );
+    Future<void> drop(Object data, DateTime day, int minute) => _handleDrop(
+      context: context,
+      ref: ref,
+      data: data,
+      day: day,
+      minute: minute,
+      strings: strings,
+    );
     Future<void> resize(_GridSegment segment, DateTime day, int endMin) =>
         _handleResize(
           context: context,
@@ -520,9 +546,9 @@ class CalendarPage extends ConsumerWidget {
                       label: strings.done,
                       variant: R9ButtonVariant.primary,
                       onPressed: () {
-                        ref
-                            .read(hiddenCalendarIdsProvider.notifier)
-                            .replace({...draft});
+                        ref.read(hiddenCalendarIdsProvider.notifier).replace({
+                          ...draft,
+                        });
                         Navigator.of(sheetContext).pop();
                       },
                     ),
@@ -970,11 +996,7 @@ class CalendarPage extends ConsumerWidget {
     final end = start.add(const Duration(hours: 1));
     String? occurrenceId;
     if (r9TodoRecurring(todo)) {
-      final occurrence = await showR9OccurrencePicker(
-        context,
-        ref,
-        todo: todo,
-      );
+      final occurrence = await showR9OccurrencePicker(context, ref, todo: todo);
       if (occurrence == null || !context.mounted) return;
       occurrenceId = occurrence.occurrenceId;
     }
@@ -1071,7 +1093,9 @@ class CalendarPage extends ConsumerWidget {
         return;
       }
       if (!newEnd.isAfter(startAt.add(const Duration(minutes: 15)))) {
-        messenger?.showSnackBar(SnackBar(content: Text(strings.resizeTooShort)));
+        messenger?.showSnackBar(
+          SnackBar(content: Text(strings.resizeTooShort)),
+        );
         return;
       }
       final previousEnd = item.allocation.endAt;
@@ -1407,6 +1431,42 @@ class _CalendarHeader extends StatelessWidget {
   }
 }
 
+class _CalendarLoadError extends StatelessWidget {
+  const _CalendarLoadError({
+    required this.message,
+    required this.retryLabel,
+    required this.onRetry,
+  });
+
+  final String message;
+  final String retryLabel;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.cloud_off_outlined, size: 28, color: ds.muted),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: R9Type.body.copyWith(color: ds.muted),
+            ),
+            const SizedBox(height: 16),
+            TextButton(onPressed: onRetry, child: Text(retryLabel)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _CalendarModel {
   const _CalendarModel._(this.byDay);
 
@@ -1420,12 +1480,14 @@ class _CalendarModel {
     required List<CalendaEventAdapter> events,
     required List<TaskAllocationCalendarItem> allocations,
     required List<Todo> todos,
+    required List<TaskInstanceState> instanceStates,
     required Set<int> hidden,
     required DateTime rangeStart,
     required DateTime rangeEnd,
   }) {
     final dueByDay = _dueByDay(
       todos: todos,
+      instanceStates: instanceStates,
       hidden: hidden,
       rangeStart: rangeStart,
       rangeEnd: rangeEnd,
@@ -1465,6 +1527,7 @@ class _CalendarModel {
 
   static Map<DateTime, List<_DueItem>> _dueByDay({
     required List<Todo> todos,
+    required List<TaskInstanceState> instanceStates,
     required Set<int> hidden,
     required DateTime rangeStart,
     required DateTime rangeEnd,
@@ -1474,6 +1537,15 @@ class _CalendarModel {
       final key = r9Day(day);
       if (key.isBefore(rangeStart) || !key.isBefore(rangeEnd)) return;
       out.putIfAbsent(key, () => []).add(item);
+    }
+
+    TaskInstanceState? stateFor(Todo todo, String occurrenceId) {
+      for (final state in instanceStates) {
+        if (state.occurrenceId != occurrenceId) continue;
+        if (todo.syncId != null && state.todoSyncId != todo.syncId) continue;
+        return state;
+      }
+      return null;
     }
 
     for (final todo in todos) {
@@ -1490,7 +1562,6 @@ class _CalendarModel {
         );
         continue;
       }
-      var expanded = false;
       try {
         final expansion = expandTodoOccurrences(
           todo,
@@ -1499,37 +1570,47 @@ class _CalendarModel {
           maxOccurrences: 64,
         );
         if (expansion.status == TodoOccurrenceExpansionStatus.expanded) {
-          expanded = true;
           for (final occurrence in expansion.occurrences) {
-            final instant = r9OccurrenceTime(occurrence);
+            // A completed or skipped instance is not a pending deadline; the
+            // calendar must read the same sparse state Today does.
+            final state = stateFor(todo, occurrence.occurrenceId);
+            if (state?.status == 'completed' || state?.status == 'skipped') {
+              continue;
+            }
+            final nominal = occurrence.nominalAnchor;
+            if (nominal is LocalDate) {
+              // DATE recurrence has no instant; its real day is the nominal
+              // civil date. Skipping it dropped every date-only series.
+              add(
+                DateTime(nominal.year, nominal.month, nominal.day),
+                _DueItem(
+                  todo: todo,
+                  occurrenceId: occurrence.occurrenceId,
+                  at: DateTime(nominal.year, nominal.month, nominal.day),
+                  hasTime: false,
+                ),
+              );
+              continue;
+            }
+            final instant = occurrence.resolvedStartInstant;
             if (instant == null) continue;
+            final local = instant.toLocal();
+            // The instance carries its own instant. Rebuilding a clock from
+            // the series' original hour would break a zone or DST change.
             add(
-              instant,
+              local,
               _DueItem(
                 todo: todo,
                 occurrenceId: occurrence.occurrenceId,
-                at: hasTime
-                    ? DateTime(
-                        instant.year,
-                        instant.month,
-                        instant.day,
-                        due.hour,
-                        due.minute,
-                      )
-                    : r9Day(instant),
+                at: hasTime ? local : r9Day(local),
                 hasTime: hasTime,
               ),
             );
           }
         }
       } catch (_) {
-        // A malformed rule must not take the calendar down.
-      }
-      if (!expanded) {
-        add(
-          due,
-          _DueItem(todo: todo, occurrenceId: null, at: due, hasTime: hasTime),
-        );
+        // A malformed rule must not take the calendar down. It also must not
+        // be shown as a gap-free ordinary deadline that has no instance.
       }
     }
     return out;
@@ -2136,7 +2217,9 @@ class _MonthTextEntry extends StatelessWidget {
     // clock is never squeezed into a fixed column (it used to clip to "12:0").
     final isDue = entry.kind == _MonthEntryKind.due;
     final isAllocation = entry.kind == _MonthEntryKind.allocation;
-    final text = entry.time.isEmpty ? entry.title : '${entry.time} ${entry.title}';
+    final text = entry.time.isEmpty
+        ? entry.title
+        : '${entry.time} ${entry.title}';
     final color = entry.overdue
         ? ds.danger
         : isDue
@@ -2907,7 +2990,8 @@ class _DayColumn extends StatelessWidget {
         }
       },
     );
-    final resizable = segment.event == null ||
+    final resizable =
+        segment.event == null ||
         (segment.event!.rrule == null || segment.event!.rrule!.isEmpty);
     final withHandle = resizable
         ? Stack(

@@ -892,24 +892,16 @@ class _TodoDetailBody extends ConsumerWidget {
     TaskAllocation plan,
   ) async {
     final l = R9EditorStrings.of(context);
-    final startAt = plan.startAt;
-    final endAt = plan.endAt;
-    final occurrence = plan.occurrenceId;
     try {
       await ref.read(cancelTaskAllocationProvider)(plan.id);
       if (!context.mounted) return;
+      // Undo restores the same row — id, sync identity and occurrence — not
+      // a look-alike block with a fresh id.
       _showUndoSnack(
         context,
         l.planCancelled,
         l.undo,
-        () => unawaited(
-          ref.read(createTaskAllocationProvider)(
-            todoId: todo.id,
-            startAt: startAt,
-            endAt: endAt,
-            occurrenceId: occurrence,
-          ),
-        ),
+        () => unawaited(ref.read(restoreTaskAllocationProvider)(plan.id)),
       );
     } catch (error) {
       debugPrint('r9 detail: cancel plan failed: $error');

@@ -26,7 +26,7 @@ String? _legacyRedirect(Uri uri) {
   }
 
   if (path == '/quick-add') return null;
-  if (path == '/todo/detail') {
+  if (path == '/todo/detail' || path == '/todo/edit') {
     final id = query['id'];
     return withQuery('/', {
       'tab': '2',
@@ -35,7 +35,7 @@ String? _legacyRedirect(Uri uri) {
       if (query['occurrence'] != null) 'occurrence': query['occurrence']!,
     });
   }
-  if (path == '/event/detail') {
+  if (path == '/event/detail' || path == '/event/edit') {
     final id = query['id'];
     return withQuery('/', {
       'tab': '1',

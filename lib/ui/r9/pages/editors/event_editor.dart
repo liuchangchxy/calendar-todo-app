@@ -130,7 +130,8 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final l = R9EditorStrings.of(context);
-    final desktop = MediaQuery.sizeOf(context).width >= R9Size.desktopBreakpoint;
+    final desktop =
+        MediaQuery.sizeOf(context).width >= R9Size.desktopBreakpoint;
     final body = _loading
         ? const Center(child: CircularProgressIndicator())
         : _loadError != null
@@ -192,7 +193,8 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
         _event.seriesStart.millisecondsSinceEpoch) {
       return true;
     }
-    if (_end.millisecondsSinceEpoch != _event.seriesEnd.millisecondsSinceEpoch) {
+    if (_end.millisecondsSinceEpoch !=
+        _event.seriesEnd.millisecondsSinceEpoch) {
       return true;
     }
     if (!_repeatUnsupported && !_sameRepeat(_initialRepeat, _repeat)) {
@@ -267,7 +269,8 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
           _start.millisecondsSinceEpoch ==
           _event.seriesStart.millisecondsSinceEpoch;
       final endUntouched =
-          _end.millisecondsSinceEpoch == _event.seriesEnd.millisecondsSinceEpoch;
+          _end.millisecondsSinceEpoch ==
+          _event.seriesEnd.millisecondsSinceEpoch;
       final rawStart = result['start'];
       final rawEnd = result['end'];
       setState(() {
@@ -364,7 +367,8 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
               ),
               _EditorField(
                 label: l.startDate,
-                value: '${l.monthDay(_displayStart)} ${l.weekday(_displayStart)}',
+                value:
+                    '${l.monthDay(_displayStart)} ${l.weekday(_displayStart)}',
                 icon: Icons.event_outlined,
                 onTap: _pickTimeRange,
               ),
@@ -398,7 +402,9 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
                 label: l.repeat,
                 value: _repeatUnsupported
                     ? l.repeats
-                    : l.repeatSummary(_previewRule.isEmpty ? null : _previewRule),
+                    : l.repeatSummary(
+                        _previewRule.isEmpty ? null : _previewRule,
+                      ),
                 icon: Icons.repeat,
                 onTap: _repeatUnsupported ? null : _pickRepeat,
               ),
@@ -439,11 +445,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
                     style: R9Type.fieldValue.copyWith(color: ds.ink2),
                   ),
                   const Spacer(),
-                  R9Button(
-                    label: l.add,
-                    small: true,
-                    onPressed: _pickTags,
-                  ),
+                  R9Button(label: l.add, small: true, onPressed: _pickTags),
                 ],
               ),
               const SizedBox(height: 8),
@@ -498,7 +500,8 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
               ),
             ],
           ),
-          if (widget.occurrenceStart != null) _EditorNote(l.eventOccurrenceNote)
+          if (widget.occurrenceStart != null)
+            _EditorNote(l.eventOccurrenceNote)
           else if ((_event.rrule ?? '').isNotEmpty)
             _EditorNote(l.eventSeriesNote),
           const SizedBox(height: 8),
@@ -576,11 +579,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   }
 
   Future<void> _pickTags() async {
-    final picked = await showR9TagEditor(
-      context,
-      ref,
-      initial: _tagIds,
-    );
+    final picked = await showR9TagEditor(context, ref, initial: _tagIds);
     if (picked == null || !mounted) return;
     setState(() => _tagIds = picked);
   }
@@ -623,8 +622,14 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
       return;
     }
     setState(() => _saving = true);
+    final stagedFiles = <String?>[];
+    final uploaded = <({int id, List<int>? bytes})>[];
+    final removedAttachments = <AttachmentResidue?>[];
     try {
-      final rawRule = _repeatUnsupported
+      final repeatChanged = !_sameRepeat(_initialRepeat, _repeat);
+      // An untouched rule is written back verbatim; rebuilding it would
+      // rewrite a specific UNTIL and drop parts the editor never expressed.
+      final rawRule = _repeatUnsupported || !repeatChanged
           ? _event.rrule
           : _repeat.toRrule(
               valueType: _allDay
@@ -634,26 +639,45 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
             );
       final notes = _notes.text.trim();
       final location = _location.text.trim();
-      await ref.read(updateEventProvider)(
-        _event.drifId,
-        EventsCompanion(
-          summary: Value(title),
-          description: Value(notes.isEmpty ? null : notes),
-          location: Value(location.isEmpty ? null : location),
-          calendarId: Value(_calendarId),
-          startDt: Value(normalizedStart),
-          endDt: Value(normalizedEnd),
-          isAllDay: Value(_allDay),
-          rrule: Value(rawRule),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
-      await _saveTags();
-      await _saveReminders();
-      await _saveAttachments();
+      final newAttachmentBytes = await _resolveNewAttachmentBytes();
+      final db = ref.read(databaseProvider);
+      // One transaction owns the series row and every association, so a
+      // failed write cannot leave tags or reminders attached to an edit that
+      // never landed.
+      await RecordScope.run(db, (tx) async {
+        await ref.read(updateEventProvider)(
+          _event.drifId,
+          EventsCompanion(
+            summary: Value(title),
+            description: Value(notes.isEmpty ? null : notes),
+            location: Value(location.isEmpty ? null : location),
+            calendarId: Value(_calendarId),
+            startDt: Value(normalizedStart),
+            endDt: Value(normalizedEnd),
+            isAllDay: Value(_allDay),
+            rrule: Value(rawRule),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+        await _saveTags();
+        await _saveReminders();
+        await _saveAttachments(
+          tx,
+          newAttachmentBytes,
+          stagedFiles,
+          uploaded,
+          removedAttachments,
+        );
+      });
+      await ref.read(uploadAttachmentsProvider)(uploaded);
+      final discardResidue = ref.read(discardAttachmentResidueProvider);
+      for (final residue in removedAttachments) {
+        await discardResidue(residue);
+      }
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (error) {
+      await ref.read(discardStagedFilesProvider)(stagedFiles);
       debugPrint('r9 event editor: save failed: $error');
       if (mounted) _showSnack(context, l.saveFailed);
     } finally {
@@ -679,9 +703,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   }
 
   Future<void> _saveReminders() async {
-    final initialById = {
-      for (final row in _initialReminders) row.id: row,
-    };
+    final initialById = {for (final row in _initialReminders) row.id: row};
     final keptIds = {
       for (final draft in _reminders)
         if (draft.id != null) draft.id!,
@@ -710,26 +732,49 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
     }
   }
 
-  Future<void> _saveAttachments() async {
-    final keptIds = {
-      for (final draft in _attachments)
-        if (draft.id != null) draft.id!,
-    };
-    for (final row in _initialAttachments) {
-      if (!keptIds.contains(row.id)) {
-        await ref.read(deleteAttachmentProvider)(row.id);
-      }
-    }
+  /// Resolves attachments added in this session before the transaction opens.
+  Future<List<List<int>>> _resolveNewAttachmentBytes() async {
+    final stage = ref.read(stageAttachmentProvider);
+    final out = <List<int>>[];
     for (final draft in _attachments) {
       if (draft.id != null) continue;
-      await ref.read(createAttachmentProvider)(
+      out.add(
+        await stage(
+          bytes: draft.bytes,
+          sourcePath: draft.sourcePath,
+          fileName: draft.fileName,
+        ),
+      );
+    }
+    return out;
+  }
+
+  Future<void> _saveAttachments(
+    RecordScope tx,
+    List<List<int>> newBytes,
+    List<String?> stagedFiles,
+    List<({int id, List<int>? bytes})> uploaded,
+    List<AttachmentResidue?> removed,
+  ) async {
+    final deleteRow = ref.read(deleteAttachmentRowProvider);
+    for (final row in _initialAttachments) {
+      final kept = _attachments.any((draft) => draft.id == row.id);
+      if (!kept) removed.add(await deleteRow(tx, row.id));
+    }
+    var index = 0;
+    for (final draft in _attachments) {
+      if (draft.id != null) continue;
+      final data = newBytes[index++];
+      final stage = await ref.read(insertAttachmentRowProvider)(
+        tx,
         parentType: 'event',
         parentId: _event.drifId,
         fileName: draft.fileName,
         mimeType: draft.mimeType,
-        bytes: draft.bytes,
-        sourcePath: draft.sourcePath,
+        data: data,
+        onFileWritten: stagedFiles.add,
       );
+      uploaded.add((id: stage.id, bytes: data));
     }
   }
 }

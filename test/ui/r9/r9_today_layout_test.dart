@@ -1,4 +1,5 @@
 import 'package:dayspark/data/local/database/app_database.dart';
+import 'package:dayspark/ui/r9/pages/composer.dart';
 import 'package:dayspark/ui/r9/pages/today_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,4 +70,23 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(TodayPage), findsOneWidget);
   });
+
+  r9TestWidgets(
+    'the phone opens one composer: the sheet, not a copy behind it',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await pumpR9App(tester, locale: const Locale('zh'));
+      await tester.tap(find.text('记一件事……'));
+      await tester.pumpAndSettle();
+
+      // The workspace slot keeps the bar; the shell draws the sheet. Rendering
+      // the inline card from the slot as well put a second composer behind the
+      // sheet.
+      expect(find.byType(R9ComposerSurface), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

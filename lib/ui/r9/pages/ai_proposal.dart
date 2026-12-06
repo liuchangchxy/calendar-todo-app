@@ -12,6 +12,7 @@ import '../../../domain/providers/events_provider.dart';
 import '../../../domain/providers/reminders_provider.dart';
 import '../../../domain/providers/task_allocations_provider.dart';
 import '../../../domain/providers/todos_provider.dart';
+import '../../../domain/records/record_scope.dart';
 import '../../../domain/utils/r9_nlp.dart';
 import '../../../l10n/r9_ai_strings.dart';
 import '../../../l10n/r9_strings.dart';
@@ -179,6 +180,7 @@ class R9ProposalRecord {
     this.applied = false,
     this.undone = false,
     this.undoSnapshot = const [],
+    this.identity,
   });
 
   final String id;
@@ -187,6 +189,11 @@ class R9ProposalRecord {
   final DateTime at;
   bool applied;
   bool undone;
+
+  /// The data identity the proposal wrote into. Local row ids are reused
+  /// across accounts and restores, so an undo from another identity must be
+  /// refused instead of deleting a same-numbered row in a different dataset.
+  final String? identity;
 
   /// What the apply actually wrote, so Undo can verify and then remove it.
   List<R9UndoEntry> undoSnapshot;
@@ -202,6 +209,7 @@ class R9ProposalRecord {
     'applied': applied,
     'undone': undone,
     'undoSnapshot': [for (final entry in undoSnapshot) entry.toJson()],
+    'identity': identity,
   };
 
   static R9ProposalRecord fromJson(Map<String, dynamic> json) =>
@@ -220,6 +228,7 @@ class R9ProposalRecord {
               in (json['undoSnapshot'] as List<dynamic>? ?? const []))
             R9UndoEntry.fromJson(entry as Map<String, dynamic>),
         ],
+        identity: json['identity'] as String?,
       );
 }
 
@@ -680,6 +689,7 @@ class R9ProposalApplier {
     final s = r9s;
     final changes = <R9UndoEntry>[];
     final failures = <String>[];
+    final identity = await _proposalDataIdentity();
     final createTodo = _ref.read(createTodoProvider);
     final createEvent = _ref.read(createEventProvider);
     final createAllocation = _ref.read(createTaskAllocationProvider);
@@ -886,6 +896,7 @@ class R9ProposalApplier {
       at: DateTime.now(),
       applied: changes.isNotEmpty,
       undoSnapshot: changes,
+      identity: identity,
     );
     if (changes.isNotEmpty) {
       _ref.read(r9AiProposalsProvider.notifier).add(record);
@@ -929,6 +940,24 @@ class R9ProposalApplier {
 /// Undo one applied proposal. It first proves nothing it created was touched
 /// afterwards; if anything was, the undo is refused with the reason rather than
 /// deleting later work (U46).
+class _UndoTouched implements Exception {
+  const _UndoTouched();
+}
+
+Future<String> _proposalDataIdentity() async {
+  final prefs = await SharedPreferences.getInstance();
+  return prefs.getString('last_sync_identity') ?? 'local';
+}
+
+/// Undo one applied proposal. It first proves nothing it created was touched
+/// afterwards; if anything was, the undo is refused with the reason rather than
+/// deleting later work (U46).
+///
+/// Validation and deletion share one transaction: a row cannot change between
+/// the proof and the delete, so a concurrent edit in this session cannot slip
+/// through the check. The record's data identity is checked first — local ids
+/// are reused across accounts and restores, and the same number in another
+/// dataset is a different record.
 Future<R9UndoOutcome> undoProposal(
   WidgetRef ref,
   R9ProposalRecord record,
@@ -937,87 +966,146 @@ Future<R9UndoOutcome> undoProposal(
   final notifier = ref.read(r9AiProposalsProvider.notifier);
   final current = notifier.byId(record.id);
   if (current == null) return R9UndoOutcome.recordGone;
+  final identity = await _proposalDataIdentity();
+  if (current.identity != identity) return R9UndoOutcome.identityChanged;
   final db = ref.read(databaseProvider);
   final deleteTodo = ref.read(deleteTodoProvider);
   final deleteEvent = ref.read(deleteEventProvider);
   final cancelAllocation = ref.read(cancelTaskAllocationProvider);
   final deleteReminder = ref.read(deleteReminderProvider);
+  // Reminders the proposal itself wrote belong to the undo, not to later work.
+  final proposalReminderIds = <int>{
+    for (final entry in current.undoSnapshot)
+      if (entry.kind == R9ProposalKind.reminder) entry.recordId,
+  };
 
-  for (final entry in current.undoSnapshot) {
-    switch (entry.kind) {
-      case R9ProposalKind.todo:
-        final row = await (db.select(
-          db.todos,
-        )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
-        if (row == null) break;
-        // Any later edit — title, deadline, calendar, status — invalidates the
-        // signature. Child rows and plans are checked separately below.
-        if (entry.fingerprint != null &&
-            R9RowFingerprint.todo(row) != entry.fingerprint) {
-          return R9UndoOutcome.touched;
+  try {
+    await RecordScope.run(db, (tx) async {
+      for (final entry in current.undoSnapshot) {
+        switch (entry.kind) {
+          case R9ProposalKind.todo:
+            final row = await (db.select(
+              db.todos,
+            )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
+            if (row == null) break;
+            // Any later edit — title, deadline, calendar, status — invalidates
+            // the signature. Child rows and plans are checked separately.
+            if (entry.fingerprint != null &&
+                R9RowFingerprint.todo(row) != entry.fingerprint) {
+              throw const _UndoTouched();
+            }
+            final children = await (db.select(
+              db.todos,
+            )..where((t) => t.parentId.equals(entry.recordId))).get();
+            final plans = await (db.select(
+              db.taskAllocations,
+            )..where((t) => t.todoId.equals(entry.recordId))).get();
+            final tags = await (db.select(
+              db.todoTags,
+            )..where((t) => t.todoId.equals(entry.recordId))).get();
+            final attachments =
+                await (db.select(db.attachments)..where(
+                      (t) =>
+                          t.parentType.equals('todo') &
+                          t.parentId.equals(entry.recordId),
+                    ))
+                    .get();
+            final reminders =
+                await (db.select(db.reminders)..where(
+                      (t) =>
+                          t.parentType.equals('todo') &
+                          t.parentId.equals(entry.recordId),
+                    ))
+                    .get();
+            if (children.isNotEmpty ||
+                plans.isNotEmpty ||
+                tags.isNotEmpty ||
+                attachments.isNotEmpty ||
+                reminders.any(
+                  (reminder) => !proposalReminderIds.contains(reminder.id),
+                ) ||
+                row.status != 'NEEDS-ACTION' ||
+                row.description != null) {
+              throw const _UndoTouched();
+            }
+          case R9ProposalKind.event:
+            final row = await (db.select(
+              db.events,
+            )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
+            if (row == null) break;
+            if (entry.fingerprint != null &&
+                R9RowFingerprint.event(row) != entry.fingerprint) {
+              throw const _UndoTouched();
+            }
+            final tags = await (db.select(
+              db.eventTags,
+            )..where((t) => t.eventId.equals(entry.recordId))).get();
+            final attachments =
+                await (db.select(db.attachments)..where(
+                      (t) =>
+                          t.parentType.equals('event') &
+                          t.parentId.equals(entry.recordId),
+                    ))
+                    .get();
+            final reminders =
+                await (db.select(db.reminders)..where(
+                      (t) =>
+                          t.parentType.equals('event') &
+                          t.parentId.equals(entry.recordId),
+                    ))
+                    .get();
+            if (tags.isNotEmpty ||
+                attachments.isNotEmpty ||
+                reminders.any(
+                  (reminder) => !proposalReminderIds.contains(reminder.id),
+                ) ||
+                row.description != null) {
+              throw const _UndoTouched();
+            }
+          case R9ProposalKind.allocation:
+            final row = await (db.select(
+              db.taskAllocations,
+            )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
+            if (row == null) break;
+            if (entry.fingerprint != null &&
+                R9RowFingerprint.allocation(row) != entry.fingerprint) {
+              throw const _UndoTouched();
+            }
+            if (row.state != 'active') throw const _UndoTouched();
+          case R9ProposalKind.reminder:
+            final row = await (db.select(
+              db.reminders,
+            )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
+            if (row == null) break;
+            if (entry.fingerprint != null &&
+                R9RowFingerprint.reminder(row) != entry.fingerprint) {
+              throw const _UndoTouched();
+            }
+            if (row.isTriggered) throw const _UndoTouched();
+          case R9ProposalKind.warn:
+            break;
         }
-        // Any child, plan or later edit makes the undo unsafe.
-        final children = await (db.select(
-          db.todos,
-        )..where((t) => t.parentId.equals(entry.recordId))).get();
-        final plans = await (db.select(
-          db.taskAllocations,
-        )..where((t) => t.todoId.equals(entry.recordId))).get();
-        if (children.isNotEmpty ||
-            plans.isNotEmpty ||
-            row.status != 'NEEDS-ACTION' ||
-            row.description != null) {
-          return R9UndoOutcome.touched;
+      }
+
+      for (final entry in current.undoSnapshot) {
+        switch (entry.kind) {
+          case R9ProposalKind.todo:
+            await deleteTodo(entry.recordId);
+          case R9ProposalKind.event:
+            await deleteEvent(entry.recordId);
+          case R9ProposalKind.allocation:
+            await cancelAllocation(entry.recordId);
+          case R9ProposalKind.reminder:
+            await deleteReminder(entry.recordId);
+          case R9ProposalKind.warn:
+            break;
         }
-      case R9ProposalKind.event:
-        final row = await (db.select(
-          db.events,
-        )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
-        if (row == null) break;
-        if (entry.fingerprint != null &&
-            R9RowFingerprint.event(row) != entry.fingerprint) {
-          return R9UndoOutcome.touched;
-        }
-        if (row.description != null) return R9UndoOutcome.touched;
-      case R9ProposalKind.allocation:
-        final row = await (db.select(
-          db.taskAllocations,
-        )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
-        if (row == null) break;
-        if (entry.fingerprint != null &&
-            R9RowFingerprint.allocation(row) != entry.fingerprint) {
-          return R9UndoOutcome.touched;
-        }
-        if (row.state != 'active') return R9UndoOutcome.touched;
-      case R9ProposalKind.reminder:
-        final row = await (db.select(
-          db.reminders,
-        )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
-        if (row == null) break;
-        if (entry.fingerprint != null &&
-            R9RowFingerprint.reminder(row) != entry.fingerprint) {
-          return R9UndoOutcome.touched;
-        }
-        if (row.isTriggered) return R9UndoOutcome.touched;
-      case R9ProposalKind.warn:
-        break;
-    }
+      }
+    });
+  } on _UndoTouched {
+    return R9UndoOutcome.touched;
   }
 
-  for (final entry in current.undoSnapshot) {
-    switch (entry.kind) {
-      case R9ProposalKind.todo:
-        await deleteTodo(entry.recordId);
-      case R9ProposalKind.event:
-        await deleteEvent(entry.recordId);
-      case R9ProposalKind.allocation:
-        await cancelAllocation(entry.recordId);
-      case R9ProposalKind.reminder:
-        await deleteReminder(entry.recordId);
-      case R9ProposalKind.warn:
-        break;
-    }
-  }
   for (final item in current.items) {
     if (item.status == R9ProposalStatus.applied) {
       item.status = R9ProposalStatus.revoked;
@@ -1034,7 +1122,7 @@ Future<R9UndoOutcome> undoProposal(
   return R9UndoOutcome.done;
 }
 
-enum R9UndoOutcome { done, touched, recordGone }
+enum R9UndoOutcome { done, touched, recordGone, identityChanged }
 
 final r9ProposalApplierProvider = Provider<R9ProposalApplier>(
   (ref) => R9ProposalApplier(ref),

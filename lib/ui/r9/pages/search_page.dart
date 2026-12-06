@@ -323,6 +323,7 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
         : ref.watch(searchSessionProvider(query));
     final results = async?.valueOrNull;
     final loading = async != null && async.isLoading && results == null;
+    final failed = async?.hasError ?? false;
     final items = query.isEmpty ? const <_SearchItem>[] : _items();
 
     final body = _resultsBody(
@@ -330,6 +331,8 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
       query: query,
       results: results,
       loading: loading,
+      failed: failed,
+      onRetry: () => ref.invalidate(searchSessionProvider(query)),
       items: items,
       selected: search.selected,
     );
@@ -532,6 +535,8 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
     required String query,
     required SearchResults? results,
     required bool loading,
+    required bool failed,
+    required VoidCallback onRetry,
     required List<_SearchItem> items,
     required int selected,
   }) {
@@ -546,6 +551,29 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
             style: R9Type.meta.copyWith(color: ds.muted),
           ),
         ),
+      );
+    }
+    // A failed query is not "nothing found": it must not invite the user to
+    // create a duplicate of something that already exists.
+    if (failed) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(20, 26, 20, 22),
+        children: [
+          Text(
+            r9s.searchFailed,
+            style: R9Type.sectionTitle.copyWith(fontSize: 14, color: ds.ink),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            r9s.searchFailedBody,
+            style: R9Type.body.copyWith(fontSize: 12, color: ds.muted),
+          ),
+          const SizedBox(height: 14),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: R9Button(label: r9s.retry, onPressed: onRetry),
+          ),
+        ],
       );
     }
     if (results == null || results.isEmpty) {

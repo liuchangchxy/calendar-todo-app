@@ -33,7 +33,7 @@ void main() {
   ) async {
     final db = await pumpR9App(tester, locale: const Locale('en'));
 
-    await tester.tap(find.text('Add a to-do or event'));
+    await tester.tap(find.text('Jot something down…'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).first, 'Buy milk');

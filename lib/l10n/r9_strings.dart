@@ -39,7 +39,7 @@ class R9Strings {
   String get moveToTrash => zh ? '移到回收站' : 'Move to trash';
   String get overdueNoTimeline => zh ? '逾期 · 不占时间轴' : 'Overdue · off timeline';
   String get dueNoTimeline => zh ? '截止 · 不占时间轴' : 'Due · off timeline';
-  String get addTodoOrEvent => zh ? '添加待办或日程' : 'Add a to-do or event';
+  String get addTodoOrEvent => zh ? '记一件事……' : 'Jot something down…';
   String get addEventOrTodo => zh ? '添加日程或待办' : 'Add an event or to-do';
   String complete(String summary) =>
       zh ? '完成 $summary' : 'Complete $summary';
@@ -140,6 +140,8 @@ class R9Strings {
       zh ? '完成状态没有写入，请重试' : 'Completion could not be saved. Retry.';
   String movedToTrash(String summary) =>
       zh ? '已移到回收站：$summary' : 'Moved to trash: $summary';
+  String skippedInstance(String summary) =>
+      zh ? '已跳过本次：$summary' : 'Skipped this instance: $summary';
   String unplannedDoor(int count) => zh
       ? '还有 $count 个未安排待办'
       : '$count unscheduled to-dos waiting';
@@ -379,6 +381,12 @@ class R9Strings {
   String get badgeRecurringEvent => zh ? '重复日程' : 'Repeating event';
   String get badgeDone => zh ? '已完成' : 'Done';
   String get searchLoading => zh ? '正在搜索…' : 'Searching…';
+  String get searchFailed => zh
+      ? '搜索没有完成，请重试'
+      : 'The search could not finish. Please retry.';
+  String get searchFailedBody => zh
+      ? '这不是“没有结果”。数据仍在，只是这次查询失败了。'
+      : 'This is not “no results”. The data is still there — this query failed.';
 
   // ── AI ───────────────────────────────────────────────────────────────────
   String get openAiCompatible =>

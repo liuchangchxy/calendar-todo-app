@@ -168,6 +168,14 @@ class R9RepeatDraft {
     final interval = int.tryParse(parts['INTERVAL'] ?? '1') ?? 1;
     final weekdays = <int>{};
     final byDay = parts['BYDAY'];
+    // BYDAY is only expressible on a weekly rule. Keeping it for DAILY,
+    // MONTHLY or YEARLY would silently drop a valid part on save, so the raw
+    // rule is preserved instead of being "edited" into something else.
+    if (byDay != null &&
+        byDay.isNotEmpty &&
+        frequency != R9RepeatFrequency.weekly) {
+      return R9RepeatDraft(unsupportedRule: rrule);
+    }
     if (byDay != null && byDay.isNotEmpty) {
       for (final token in byDay.split(',')) {
         final code = token.replaceAll(RegExp(r'^[-+]?\d+'), '');

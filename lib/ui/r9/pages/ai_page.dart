@@ -133,6 +133,7 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
       R9UndoOutcome.done => r9s.aiUndone,
       R9UndoOutcome.touched => r9s.aiUndoTouched,
       R9UndoOutcome.recordGone => r9s.aiUndoGone,
+      R9UndoOutcome.identityChanged => r9s.aiUndoIdentityChanged,
     };
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()

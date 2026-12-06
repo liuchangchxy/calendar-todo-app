@@ -127,6 +127,9 @@ extension R9AiStrings on R9Strings {
       : 'The proposal’s output has been edited since; undoing would overwrite newer work, so it is no longer available';
   String get aiUndoGone =>
       zh ? '对应记录已不在最近历史中' : 'That record has left the recent history';
+  String get aiUndoIdentityChanged => zh
+      ? '数据身份已经变化，这条历史不再对应当前数据，撤销已阻止'
+      : 'The data identity has changed, so this entry no longer belongs to the current data. Undo was blocked.';
   String get aiUnnamed => zh ? '未命名事项' : 'Untitled';
   String get aiKindEvent => zh ? '日程' : 'Event';
   String get aiKindTodoDue => zh ? '待办·截止' : 'To-do · due';

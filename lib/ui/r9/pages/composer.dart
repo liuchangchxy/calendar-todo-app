@@ -12,6 +12,7 @@ import '../../../domain/providers/reminders_provider.dart';
 import '../../../domain/providers/tags_provider.dart';
 import '../../../domain/providers/task_allocations_provider.dart';
 import '../../../domain/providers/todos_provider.dart';
+import '../../../domain/records/record_scope.dart';
 import '../../../domain/records/todo_recurrence.dart';
 import '../../../domain/utils/due_semantics.dart';
 import '../../../domain/utils/r9_nlp.dart';
@@ -172,7 +173,6 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
   }
 
   Widget _head(BuildContext context, R9ComposerDraft draft) {
-    final ds = context.r9;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         widget.mobile ? 16 : 12,
@@ -195,8 +195,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
             icon: draft.more ? Icons.keyboard_arrow_up : Icons.more_horiz,
             iconSize: 15,
             tooltip: draft.more ? r9s.fewerFields : r9s.moreFields,
-            onPressed: () =>
-                _notifier.update((d) => d.copyWith(more: !d.more)),
+            onPressed: () => _notifier.update((d) => d.copyWith(more: !d.more)),
           ),
           R9IconButton(
             icon: Icons.keyboard_arrow_down,
@@ -210,15 +209,6 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
             tooltip: r9s.discardDraftAction,
             onPressed: () => _confirmDiscard(context),
           ),
-          if (!widget.mobile) const SizedBox(width: 2),
-          if (widget.mobile)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: Text(
-                draft.isTodo ? r9s.todo : r9s.event,
-                style: R9Type.micro.copyWith(color: ds.faint),
-              ),
-            ),
         ],
       ),
     );
@@ -227,7 +217,12 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
   Widget _titleField(BuildContext context, R9ComposerDraft draft) {
     final ds = context.r9;
     return Padding(
-      padding: EdgeInsets.fromLTRB(widget.mobile ? 16 : 12, 2, widget.mobile ? 16 : 12, 6),
+      padding: EdgeInsets.fromLTRB(
+        widget.mobile ? 16 : 12,
+        2,
+        widget.mobile ? 16 : 12,
+        6,
+      ),
       child: TextField(
         controller: _title,
         focusNode: _titleFocus,
@@ -312,15 +307,14 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
   ) {
     final ds = context.r9;
     final text = switch (suggestion.action) {
-      R9SuggestionAction.due => suggestion.replace
-          ? r9s.nlpReplaceDue(label)
-          : r9s.nlpSetDue(label),
-      R9SuggestionAction.plan => suggestion.replace
-          ? r9s.nlpReplacePlan(label)
-          : r9s.nlpSetPlan(label),
-      R9SuggestionAction.eventTime => suggestion.replace
-          ? r9s.nlpReplaceEventTime(label)
-          : r9s.nlpSetEventTime(label),
+      R9SuggestionAction.due =>
+        suggestion.replace ? r9s.nlpReplaceDue(label) : r9s.nlpSetDue(label),
+      R9SuggestionAction.plan =>
+        suggestion.replace ? r9s.nlpReplacePlan(label) : r9s.nlpSetPlan(label),
+      R9SuggestionAction.eventTime =>
+        suggestion.replace
+            ? r9s.nlpReplaceEventTime(label)
+            : r9s.nlpSetEventTime(label),
       R9SuggestionAction.ignore => r9s.nlpIgnore,
     };
     return GestureDetector(
@@ -482,7 +476,9 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
 
     chips.add(
       R9Chip(
-        label: draft.tags.isEmpty ? r9s.setTags : r9s.tagCount(draft.tags.length),
+        label: draft.tags.isEmpty
+            ? r9s.setTags
+            : r9s.tagCount(draft.tags.length),
         icon: Icons.sell_outlined,
         selected: draft.tags.isNotEmpty,
         onTap: () => _pickTags(context, draft),
@@ -563,7 +559,12 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     }
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(widget.mobile ? 16 : 12, 4, widget.mobile ? 16 : 12, 8),
+      padding: EdgeInsets.fromLTRB(
+        widget.mobile ? 16 : 12,
+        4,
+        widget.mobile ? 16 : 12,
+        8,
+      ),
       child: Wrap(spacing: 6, runSpacing: 6, children: chips),
     );
   }
@@ -573,7 +574,12 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     final calendars = ref.watch(r9CalendarsProvider);
     return Container(
       margin: const EdgeInsets.only(top: 2),
-      padding: EdgeInsets.fromLTRB(widget.mobile ? 16 : 12, 8, widget.mobile ? 16 : 12, 6),
+      padding: EdgeInsets.fromLTRB(
+        widget.mobile ? 16 : 12,
+        8,
+        widget.mobile ? 16 : 12,
+        6,
+      ),
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: ds.lineSoft)),
       ),
@@ -602,9 +608,8 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
               label: r9s.priority,
               child: R9Segmented<int>(
                 value: draft.priority,
-                onChanged: (value) => _notifier.update(
-                  (d) => d.copyWith(priority: value),
-                ),
+                onChanged: (value) =>
+                    _notifier.update((d) => d.copyWith(priority: value)),
                 options: [
                   R9SegmentedOption(0, r9s.none),
                   R9SegmentedOption(1, r9s.low),
@@ -692,7 +697,9 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
         children: [
           Flexible(
             child: Text(
-              draft.isTodo ? r9s.composerTodoFootHint : r9s.composerEventFootHint,
+              draft.isTodo
+                  ? r9s.composerTodoFootHint
+                  : r9s.composerEventFootHint,
               overflow: TextOverflow.ellipsis,
               style: R9Type.hint.copyWith(color: ds.faint),
             ),
@@ -786,17 +793,16 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     final dateOnly = draft.isTodo ? !draft.dueHasTime : false;
     final result = await showR9RepeatEditor(
       context,
-      initial: R9RepeatDraft.fromRule(
-        draft.repeatRule,
-        fallbackStart: anchor,
-      ),
+      initial: R9RepeatDraft.fromRule(draft.repeatRule, fallbackStart: anchor),
       anchor: anchor,
       dateOnly: dateOnly,
       lockUnsupported: false,
     );
     if (result == null || !mounted) return;
     final rule = result.draft.toRrule(
-      valueType: dateOnly ? RecurrenceValueType.date : RecurrenceValueType.dateTime,
+      valueType: dateOnly
+          ? RecurrenceValueType.date
+          : RecurrenceValueType.dateTime,
       anchor: anchor,
     );
     _notifier.update((d) => d.copyWith(repeatRule: rule));
@@ -866,7 +872,8 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     final picked = await showR9CalendarPicker(
       context,
       ref,
-      selected: draft.calendarId ??
+      selected:
+          draft.calendarId ??
           (calendars.isEmpty ? null : _defaultCalendarId(calendars)),
     );
     if (picked == null || !mounted) return;
@@ -1019,7 +1026,8 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       return;
     }
     final calendars = ref.read(r9CalendarsProvider);
-    final calendarId = draft.calendarId ??
+    final calendarId =
+        draft.calendarId ??
         (calendars.isEmpty ? null : _defaultCalendarId(calendars));
     if (calendarId == null) {
       _toast(context, r9s.noCalendarYet);
@@ -1072,6 +1080,21 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     );
   }
 
+  /// Reads every staged attachment before the transaction opens: a source
+  /// file that has disappeared must fail the save while the draft is still
+  /// intact, never halfway through the write.
+  Future<List<List<int>>> _resolveAttachmentBytes(R9ComposerDraft draft) async {
+    final stage = ref.read(stageAttachmentProvider);
+    return [
+      for (final attachment in draft.attachments)
+        await stage(
+          bytes: attachment.bytes,
+          sourcePath: attachment.sourcePath,
+          fileName: attachment.fileName,
+        ),
+    ];
+  }
+
   Future<void> _createTodo(
     R9ComposerDraft draft,
     String title,
@@ -1082,27 +1105,52 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     final due = draft.due == null
         ? null
         : dueValueFor(draft.due, withTime: draft.dueHasTime);
-    final id = await ref.read(createTodoProvider)(
-      calendarId: calendarId,
-      summary: title,
-      priority: draft.priority,
-      status: 'NEEDS-ACTION',
-      dueDate: due,
-      dueHasTime: due == null ? null : dueKindFor(due, withTime: draft.dueHasTime),
-      description: draft.notes.trim().isEmpty ? null : draft.notes.trim(),
-      rrule: draft.repeatRule,
-      recurrenceSpec: spec,
-    );
-    await _writeAssociations(id, draft, parentType: 'todo');
+    final bytes = await _resolveAttachmentBytes(draft);
+    final stagedFiles = <String?>[];
+    final uploaded = <({int id, List<int>? bytes})>[];
+    final db = ref.read(databaseProvider);
+    late final int id;
     var planDropped = false;
-    if (draft.hasPlan) {
-      planDropped = !await _writePlan(id, draft);
+    try {
+      // §P0: one transaction owns the to-do, its tags, reminders, attachments
+      // and plan. A failure leaves none of them behind, so a retry cannot
+      // duplicate a half-written record.
+      await RecordScope.run(db, (tx) async {
+        id = await ref.read(createTodoProvider)(
+          calendarId: calendarId,
+          summary: title,
+          priority: draft.priority,
+          status: 'NEEDS-ACTION',
+          dueDate: due,
+          dueHasTime: due == null
+              ? null
+              : dueKindFor(due, withTime: draft.dueHasTime),
+          description: draft.notes.trim().isEmpty ? null : draft.notes.trim(),
+          rrule: draft.repeatRule,
+          recurrenceSpec: spec,
+        );
+        await _writeAssociations(
+          tx,
+          id,
+          draft,
+          parentType: 'todo',
+          bytes: bytes,
+          stagedFiles: stagedFiles,
+          uploaded: uploaded,
+        );
+        if (draft.hasPlan) {
+          planDropped = !await _writePlan(id, draft);
+        }
+      });
+    } catch (error) {
+      await ref.read(discardStagedFilesProvider)(stagedFiles);
+      rethrow;
     }
-    final todo = await (ref
-            .read(databaseProvider)
-            .select(ref.read(databaseProvider).todos)
-          ..where((row) => row.id.equals(id)))
-        .getSingleOrNull();
+    // Blobs leave the transaction once the rows are committed.
+    await ref.read(uploadAttachmentsProvider)(uploaded);
+    final todo = await (db.select(
+      db.todos,
+    )..where((row) => row.id.equals(id))).getSingleOrNull();
     if (!mounted) return;
     // The composer surface unmounts the moment the draft closes, so capture
     // the workspace notifier before that: the toast's action outlives this
@@ -1135,19 +1183,42 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       _toast(context, r9s.eventEndAfterStart);
       return;
     }
-    final id = await ref.read(createEventProvider)(
-      calendarId: calendarId,
-      summary: title,
-      startDt: draft.eventAllDay ? r9Day(start) : start,
-      // All-day ranges store an exclusive midnight end, the same convention the
-      // event editor and iCalendar import/export use.
-      endDt: draft.eventAllDay ? r9AddDays(r9Day(end), 1) : end,
-      isAllDay: draft.eventAllDay,
-      description: draft.notes.trim().isEmpty ? null : draft.notes.trim(),
-      location: draft.location.trim().isEmpty ? null : draft.location.trim(),
-      rrule: draft.repeatRule,
-    );
-    await _writeAssociations(id, draft, parentType: 'event');
+    final bytes = await _resolveAttachmentBytes(draft);
+    final stagedFiles = <String?>[];
+    final uploaded = <({int id, List<int>? bytes})>[];
+    final db = ref.read(databaseProvider);
+    late final int id;
+    try {
+      await RecordScope.run(db, (tx) async {
+        id = await ref.read(createEventProvider)(
+          calendarId: calendarId,
+          summary: title,
+          startDt: draft.eventAllDay ? r9Day(start) : start,
+          // All-day ranges store an exclusive midnight end, the same
+          // convention the event editor and iCalendar import/export use.
+          endDt: draft.eventAllDay ? r9AddDays(r9Day(end), 1) : end,
+          isAllDay: draft.eventAllDay,
+          description: draft.notes.trim().isEmpty ? null : draft.notes.trim(),
+          location: draft.location.trim().isEmpty
+              ? null
+              : draft.location.trim(),
+          rrule: draft.repeatRule,
+        );
+        await _writeAssociations(
+          tx,
+          id,
+          draft,
+          parentType: 'event',
+          bytes: bytes,
+          stagedFiles: stagedFiles,
+          uploaded: uploaded,
+        );
+      });
+    } catch (error) {
+      await ref.read(discardStagedFilesProvider)(stagedFiles);
+      rethrow;
+    }
+    await ref.read(uploadAttachmentsProvider)(uploaded);
     if (!mounted) return;
     final workspace = ref.read(r9WorkspaceProvider.notifier);
     ref.read(r9ComposerProvider.notifier).close();
@@ -1163,9 +1234,13 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
   }
 
   Future<void> _writeAssociations(
+    RecordScope tx,
     int id,
     R9ComposerDraft draft, {
     required String parentType,
+    required List<List<int>> bytes,
+    required List<String?> stagedFiles,
+    required List<({int id, List<int>? bytes})> uploaded,
   }) async {
     for (final tagId in draft.tags) {
       if (parentType == 'todo') {
@@ -1181,15 +1256,19 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
         triggerTime: time,
       );
     }
-    for (final attachment in draft.attachments) {
-      await ref.read(createAttachmentProvider)(
+    final insertRow = ref.read(insertAttachmentRowProvider);
+    for (var index = 0; index < draft.attachments.length; index++) {
+      final attachment = draft.attachments[index];
+      final stage = await insertRow(
+        tx,
         parentType: parentType,
         parentId: id,
         fileName: attachment.fileName,
         mimeType: attachment.mimeType,
-        bytes: attachment.bytes,
-        sourcePath: attachment.sourcePath,
+        data: bytes[index],
+        onFileWritten: stagedFiles.add,
       );
+      uploaded.add((id: stage.id, bytes: bytes[index]));
     }
   }
 
@@ -1201,9 +1280,9 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     final end = draft.planEnd;
     if (start == null || end == null) return false;
     final db = ref.read(databaseProvider);
-    final todo = await (db.select(db.todos)
-          ..where((row) => row.id.equals(todoId)))
-        .getSingleOrNull();
+    final todo = await (db.select(
+      db.todos,
+    )..where((row) => row.id.equals(todoId))).getSingleOrNull();
     if (todo == null) return false;
     String? occurrenceId;
     if (r9TodoRecurring(todo)) {

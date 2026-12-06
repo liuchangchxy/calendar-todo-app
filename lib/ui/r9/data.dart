@@ -1,3 +1,4 @@
+import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -76,14 +77,21 @@ bool r9TodoHasTime(Todo todo) {
   return due != null && (due.hour != 0 || due.minute != 0);
 }
 
-bool r9TodoOverdue(Todo todo, DateTime today) {
-  final due = todo.dueDate;
-  if (due == null || r9TodoDone(todo) || r9TodoCancelled(todo)) return false;
+/// The one deadline rule, for a series row and for an instance row alike.
+/// A date-only deadline is valid all day; a timed one is overdue once its
+/// clock has passed.
+bool r9DueOverdue(DateTime due, DateTime today, {required bool hasTime}) {
   if (r9SameDay(due, today)) {
-    if (!r9TodoHasTime(todo)) return false;
+    if (!hasTime) return false;
     return due.isBefore(DateTime.now());
   }
   return r9Day(due).isBefore(r9Day(today));
+}
+
+bool r9TodoOverdue(Todo todo, DateTime today) {
+  final due = todo.dueDate;
+  if (due == null || r9TodoDone(todo) || r9TodoCancelled(todo)) return false;
+  return r9DueOverdue(due, today, hasTime: r9TodoHasTime(todo));
 }
 
 bool r9TodoDueToday(Todo todo, DateTime today) {
@@ -97,11 +105,20 @@ bool r9TodoDueToday(Todo todo, DateTime today) {
 String r9DeadlineLabel(Todo todo, DateTime today) {
   final due = todo.dueDate;
   if (due == null) return r9s.noDue;
+  return r9DeadlineLabelFor(due, today, hasTime: r9TodoHasTime(todo));
+}
+
+/// The same label, given a concrete deadline. A recurring instance passes its
+/// own nominal date/time rather than the series' historical anchor.
+String r9DeadlineLabelFor(
+  DateTime due,
+  DateTime today, {
+  required bool hasTime,
+}) {
   // core.js `dueChip`: a row prints the moment its deadline falls due — the
   // clock when it carries one, otherwise the day — never a day count. An
   // overdue deadline keeps its own date ("12/2 截止") and is toned red by the
   // row, so the list reads like a schedule rather than an age report.
-  final hasTime = r9TodoHasTime(todo);
   final clock = r9Clock(due);
   if (r9SameDay(due, today)) {
     return hasTime ? r9s.dueOn(clock) : r9s.dueToday;
@@ -137,6 +154,32 @@ DateTime? r9OccurrenceTime(TodoOccurrence occurrence) {
   final instant = occurrence.resolvedStartInstant;
   return instant?.toLocal();
 }
+
+/// The instance's own deadline, never the series anchor. A DATE occurrence
+/// has a civil day; a DATE-TIME occurrence has its nominal wall clock.
+DateTime? r9OccurrenceDue(TodoOccurrence occurrence) {
+  final nominal = occurrence.nominalAnchor;
+  if (nominal is LocalDate) {
+    return DateTime(nominal.year, nominal.month, nominal.day);
+  }
+  // Prefer the resolved instant: it keeps a device in another zone from
+  // reading the series' wall clock as its own.
+  final instant = occurrence.resolvedStartInstant;
+  if (instant != null) return instant.toLocal();
+  if (nominal is LocalDateTime) {
+    return DateTime(
+      nominal.year,
+      nominal.month,
+      nominal.day,
+      nominal.hour,
+      nominal.minute,
+    );
+  }
+  return null;
+}
+
+bool r9OccurrenceHasTime(TodoOccurrence occurrence) =>
+    occurrence.nominalAnchor.valueType == RecurrenceValueType.dateTime;
 
 /// Expanded event instances for a visible window, with calendar colours.
 List<CalendaEventAdapter> r9ExpandEvents(
