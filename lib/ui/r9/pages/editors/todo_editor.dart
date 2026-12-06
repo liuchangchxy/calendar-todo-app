@@ -18,14 +18,14 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
   late String _status;
   late DateTime? _due;
   late bool _dueHasTime;
-  late _RepeatDraft _repeat;
+  late R9RepeatDraft _repeat;
   late bool _unknownLegacy;
 
   Set<int> _tagIds = {};
   Set<int> _initialTagIds = {};
-  List<_ReminderDraft> _reminders = [];
+  List<R9ReminderDraft> _reminders = [];
   List<Reminder> _initialReminders = [];
-  List<_AttachmentDraft> _attachments = [];
+  List<R9AttachmentDraft> _attachments = [];
   List<Attachment> _initialAttachments = [];
 
   bool _loading = true;
@@ -46,7 +46,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
     _due = todo.dueDate;
     _dueHasTime = dueHasClock(todo.dueDate, explicit: todo.dueHasTime);
     _unknownLegacy = _detectUnknownLegacy(todo);
-    _repeat = _RepeatDraft.fromRule(
+    _repeat = R9RepeatDraft.fromRule(
       todo.rrule ?? todo.recurrenceRule,
       fallbackStart: todo.dueDate ?? todo.startDate,
     );
@@ -81,11 +81,11 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
         _initialTagIds = {..._tagIds};
         _reminders = [
           for (final row in reminders)
-            _ReminderDraft(id: row.id, triggerTime: row.triggerTime),
+            R9ReminderDraft(id: row.id, triggerTime: row.triggerTime),
         ];
         _initialReminders = reminders;
         _attachments = [
-          for (final row in attachments) _AttachmentDraft.fromRow(row),
+          for (final row in attachments) R9AttachmentDraft.fromRow(row),
         ];
         _initialAttachments = attachments;
         _loading = false;
@@ -505,7 +505,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
       _showSnack(context, l.recurrenceNeedsDate);
       return;
     }
-    final result = await _showR9RepeatEditor(
+    final result = await showR9RepeatEditor(
       context,
       initial: _repeat,
       anchor: anchor,
@@ -525,7 +525,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
   }
 
   Future<void> _pickReminders(DateTime? anchor) async {
-    final result = await _showR9ReminderEditor(
+    final result = await showR9ReminderEditor(
       context,
       initial: _reminders,
       anchor: anchor,
@@ -535,7 +535,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
   }
 
   Future<void> _pickCalendar() async {
-    final picked = await _showR9CalendarPicker(
+    final picked = await showR9CalendarPicker(
       context,
       ref,
       selected: _calendarId,
@@ -545,7 +545,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
   }
 
   Future<void> _pickTags() async {
-    final picked = await _showR9TagEditor(
+    final picked = await showR9TagEditor(
       context,
       ref,
       initial: _tagIds,
@@ -557,7 +557,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
   Future<void> _addAttachment() async {
     final l = R9EditorStrings.of(context);
     try {
-      final draft = await _pickAttachmentDraft();
+      final draft = await r9PickAttachmentDraft();
       if (draft == null || !mounted) return;
       setState(() => _attachments.add(draft));
     } catch (error) {

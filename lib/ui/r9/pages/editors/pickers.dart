@@ -106,26 +106,26 @@ class _DialogFoot extends StatelessWidget {
 
 // ── Repeat rule draft ────────────────────────────────────────────────────
 
-enum _RepeatFrequency { none, daily, weekly, monthly, yearly }
+enum R9RepeatFrequency { none, daily, weekly, monthly, yearly }
 
-enum _RepeatEndMode { never, onDate, afterCount }
+enum R9RepeatEndMode { never, onDate, afterCount }
 
-class _RepeatDraft {
-  const _RepeatDraft({
-    this.frequency = _RepeatFrequency.none,
+class R9RepeatDraft {
+  const R9RepeatDraft({
+    this.frequency = R9RepeatFrequency.none,
     this.interval = 1,
     this.weekdays = const {},
-    this.endMode = _RepeatEndMode.never,
+    this.endMode = R9RepeatEndMode.never,
     this.until,
     this.count,
     this.unsupportedRule,
     this.explicitWeekdays = false,
   });
 
-  final _RepeatFrequency frequency;
+  final R9RepeatFrequency frequency;
   final int interval;
   final Set<int> weekdays;
-  final _RepeatEndMode endMode;
+  final R9RepeatEndMode endMode;
   final DateTime? until;
   final int? count;
 
@@ -138,32 +138,32 @@ class _RepeatDraft {
   /// rule is preserved until a dedicated editor can own it.
   final String? unsupportedRule;
 
-  bool get isNone => frequency == _RepeatFrequency.none;
+  bool get isNone => frequency == R9RepeatFrequency.none;
 
   bool get isUnsupported => unsupportedRule != null;
 
-  static _RepeatDraft fromRule(String? rrule, {DateTime? fallbackStart}) {
+  static R9RepeatDraft fromRule(String? rrule, {DateTime? fallbackStart}) {
     final parts = _ruleParts(rrule);
-    if (parts == null) return const _RepeatDraft();
+    if (parts == null) return const R9RepeatDraft();
     const supported = {'FREQ', 'INTERVAL', 'BYDAY', 'UNTIL', 'COUNT'};
     if (parts.keys.any((key) => !supported.contains(key))) {
-      return _RepeatDraft(unsupportedRule: rrule);
+      return R9RepeatDraft(unsupportedRule: rrule);
     }
     final byDayRaw = parts['BYDAY'];
     if (byDayRaw != null &&
         byDayRaw.split(',').any((token) => RegExp(r'\d').hasMatch(token))) {
-      return _RepeatDraft(unsupportedRule: rrule);
+      return R9RepeatDraft(unsupportedRule: rrule);
     }
     final freq = parts['FREQ'];
     final frequency = switch (freq) {
-      'DAILY' => _RepeatFrequency.daily,
-      'WEEKLY' => _RepeatFrequency.weekly,
-      'MONTHLY' => _RepeatFrequency.monthly,
-      'YEARLY' => _RepeatFrequency.yearly,
-      _ => _RepeatFrequency.none,
+      'DAILY' => R9RepeatFrequency.daily,
+      'WEEKLY' => R9RepeatFrequency.weekly,
+      'MONTHLY' => R9RepeatFrequency.monthly,
+      'YEARLY' => R9RepeatFrequency.yearly,
+      _ => R9RepeatFrequency.none,
     };
-    if (frequency == _RepeatFrequency.none) {
-      return _RepeatDraft(unsupportedRule: rrule);
+    if (frequency == R9RepeatFrequency.none) {
+      return R9RepeatDraft(unsupportedRule: rrule);
     }
     final interval = int.tryParse(parts['INTERVAL'] ?? '1') ?? 1;
     final weekdays = <int>{};
@@ -183,22 +183,22 @@ class _RepeatDraft {
         if (index >= 0) weekdays.add(index + 1);
       }
     }
-    if (frequency == _RepeatFrequency.weekly && weekdays.isEmpty) {
+    if (frequency == R9RepeatFrequency.weekly && weekdays.isEmpty) {
       final seed = fallbackStart ?? DateTime.now();
       weekdays.add(seed.weekday);
     }
     final count = int.tryParse(parts['COUNT'] ?? '');
     final until = _parseUntil(parts['UNTIL']);
-    return _RepeatDraft(
+    return R9RepeatDraft(
       frequency: frequency,
       interval: interval,
       weekdays: weekdays,
       explicitWeekdays: byDay != null && byDay.isNotEmpty,
       endMode: until != null
-          ? _RepeatEndMode.onDate
+          ? R9RepeatEndMode.onDate
           : (count != null
-                ? _RepeatEndMode.afterCount
-                : _RepeatEndMode.never),
+                ? R9RepeatEndMode.afterCount
+                : R9RepeatEndMode.never),
       until: until,
       count: count,
     );
@@ -214,22 +214,22 @@ class _RepeatDraft {
     if (isNone) return null;
     final parts = <String>[
       'FREQ=${switch (frequency) {
-        _RepeatFrequency.daily => 'DAILY',
-        _RepeatFrequency.weekly => 'WEEKLY',
-        _RepeatFrequency.monthly => 'MONTHLY',
-        _RepeatFrequency.yearly => 'YEARLY',
-        _RepeatFrequency.none => 'DAILY',
+        R9RepeatFrequency.daily => 'DAILY',
+        R9RepeatFrequency.weekly => 'WEEKLY',
+        R9RepeatFrequency.monthly => 'MONTHLY',
+        R9RepeatFrequency.yearly => 'YEARLY',
+        R9RepeatFrequency.none => 'DAILY',
       }}',
     ];
     if (interval > 1) parts.add('INTERVAL=$interval');
-    if (frequency == _RepeatFrequency.weekly &&
+    if (frequency == R9RepeatFrequency.weekly &&
         explicitWeekdays &&
         weekdays.isNotEmpty) {
       const codes = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
       final ordered = weekdays.toList()..sort();
       parts.add('BYDAY=${ordered.map((day) => codes[day - 1]).join(',')}');
     }
-    if (endMode == _RepeatEndMode.onDate && until != null) {
+    if (endMode == R9RepeatEndMode.onDate && until != null) {
       if (valueType == RecurrenceValueType.date) {
         parts.add(
           'UNTIL=${until!.year.toString().padLeft(4, '0')}'
@@ -254,7 +254,7 @@ class _RepeatDraft {
           '${endOfDay.second.toString().padLeft(2, '0')}Z',
         );
       }
-    } else if (endMode == _RepeatEndMode.afterCount &&
+    } else if (endMode == R9RepeatEndMode.afterCount &&
         count != null &&
         count! > 0) {
       parts.add('COUNT=$count');
@@ -300,20 +300,20 @@ DateTime? _parseUntil(String? raw) {
   return DateTime.tryParse(raw);
 }
 
-class _RepeatEditResult {
-  const _RepeatEditResult(this.draft);
-  final _RepeatDraft draft;
+class R9RepeatEditResult {
+  const R9RepeatEditResult(this.draft);
+  final R9RepeatDraft draft;
 }
 
-Future<_RepeatEditResult?> _showR9RepeatEditor(
+Future<R9RepeatEditResult?> showR9RepeatEditor(
   BuildContext context, {
-  required _RepeatDraft initial,
+  required R9RepeatDraft initial,
   required DateTime anchor,
   required bool dateOnly,
   required bool lockUnsupported,
 }) {
   final l = R9EditorStrings.of(context);
-  return _showR9Dialog<_RepeatEditResult>(
+  return _showR9Dialog<R9RepeatEditResult>(
     context,
     maxWidth: 440,
     builder: (dialogContext) => _RepeatDialog(
@@ -335,7 +335,7 @@ class _RepeatDialog extends StatefulWidget {
     required this.l,
   });
 
-  final _RepeatDraft initial;
+  final R9RepeatDraft initial;
   final DateTime anchor;
   final bool dateOnly;
   final bool lockUnsupported;
@@ -346,11 +346,11 @@ class _RepeatDialog extends StatefulWidget {
 }
 
 class _RepeatDialogState extends State<_RepeatDialog> {
-  late _RepeatFrequency _frequency;
+  late R9RepeatFrequency _frequency;
   late int _interval;
   late Set<int> _weekdays;
   late bool _explicitWeekdays;
-  late _RepeatEndMode _endMode;
+  late R9RepeatEndMode _endMode;
   DateTime? _until;
   int? _count;
   late final TextEditingController _intervalController;
@@ -411,31 +411,31 @@ class _RepeatDialogState extends State<_RepeatDialog> {
                   children: [
                     R9Chip(
                       label: l.repeatNever,
-                      selected: _frequency == _RepeatFrequency.none,
+                      selected: _frequency == R9RepeatFrequency.none,
                       onTap: _locked
                           ? null
                           : () => setState(() {
-                              _frequency = _RepeatFrequency.none;
+                              _frequency = R9RepeatFrequency.none;
                               _until = null;
                               _count = null;
                             }),
                     ),
                     R9Chip(
                       label: l.repeatDaily,
-                      selected: _frequency == _RepeatFrequency.daily,
+                      selected: _frequency == R9RepeatFrequency.daily,
                       onTap: _locked
                           ? null
                           : () => setState(
-                              () => _frequency = _RepeatFrequency.daily,
+                              () => _frequency = R9RepeatFrequency.daily,
                             ),
                     ),
                     R9Chip(
                       label: l.repeatWeekly,
-                      selected: _frequency == _RepeatFrequency.weekly,
+                      selected: _frequency == R9RepeatFrequency.weekly,
                       onTap: _locked
                           ? null
                           : () => setState(() {
-                              _frequency = _RepeatFrequency.weekly;
+                              _frequency = R9RepeatFrequency.weekly;
                               if (_weekdays.isEmpty) {
                                 _weekdays.add(widget.anchor.weekday);
                               }
@@ -443,25 +443,25 @@ class _RepeatDialogState extends State<_RepeatDialog> {
                     ),
                     R9Chip(
                       label: l.repeatMonthly,
-                      selected: _frequency == _RepeatFrequency.monthly,
+                      selected: _frequency == R9RepeatFrequency.monthly,
                       onTap: _locked
                           ? null
                           : () => setState(
-                              () => _frequency = _RepeatFrequency.monthly,
+                              () => _frequency = R9RepeatFrequency.monthly,
                             ),
                     ),
                     R9Chip(
                       label: l.repeatYearly,
-                      selected: _frequency == _RepeatFrequency.yearly,
+                      selected: _frequency == R9RepeatFrequency.yearly,
                       onTap: _locked
                           ? null
                           : () => setState(
-                              () => _frequency = _RepeatFrequency.yearly,
+                              () => _frequency = R9RepeatFrequency.yearly,
                             ),
                     ),
                   ],
                 ),
-                if (_frequency != _RepeatFrequency.none) ...[
+                if (_frequency != R9RepeatFrequency.none) ...[
                   const SizedBox(height: 14),
                   Row(
                     children: [
@@ -490,17 +490,17 @@ class _RepeatDialogState extends State<_RepeatDialog> {
                       const SizedBox(width: 8),
                       Text(
                         switch (_frequency) {
-                          _RepeatFrequency.daily => l.repeatUnitDay,
-                          _RepeatFrequency.weekly => l.repeatUnitWeek,
-                          _RepeatFrequency.monthly => l.repeatUnitMonth,
-                          _RepeatFrequency.yearly => l.repeatUnitYear,
-                          _RepeatFrequency.none => '',
+                          R9RepeatFrequency.daily => l.repeatUnitDay,
+                          R9RepeatFrequency.weekly => l.repeatUnitWeek,
+                          R9RepeatFrequency.monthly => l.repeatUnitMonth,
+                          R9RepeatFrequency.yearly => l.repeatUnitYear,
+                          R9RepeatFrequency.none => '',
                         },
                         style: R9Type.fieldLabel.copyWith(color: ds.muted),
                       ),
                     ],
                   ),
-                  if (_frequency == _RepeatFrequency.weekly) ...[
+                  if (_frequency == R9RepeatFrequency.weekly) ...[
                     const SizedBox(height: 14),
                     Text(
                       l.repeatWeekdays,
@@ -537,13 +537,13 @@ class _RepeatDialogState extends State<_RepeatDialog> {
                     style: R9Type.fieldValue.copyWith(color: ds.ink2),
                   ),
                   const SizedBox(height: 6),
-                  R9Segmented<_RepeatEndMode>(
+                  R9Segmented<R9RepeatEndMode>(
                     value: _endMode,
                     onChanged: _locked
                         ? (_) {}
                         : (mode) => setState(() {
                             _endMode = mode;
-                            if (mode == _RepeatEndMode.onDate) {
+                            if (mode == R9RepeatEndMode.onDate) {
                               _until ??= widget.anchor.add(
                                 const Duration(days: 30),
                               );
@@ -551,20 +551,20 @@ class _RepeatDialogState extends State<_RepeatDialog> {
                           }),
                     options: [
                       R9SegmentedOption(
-                        _RepeatEndMode.never,
+                        R9RepeatEndMode.never,
                         l.repeatEndNever,
                       ),
                       R9SegmentedOption(
-                        _RepeatEndMode.onDate,
+                        R9RepeatEndMode.onDate,
                         l.repeatEndOn,
                       ),
                       R9SegmentedOption(
-                        _RepeatEndMode.afterCount,
+                        R9RepeatEndMode.afterCount,
                         l.repeatEndAfter,
                       ),
                     ],
                   ),
-                  if (_endMode == _RepeatEndMode.onDate) ...[
+                  if (_endMode == R9RepeatEndMode.onDate) ...[
                     const SizedBox(height: 8),
                     _EditorField(
                       label: l.repeatEndDate,
@@ -592,7 +592,7 @@ class _RepeatDialogState extends State<_RepeatDialog> {
                             },
                     ),
                   ],
-                  if (_endMode == _RepeatEndMode.afterCount) ...[
+                  if (_endMode == R9RepeatEndMode.afterCount) ...[
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -645,12 +645,12 @@ class _RepeatDialogState extends State<_RepeatDialog> {
 
   void _apply() {
     if (_locked) {
-      Navigator.of(context).pop(_RepeatEditResult(widget.initial));
+      Navigator.of(context).pop(R9RepeatEditResult(widget.initial));
       return;
     }
-    if (_frequency == _RepeatFrequency.none) {
+    if (_frequency == R9RepeatFrequency.none) {
       Navigator.of(context).pop(
-        const _RepeatEditResult(_RepeatDraft()),
+        const R9RepeatEditResult(R9RepeatDraft()),
       );
       return;
     }
@@ -660,14 +660,14 @@ class _RepeatDialogState extends State<_RepeatDialog> {
       return;
     }
     int? count;
-    if (_endMode == _RepeatEndMode.afterCount) {
+    if (_endMode == R9RepeatEndMode.afterCount) {
       count = int.tryParse(_countController.text.trim());
       if (count == null || count < 1 || count > 999) {
         setState(() => _error = widget.l.invalidCount);
         return;
       }
     }
-    if (_endMode == _RepeatEndMode.onDate) {
+    if (_endMode == R9RepeatEndMode.onDate) {
       final until = _until;
       if (until == null) {
         setState(() => _error = widget.l.repeatEndDate);
@@ -689,18 +689,18 @@ class _RepeatDialogState extends State<_RepeatDialog> {
       }
     }
     Navigator.of(context).pop(
-      _RepeatEditResult(
-        _RepeatDraft(
+      R9RepeatEditResult(
+        R9RepeatDraft(
           frequency: _frequency,
           interval: interval,
-          weekdays: _frequency == _RepeatFrequency.weekly
+          weekdays: _frequency == R9RepeatFrequency.weekly
               ? {..._weekdays}
               : const {},
           explicitWeekdays:
-              _frequency == _RepeatFrequency.weekly && _explicitWeekdays,
+              _frequency == R9RepeatFrequency.weekly && _explicitWeekdays,
           endMode: _endMode,
-          until: _endMode == _RepeatEndMode.onDate ? _until : null,
-          count: _endMode == _RepeatEndMode.afterCount ? count : null,
+          until: _endMode == R9RepeatEndMode.onDate ? _until : null,
+          count: _endMode == R9RepeatEndMode.afterCount ? count : null,
         ),
       ),
     );
@@ -709,8 +709,8 @@ class _RepeatDialogState extends State<_RepeatDialog> {
 
 // ── Reminder editor ──────────────────────────────────────────────────────
 
-class _ReminderDraft {
-  const _ReminderDraft({this.id, required this.triggerTime});
+class R9ReminderDraft {
+  const R9ReminderDraft({this.id, required this.triggerTime});
 
   final int? id;
   final DateTime triggerTime;
@@ -741,13 +741,13 @@ String _reminderLabel(
   );
 }
 
-Future<List<_ReminderDraft>?> _showR9ReminderEditor(
+Future<List<R9ReminderDraft>?> showR9ReminderEditor(
   BuildContext context, {
-  required List<_ReminderDraft> initial,
+  required List<R9ReminderDraft> initial,
   required DateTime? anchor,
 }) {
   final l = R9EditorStrings.of(context);
-  return _showR9Dialog<List<_ReminderDraft>>(
+  return _showR9Dialog<List<R9ReminderDraft>>(
     context,
     maxWidth: 460,
     builder: (_) => _ReminderDialog(
@@ -765,7 +765,7 @@ class _ReminderDialog extends StatefulWidget {
     required this.l,
   });
 
-  final List<_ReminderDraft> initial;
+  final List<R9ReminderDraft> initial;
   final DateTime? anchor;
   final R9EditorStrings l;
 
@@ -774,7 +774,7 @@ class _ReminderDialog extends StatefulWidget {
 }
 
 class _ReminderDialogState extends State<_ReminderDialog> {
-  late final List<_ReminderDraft> _items;
+  late final List<R9ReminderDraft> _items;
   late DateTime _custom;
 
   @override
@@ -931,7 +931,7 @@ class _ReminderDialogState extends State<_ReminderDialog> {
                       small: true,
                       onPressed: () => setState(
                         () => _items.add(
-                          _ReminderDraft(triggerTime: _custom),
+                          R9ReminderDraft(triggerTime: _custom),
                         ),
                       ),
                     ),
@@ -956,13 +956,13 @@ class _ReminderDialogState extends State<_ReminderDialog> {
       label: label,
       onTap: () => setState(
         () => _items.add(
-          _ReminderDraft(triggerTime: widget.anchor!.subtract(before)),
+          R9ReminderDraft(triggerTime: widget.anchor!.subtract(before)),
         ),
       ),
     );
   }
 
-  Future<void> _edit(_ReminderDraft item) async {
+  Future<void> _edit(R9ReminderDraft item) async {
     final pickedDate = await showDatePicker(
       context: context,
       initialDate: item.triggerTime,
@@ -986,7 +986,7 @@ class _ReminderDialogState extends State<_ReminderDialog> {
     setState(() {
       final index = _items.indexOf(item);
       if (index >= 0) {
-        _items[index] = _ReminderDraft(
+        _items[index] = R9ReminderDraft(
           id: item.id,
           triggerTime: next,
         );
@@ -997,7 +997,7 @@ class _ReminderDialogState extends State<_ReminderDialog> {
 
 // ── Tag editor ───────────────────────────────────────────────────────────
 
-Future<Set<int>?> _showR9TagEditor(
+Future<Set<int>?> showR9TagEditor(
   BuildContext context,
   WidgetRef ref, {
   required Set<int> initial,
@@ -1164,7 +1164,7 @@ class _TagDialogState extends ConsumerState<_TagDialog> {
 
 // ── Calendar picker ──────────────────────────────────────────────────────
 
-Future<int?> _showR9CalendarPicker(
+Future<int?> showR9CalendarPicker(
   BuildContext context,
   WidgetRef ref, {
   required int? selected,
@@ -1252,8 +1252,8 @@ Future<int?> _showR9CalendarPicker(
 
 // ── Attachments ──────────────────────────────────────────────────────────
 
-class _AttachmentDraft {
-  const _AttachmentDraft({
+class R9AttachmentDraft {
+  const R9AttachmentDraft({
     this.stored,
     required this.fileName,
     this.mimeType,
@@ -1271,7 +1271,7 @@ class _AttachmentDraft {
 
   int? get id => stored?.id;
 
-  factory _AttachmentDraft.fromRow(Attachment row) => _AttachmentDraft(
+  factory R9AttachmentDraft.fromRow(Attachment row) => R9AttachmentDraft(
     stored: row,
     fileName: row.fileName,
     mimeType: row.mimeType,
@@ -1279,11 +1279,11 @@ class _AttachmentDraft {
   );
 }
 
-Future<_AttachmentDraft?> _pickAttachmentDraft() async {
+Future<R9AttachmentDraft?> r9PickAttachmentDraft() async {
   final result = await FilePicker.platform.pickFiles(withData: true);
   if (result == null || result.files.isEmpty) return null;
   final file = result.files.first;
-  return _AttachmentDraft(
+  return R9AttachmentDraft(
     fileName: file.name,
     mimeType: attachmentMimeType(
       stored: file.extension,
@@ -1295,10 +1295,10 @@ Future<_AttachmentDraft?> _pickAttachmentDraft() async {
   );
 }
 
-Future<void> _openAttachmentDraft(
+Future<void> r9OpenAttachmentDraft(
   BuildContext context,
   WidgetRef ref,
-  _AttachmentDraft draft,
+  R9AttachmentDraft draft,
 ) async {  final stored = draft.stored;
   if (stored != null) {
     await openR9Attachment(context, ref, stored);
@@ -1338,8 +1338,8 @@ Widget _attachmentRows(
   BuildContext context,
   WidgetRef ref,
   R9EditorStrings l,
-  List<_AttachmentDraft> items, {
-  required void Function(_AttachmentDraft) onRemove,
+  List<R9AttachmentDraft> items, {
+  required void Function(R9AttachmentDraft) onRemove,
 }) {
   if (items.isEmpty) return _EmptyHint(l.noAttachments);
   final ds = context.r9;
@@ -1390,7 +1390,7 @@ Widget _attachmentRows(
                 icon: Icons.open_in_new,
                 iconSize: 15,
                 tooltip: l.openAttachment,
-                onPressed: () => _openAttachmentDraft(context, ref, item),
+                onPressed: () => r9OpenAttachmentDraft(context, ref, item),
               ),
               R9IconButton(
                 icon: Icons.delete_outline,

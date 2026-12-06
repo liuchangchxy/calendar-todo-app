@@ -8,63 +8,32 @@ enum R9TodoMode { unscheduled, all, due }
 
 enum R9Overlay { none, settings, account, search, ai }
 
-class R9ComposerRequest {
-  const R9ComposerRequest({
-    this.isEvent = false,
-    this.date,
-    this.start,
-    this.end,
-    this.allDay = false,
-    this.summary,
-    this.notes,
-    this.priority = 0,
-    this.editTodoId,
-    this.editEventId,
-  });
-
-  final bool isEvent;
-  final DateTime? date;
-  final DateTime? start;
-  final DateTime? end;
-  final bool allDay;
-  final String? summary;
-  final String? notes;
-  final int priority;
-  final int? editTodoId;
-  final int? editEventId;
-
-  bool get isEditing => editTodoId != null || editEventId != null;
-}
-
 class R9Workspace {
   const R9Workspace({
     this.view = R9View.today,
     required this.browseDate,
     this.todoMode = R9TodoMode.all,
-    this.showDone = true,
     this.overlay = R9Overlay.none,
     this.todoDetailId,
     this.todoOccurrence,
     this.eventDetailId,
     this.eventOccurrenceStart,
-    this.composer,
     this.calendarFilterId,
     this.tagFilterId,
     this.settingsSection,
     this.planOpen = true,
-    this.collapsedGroups = const {},
+    this.expandedGroups = const {},
+    this.railStart,
   });
 
   final R9View view;
   final DateTime browseDate;
   final R9TodoMode todoMode;
-  final bool showDone;
   final R9Overlay overlay;
   final int? todoDetailId;
   final String? todoOccurrence;
   final int? eventDetailId;
   final DateTime? eventOccurrenceStart;
-  final R9ComposerRequest? composer;
   final int? calendarFilterId;
   final int? tagFilterId;
 
@@ -75,37 +44,42 @@ class R9Workspace {
   /// Whether the Calendar's 待安排 planning rail is showing. The prototype
   /// defaults it open and remembers the toggle per session.
   final bool planOpen;
-  final Set<String> collapsedGroups;
+
+  /// Per-group open state, exactly like the prototype's `S.exp` map: a key
+  /// present here overrides the group's default, an absent key follows it.
+  /// A Set of "collapsed" keys could not express a default-closed group being
+  /// opened, which is how Done and Today's due group start.
+  final Map<String, bool> expandedGroups;
+
+  /// The first day of the Todo week strip. The prototype remembers it and only
+  /// reshuffles when the browse date leaves the window (`core.js` railStart).
+  final DateTime? railStart;
 
   bool get hasDetail => todoDetailId != null || eventDetailId != null;
 
-  bool get isGroupCollapsed => false;
-
   bool groupOpen(String key, {bool fallback = true}) =>
-      collapsedGroups.contains(key) ? false : fallback;
+      expandedGroups[key] ?? fallback;
 
   R9Workspace copyWith({
     R9View? view,
     DateTime? browseDate,
     R9TodoMode? todoMode,
-    bool? showDone,
     R9Overlay? overlay,
     Object? todoDetailId = _unset,
     Object? todoOccurrence = _unset,
     Object? eventDetailId = _unset,
     Object? eventOccurrenceStart = _unset,
-    Object? composer = _unset,
     Object? calendarFilterId = _unset,
     Object? tagFilterId = _unset,
     Object? settingsSection = _unset,
     bool? planOpen,
-    Set<String>? collapsedGroups,
+    Map<String, bool>? expandedGroups,
+    Object? railStart = _unset,
   }) {
     return R9Workspace(
       view: view ?? this.view,
       browseDate: browseDate ?? this.browseDate,
       todoMode: todoMode ?? this.todoMode,
-      showDone: showDone ?? this.showDone,
       overlay: overlay ?? this.overlay,
       todoDetailId: identical(todoDetailId, _unset)
           ? this.todoDetailId
@@ -119,9 +93,6 @@ class R9Workspace {
       eventOccurrenceStart: identical(eventOccurrenceStart, _unset)
           ? this.eventOccurrenceStart
           : eventOccurrenceStart as DateTime?,
-      composer: identical(composer, _unset)
-          ? this.composer
-          : composer as R9ComposerRequest?,
       calendarFilterId: identical(calendarFilterId, _unset)
           ? this.calendarFilterId
           : calendarFilterId as int?,
@@ -132,7 +103,10 @@ class R9Workspace {
           ? this.settingsSection
           : settingsSection as String?,
       planOpen: planOpen ?? this.planOpen,
-      collapsedGroups: collapsedGroups ?? this.collapsedGroups,
+      expandedGroups: expandedGroups ?? this.expandedGroups,
+      railStart: identical(railStart, _unset)
+          ? this.railStart
+          : railStart as DateTime?,
     );
   }
 }
@@ -152,19 +126,33 @@ class R9WorkspaceNotifier extends Notifier<R9Workspace> {
       overlay: R9Overlay.none,
       todoDetailId: null,
       eventDetailId: null,
-      composer: null,
     );
   }
 
   void setBrowseDate(DateTime date) {
-    state = state.copyWith(browseDate: r9Day(date));
+    final day = r9Day(date);
+    final start = state.railStart;
+    // Keep the remembered week when the new day is still inside it; only
+    // reshuffle when the browse date leaves the strip.
+    final keep = start != null &&
+        !day.isBefore(start) &&
+        day.isBefore(r9AddDays(start, 7));
+    state = state.copyWith(
+      browseDate: day,
+      railStart: keep ? start : r9AddDays(day, -1),
+    );
+  }
+
+  void resetRailToToday() {
+    state = state.copyWith(
+      browseDate: r9Day(DateTime.now()),
+      railStart: r9AddDays(r9Day(DateTime.now()), -1),
+    );
   }
 
   void setTodoMode(R9TodoMode mode) {
     state = state.copyWith(todoMode: mode, todoDetailId: null);
   }
-
-  void setShowDone(bool value) => state = state.copyWith(showDone: value);
 
   void setPlanOpen(bool value) => state = state.copyWith(planOpen: value);
 
@@ -189,6 +177,20 @@ class R9WorkspaceNotifier extends Notifier<R9Workspace> {
   }
 
   void closeDetail() {
+    // S35/H01: a detail opened from Search returns to the same Search — query,
+    // selection and scroll — instead of dropping the user into the workspace.
+    final search = ref.read(r9SearchProvider);
+    if (search.returnPending) {
+      ref.read(r9SearchProvider.notifier).consumeReturn();
+      state = state.copyWith(
+        overlay: R9Overlay.search,
+        todoDetailId: null,
+        todoOccurrence: null,
+        eventDetailId: null,
+        eventOccurrenceStart: null,
+      );
+      return;
+    }
     state = state.copyWith(
       todoDetailId: null,
       todoOccurrence: null,
@@ -206,13 +208,26 @@ class R9WorkspaceNotifier extends Notifier<R9Workspace> {
     );
   }
 
-  void closeOverlay() => state = state.copyWith(overlay: R9Overlay.none);
-
-  void openComposer(R9ComposerRequest request) {
-    state = state.copyWith(composer: request, overlay: R9Overlay.none);
+  void closeOverlay() {
+    if (state.overlay == R9Overlay.search) {
+      // Esc closes Search and forgets the query, exactly like `closeSearch`
+      // without `keepReturn`. A return from Detail is the exception and is
+      // consumed by `closeDetail`, not here.
+      ref.read(r9SearchProvider.notifier).reset();
+    }
+    state = state.copyWith(overlay: R9Overlay.none);
   }
 
-  void closeComposer() => state = state.copyWith(composer: null);
+  /// Re-opens Search from a surface that came out of it (a search-created
+  /// draft being closed, or a detail being closed). The query survives.
+  void reopenSearch() {
+    ref.read(r9SearchProvider.notifier).consumeReturn();
+    state = state.copyWith(
+      overlay: R9Overlay.search,
+      todoDetailId: null,
+      eventDetailId: null,
+    );
+  }
 
   void setFilter({int? calendarId, int? tagId}) {
     state = state.copyWith(calendarFilterId: calendarId, tagFilterId: tagId);
@@ -222,19 +237,92 @@ class R9WorkspaceNotifier extends Notifier<R9Workspace> {
     state = state.copyWith(calendarFilterId: null, tagFilterId: null);
   }
 
-  void toggleGroup(String key) {
-    final next = {...state.collapsedGroups};
-    if (next.contains(key)) {
-      next.remove(key);
-    } else {
-      next.add(key);
-    }
-    state = state.copyWith(collapsedGroups: next);
+  void toggleGroup(String key, {bool fallback = true}) {
+    final current = state.groupOpen(key, fallback: fallback);
+    state = state.copyWith(
+      expandedGroups: {...state.expandedGroups, key: !current},
+    );
   }
 }
 
 final r9WorkspaceProvider = NotifierProvider<R9WorkspaceNotifier, R9Workspace>(
   R9WorkspaceNotifier.new,
+);
+
+/// Search's live session state.
+///
+/// The page itself is unmounted whenever Search closes, so the query, the
+/// keyboard selection and the pending scroll offset must outlive it: that is
+/// what makes "open a result, go back, land where you were" work (S33/S34/H01).
+/// [returnPending] marks that a detail or a search-created draft is in front of
+/// Search and closing it must come back here.
+class R9SearchState {
+  const R9SearchState({
+    this.query = '',
+    this.selected = -1,
+    this.pendingScroll,
+    this.returnPending = false,
+    this.origin = R9View.today,
+  });
+
+  final String query;
+  final int selected;
+  final double? pendingScroll;
+  final bool returnPending;
+
+  /// The workspace Search was opened from. A created object lands there, not in
+  /// whichever tab happens to be visible when the composer closes (C06/R16).
+  final R9View origin;
+
+  R9SearchState copyWith({
+    String? query,
+    int? selected,
+    Object? pendingScroll = _unsetSearch,
+    bool? returnPending,
+    R9View? origin,
+  }) => R9SearchState(
+    query: query ?? this.query,
+    selected: selected ?? this.selected,
+    pendingScroll: identical(pendingScroll, _unsetSearch)
+        ? this.pendingScroll
+        : pendingScroll as double?,
+    returnPending: returnPending ?? this.returnPending,
+    origin: origin ?? this.origin,
+  );
+}
+
+const Object _unsetSearch = Object();
+
+class R9SearchNotifier extends Notifier<R9SearchState> {
+  @override
+  R9SearchState build() => const R9SearchState();
+
+  /// Opening Search starts clean: no stale query, no stale selection.
+  void open(R9View origin) => state = R9SearchState(origin: origin);
+
+  void reset() => state = R9SearchState(origin: state.origin);
+
+  void setQuery(String query) => state = state.copyWith(
+    query: query,
+    selected: -1,
+    pendingScroll: null,
+  );
+
+  void setSelected(int selected) => state = state.copyWith(selected: selected);
+
+  void remember({required double scroll}) => state = state.copyWith(
+    returnPending: true,
+    pendingScroll: scroll,
+  );
+
+  void consumeReturn() => state = state.copyWith(returnPending: false);
+
+  void consumeScroll() =>
+      state = state.copyWith(pendingScroll: null);
+}
+
+final r9SearchProvider = NotifierProvider<R9SearchNotifier, R9SearchState>(
+  R9SearchNotifier.new,
 );
 
 /// Minute clock shared by Now cards, the top-bar clock and timeline now-lines.

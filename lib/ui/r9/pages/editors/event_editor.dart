@@ -18,14 +18,14 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   late DateTime _start;
   late DateTime _end;
   late bool _allDay;
-  late _RepeatDraft _repeat;
+  late R9RepeatDraft _repeat;
   late bool _repeatUnsupported;
 
   Set<int> _tagIds = {};
   Set<int> _initialTagIds = {};
-  List<_ReminderDraft> _reminders = [];
+  List<R9ReminderDraft> _reminders = [];
   List<Reminder> _initialReminders = [];
-  List<_AttachmentDraft> _attachments = [];
+  List<R9AttachmentDraft> _attachments = [];
   List<Attachment> _initialAttachments = [];
 
   bool _loading = true;
@@ -45,7 +45,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
     _start = event.seriesStart;
     _end = event.seriesEnd;
     _allDay = event.isAllDay;
-    _repeat = _RepeatDraft.fromRule(
+    _repeat = R9RepeatDraft.fromRule(
       event.rrule,
       fallbackStart: event.seriesStart,
     );
@@ -76,11 +76,11 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
         _initialTagIds = {..._tagIds};
         _reminders = [
           for (final row in reminders)
-            _ReminderDraft(id: row.id, triggerTime: row.triggerTime),
+            R9ReminderDraft(id: row.id, triggerTime: row.triggerTime),
         ];
         _initialReminders = reminders;
         _attachments = [
-          for (final row in attachments) _AttachmentDraft.fromRow(row),
+          for (final row in attachments) R9AttachmentDraft.fromRow(row),
         ];
         _initialAttachments = attachments;
         _loading = false;
@@ -461,7 +461,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   }
 
   Future<void> _pickRepeat() async {
-    final result = await _showR9RepeatEditor(
+    final result = await showR9RepeatEditor(
       context,
       initial: _repeat,
       anchor: _start,
@@ -473,7 +473,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   }
 
   Future<void> _pickReminders(DateTime? anchor) async {
-    final result = await _showR9ReminderEditor(
+    final result = await showR9ReminderEditor(
       context,
       initial: _reminders,
       anchor: anchor,
@@ -483,7 +483,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   }
 
   Future<void> _pickCalendar() async {
-    final picked = await _showR9CalendarPicker(
+    final picked = await showR9CalendarPicker(
       context,
       ref,
       selected: _calendarId,
@@ -493,7 +493,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   }
 
   Future<void> _pickTags() async {
-    final picked = await _showR9TagEditor(
+    final picked = await showR9TagEditor(
       context,
       ref,
       initial: _tagIds,
@@ -505,7 +505,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
   Future<void> _addAttachment() async {
     final l = R9EditorStrings.of(context);
     try {
-      final draft = await _pickAttachmentDraft();
+      final draft = await r9PickAttachmentDraft();
       if (draft == null || !mounted) return;
       setState(() => _attachments.add(draft));
     } catch (error) {

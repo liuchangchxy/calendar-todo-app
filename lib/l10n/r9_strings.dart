@@ -117,15 +117,34 @@ class R9Strings {
       : 'Events, plans and deadlines appear here in time order. Pick one from the left, or create something below.';
   String get noDueToday =>
       zh ? '今天没有截止的事项。空白是今天的一部分。' : 'Nothing is due today. Blank space is part of today.';
+  /// Desktop Today's left column opens with this zone label (today.js `.zone`).
+  String get attentionZone => zh ? '需要处理' : 'Needs attention';
+  /// Phone Today's timeline section (mobile.js `今天的时间`), with its own
+  /// "打开日历" action that switches to Calendar · Day.
+  String get todayTimeline => zh ? '今天的时间' : "Today's timeline";
+  String get openCalendar => zh ? '打开日历' : 'Open calendar';
+  /// mobile.js prints a one-line hint when today's timeline is empty, not the
+  /// full empty state the desktop column uses.
+  String get noTimelineToday =>
+      zh ? '今天没有行程。' : 'Nothing on today’s timeline.';
   String get running => zh ? '正在进行' : 'Happening now';
   String get next => zh ? '接下来' : 'Up next';
   String get planSuffix => zh ? ' · 计划' : ' · Plan';
+  String completedNamed(String summary) =>
+      zh ? '已完成「$summary」' : 'Completed “$summary”';
+  String markedIncomplete(String summary) =>
+      zh ? '已恢复「$summary」' : 'Reopened “$summary”';
+  String get completionFailed =>
+      zh ? '完成状态没有写入，请重试' : 'Completion could not be saved. Retry.';
   String movedToTrash(String summary) =>
       zh ? '已移到回收站：$summary' : 'Moved to trash: $summary';
   String unplannedDoor(int count) => zh
       ? '还有 $count 个未安排待办'
       : '$count unscheduled to-dos waiting';
   String get pickOneForToday => zh ? '挑一件安排到今天' : 'Pick one for today';
+  /// mobile.js `.m-weak` ends with just 去安排 — the phone row is too narrow
+  /// for the desktop sentence.
+  String get goArrange => zh ? '去安排' : 'Schedule';
   String headMeta(String clock, int due, int overdue) {
     if (zh) {
       return '$clock · $due 项今天截止'
@@ -159,6 +178,18 @@ class R9Strings {
       ? '新建 $date 截止的待办'
       : 'New to-do due $date';
 
+  // Row metadata (today.js `todoRowHTML` bits).
+  String arrangedOn(String date, String start) =>
+      zh ? '已安排 $date $start' : 'Planned $date $start';
+  String missedTimes(int count) => zh ? '已遗漏 $count' : 'Missed $count';
+  String completedOn(String date) => zh ? '完成于 $date' : 'Done $date';
+  String get chooseOccurrenceToComplete =>
+      zh ? '选择要完成的实例' : 'Choose which occurrence to complete';
+  String get doneWhichOccurrence =>
+      zh ? '完成哪一次？' : 'Which occurrence is done?';
+  String get seriesNoDue =>
+      zh ? '这个系列今天没有实例' : 'No instance today for this series';
+
   // ── Composer ─────────────────────────────────────────────────────────────
   String get eventTitle => zh ? '日程标题' : 'Event title';
   String get todoTitle => zh ? '待办标题' : 'To-do title';
@@ -171,6 +202,106 @@ class R9Strings {
       zh ? '已添加：$summary' : 'Added: $summary';
   String saveFailed(Object error) =>
       zh ? '保存失败：$error' : 'Could not save: $error';
+  String get composerTodoHint => zh ? '要做什么？' : 'What needs doing?';
+  String get composerEventHint => zh ? '日程标题' : 'Event title';
+  String get createTodoAction => zh ? '创建待办' : 'Create to-do';
+  String get createEventAction => zh ? '创建日程' : 'Create event';
+  String get composerTodoFootHint =>
+      zh ? 'Enter 创建待办 · 其余字段可稍后补' : 'Enter creates the to-do · the rest can wait';
+  String get composerEventFootHint =>
+      zh ? 'Enter 创建日程' : 'Enter creates the event';
+  String get setDue => zh ? '设置截止' : 'Set deadline';
+  String dueChip(String label) => zh ? '截止 $label' : 'Due $label';
+  String get scheduleTime => zh ? '安排时间' : 'Schedule';
+  String planChip(String label) => zh ? '安排 $label' : 'Plan $label';
+  String get setRepeat => zh ? '重复' : 'Repeat';
+  String get setLocation => zh ? '地点' : 'Place';
+  String get setTags => zh ? '标签' : 'Tags';
+  String tagCount(int count) => zh ? '$count 个标签' : '$count tags';
+  String get setReminders => zh ? '提醒' : 'Reminders';
+  String reminderCount(int count) => zh ? '$count 条提醒' : '$count reminders';
+  String get setAttachments => zh ? '附件' : 'Attachments';
+  String attachmentCount(int count) =>
+      zh ? '$count 个附件' : '$count attachments';
+  String get fromSearch => zh ? '来自搜索' : 'From search';
+  String get moreFields => zh ? '展开更多字段' : 'More fields';
+  String get fewerFields => zh ? '收起更多字段' : 'Fewer fields';
+  String get minimizeComposer => zh ? '收起创建器' : 'Minimize';
+  String get discardDraftAction => zh ? '放弃草稿' : 'Discard draft';
+  String get draftExistsTitle =>
+      zh ? '现有草稿还在' : 'There is a live draft';
+  String get draftExistsBody => zh
+      ? '当前有一份未提交的草稿。继续新建会把它覆盖；继续编辑草稿则不会丢失任何内容。'
+      : 'An unsubmitted draft is open. Creating a new object would replace it; continuing the draft loses nothing.';
+  String get keepDraft => zh ? '保留草稿，继续编辑' : 'Keep the draft';
+  String get discardAndNew => zh ? '放弃旧草稿并新建' : 'Discard it and create';
+  String get continueDraft => zh ? '继续未完成的草稿' : 'Continue draft';
+  String get draftExists => zh ? '有未完成草稿' : 'Draft in progress';
+  String get composerNotesHint => zh ? '补充说明…' : 'Add notes…';
+  String get defaultBadge => zh ? '默认' : 'Default';
+  String nlpSetDue(String label) => zh ? '设为截止 $label' : 'Set deadline $label';
+  String nlpReplaceDue(String label) =>
+      zh ? '替换截止为 $label' : 'Replace deadline with $label';
+  String nlpSetPlan(String label) => zh ? '安排时间 $label' : 'Schedule $label';
+  String nlpReplacePlan(String label) =>
+      zh ? '替换安排为 $label' : 'Replace plan with $label';
+  String nlpSetEventTime(String label) =>
+      zh ? '设为日程时间 $label' : 'Set event time $label';
+  String nlpReplaceEventTime(String label) =>
+      zh ? '替换日程时间为 $label' : 'Replace event time with $label';
+  String get nlpIgnore => zh ? '忽略' : 'Ignore';
+  String get nlpBadDate =>
+      zh ? '这句话里的日期不存在，已忽略。' : 'That date does not exist. Ignored.';
+  String get nlpBadTime =>
+      zh ? '这句话里的时刻无效，已忽略。' : 'That clock reading is invalid. Ignored.';
+  String get discardConfirmTitle => zh ? '放弃草稿？' : 'Discard draft?';
+  String get discardConfirmBody => zh
+      ? '当前未提交的内容会被丢弃，关闭创建器后也不会保留。'
+      : 'The unsubmitted content will be lost, and it will not be kept when the composer closes.';
+  String get draftDiscarded => zh ? '草稿已放弃' : 'Draft discarded';
+  String get composerTitleRequired => zh ? '先写一个标题' : 'Add a title first';
+  String get viewAction => zh ? '查看' : 'View';
+  String get eventEndAfterStart =>
+      zh ? '日程结束需要晚于开始' : 'An event must end after it starts';
+  String get slotKeptExistingDraft => zh
+      ? '已保留现有草稿；这段时间没有写入草稿。需要新对象请从「新建」或空槽重新开始。'
+      : 'Your draft was kept; this time slot was not written into it. Start a new item to use the slot.';
+  String get planOutsideRule => zh
+      ? '这段计划不在当前重复规则的任何实例上；请调整计划日期或重复规则后再创建。'
+      : 'That plan does not fall on any instance of the repeat rule. Adjust the date or the rule, then create.';
+  String get repeatNoOccurrence => zh
+      ? '按当前重复规则，从这个日期起没有任何真实实例；请调整截止日期或重复规则。'
+      : 'The repeat rule produces no real instance from that date. Adjust the deadline or the rule.';
+  String get duePickerTitle => zh ? '截止' : 'Deadline';
+  String get duePickerNote => zh
+      ? '截止是约束，不是计划。计划执行时间在日历和 Today 时间轴上。'
+      : 'A deadline is a constraint, not a plan. Plans live on the calendar and the Today timeline.';
+  String get dateOnlyLabel => zh ? '仅日期' : 'Date only';
+  String get dateAndTimeLabel => zh ? '日期+时间' : 'Date + time';
+  String get thisWeekend => zh ? '本周末' : 'This weekend';
+  String get nextMonday => zh ? '下周一' : 'Next Monday';
+  String get clearDue => zh ? '清除截止' : 'Clear deadline';
+  String get schedulePickerTitle => zh ? '计划执行时间' : 'Plan time';
+  String get schedulePickerNote => zh
+      ? '计划执行会出现在日历和 Today 时间轴上；截止时间不受影响。'
+      : 'A plan appears on the calendar and Today timeline. The deadline is unaffected.';
+  String get pickStartFirst => zh ? '先选一个开始时刻' : 'Pick a start time first';
+  String get endBeforeStart => zh ? '结束需要晚于开始' : 'The end must be after the start';
+  String get crossesMidnight => zh ? '跨日' : 'Next day';
+  String get busyToday => zh ? '当天已有安排' : 'Already planned that day';
+  String get durationLabel => zh ? '时长' : 'Length';
+  String durationMinutes(int minutes) => zh ? '$minutes 分钟' : '$minutes min';
+  String get eventTimeTitle => zh ? '日程时间' : 'Event time';
+  String get timedRange => zh ? '指定时段' : 'Timed';
+  String get browsePickerNote =>
+      zh ? '点日期立即生效 · 只改浏览，不写数据' : 'Tap a date to browse · nothing is written';
+  String get farJump => zh ? '远跳' : 'Jump';
+  String get thisMonth => zh ? '本月' : 'This month';
+  String get previousMonth => zh ? '上个月' : 'Previous month';
+  String get nextMonth => zh ? '下个月' : 'Next month';
+  String get previousYear => zh ? '上一年' : 'Previous year';
+  String get nextYear => zh ? '下一年' : 'Next year';
+  String get applyTime => zh ? '应用' : 'Apply';
 
   // ── Sheets ───────────────────────────────────────────────────────────────
   String get filterTodos => zh ? '筛选待办' : 'Filter to-dos';
@@ -204,6 +335,46 @@ class R9Strings {
   String get noResultsBody => zh
       ? '换个关键词，或检查是否把相关日历隐藏了。'
       : 'Try another word, or check whether the calendar is hidden.';
+
+  String get searchPlaceholder =>
+      zh ? '搜索待办、日程、标签、日历…' : 'Search to-dos, events, tags, calendars…';
+  String get searchPlaceholderMobile =>
+      zh ? '搜索待办、日程、标签' : 'Search to-dos, events, tags';
+  String get searchEmptyTitle => zh ? '搜索待办与日程' : 'Search to-dos and events';
+  String get searchEmptyBody => zh
+      ? '标题、备注、地点、日历名与标签都会命中；输入即搜，不用按回车。'
+      : 'Titles, notes, places, calendar names and tags all match. Type to search — no Enter needed.';
+  String get searchCanSearch => zh ? '可以搜' : 'What matches';
+  String get searchHintTodo =>
+      zh ? '待办标题 · 备注' : 'To-do title · notes';
+  String get searchHintEvent =>
+      zh ? '日程标题 · 备注 · 地点' : 'Event title · notes · place';
+  String get searchHintTag =>
+      zh ? '日历名 · 标签名' : 'Calendar name · tag name';
+  String get searchNoFakeRecent => zh
+      ? '空查询不会出现伪造的「最近搜索」；附件文件名不参与搜索。'
+      : 'An empty query shows no fake “recent searches”, and attachment file names are not searched.';
+  String get searchCreateTodo => zh ? '新建待办' : 'New to-do';
+  String get searchCreateEvent => zh ? '新建日程' : 'New event';
+  String searchCreateHint(String query) => zh
+      ? '可以直接创建一个同名对象；类型由你选，不会因为标题像日程就自动建成日程。'
+      : 'You can create an object with this name directly. You pick the type — a title that sounds like an event is not silently made one.';
+  String searchMore(int count) =>
+      zh ? '还有 $count 条，继续加载' : '$count more — keep loading';
+  String get searchMorePlain => zh ? '继续加载' : 'Load more';
+  String get searchOpenTip => zh ? '打开详情' : 'Open details';
+  String get searchEscTip => zh ? 'Esc 关闭' : 'Esc closes';
+  String get searchGlobalTip => zh ? '⌘K 全局搜索' : '⌘K global search';
+  String get searchLiveFilter =>
+      zh ? '本地数据 · 实时过滤' : 'Local data · live filter';
+  String get searchTypeToSearch => zh ? '输入即可搜索' : 'Type to search';
+  String get searchDueSuffix => zh ? '截止' : 'due';
+  String get badgeTodo => zh ? '待办' : 'To-do';
+  String get badgeRecurringTodo => zh ? '重复待办' : 'Repeating';
+  String get badgeEvent => zh ? '日程' : 'Event';
+  String get badgeRecurringEvent => zh ? '重复日程' : 'Repeating event';
+  String get badgeDone => zh ? '已完成' : 'Done';
+  String get searchLoading => zh ? '正在搜索…' : 'Searching…';
 
   // ── AI ───────────────────────────────────────────────────────────────────
   String get openAiCompatible =>

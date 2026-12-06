@@ -3,15 +3,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/local/database/app_database.dart';
 import '../../../domain/providers/action_projection_provider.dart';
+import '../../../domain/providers/calendar_view_provider.dart';
+import '../../../domain/providers/task_allocations_provider.dart';
 import '../../../domain/providers/todos_provider.dart';
 import '../../../domain/providers/todos_ui_prefs_provider.dart';
+import '../../../l10n/r9_calendar_strings.dart';
 import '../../../l10n/r9_strings.dart';
+import '../composer_draft.dart';
 import '../data.dart';
 import '../format.dart';
 import '../primitives.dart';
+import '../recent_done.dart';
 import '../state.dart';
 import '../tokens.dart';
 import '../widgets.dart';
+import 'editors.dart';
+import 'planning_panel.dart';
 import 'sheets.dart';
 
 class TodoPage extends ConsumerWidget {
@@ -30,22 +37,40 @@ class TodoPage extends ConsumerWidget {
     final instanceStates =
         ref.watch(actionTaskInstanceStatesProvider).valueOrNull ??
         const <TaskInstanceState>[];
+    final allocations =
+        ref.watch(allActiveTaskAllocationsProvider).valueOrNull ??
+        const <TaskAllocationCalendarItem>[];
+    final recent = ref.watch(r9RecentDoneProvider);
+
     final stateMap = {
       for (final state in instanceStates)
         '${state.todoSyncId}:${state.occurrenceId}': state,
     };
+    final allocationMap = <int, List<TaskAllocationCalendarItem>>{};
+    for (final item in allocations) {
+      allocationMap.putIfAbsent(item.todo.id, () => []).add(item);
+    }
 
-    final active =
-        [
-          ...pending.valueOrNull ?? const <Todo>[],
-          ...unplanned.valueOrNull ?? const <Todo>[],
-        ].where((todo) {
-          if (!_passFilter(todo, workspace, tagMap)) return false;
-          return true;
-        }).toList();
-    final uniqueActive = {
-      for (final todo in active) todo.id: todo,
-    }.values.toList();
+    final allPending = [
+      ...pending.valueOrNull ?? const <Todo>[],
+      ...unplanned.valueOrNull ?? const <Todo>[],
+    ];
+    final active = allPending
+        .where((todo) => _passFilter(todo, workspace, tagMap))
+        .toList();
+    final uniqueActive = {for (final todo in active) todo.id: todo}.values
+        .toList();
+    final completedFiltered = (completed.valueOrNull ?? const [])
+        .where((todo) => _passFilter(todo, workspace, tagMap))
+        .toList();
+    final todoById = <int, Todo>{
+      for (final todo in allPending) todo.id: todo,
+      for (final todo in completed.valueOrNull ?? const <Todo>[]) todo.id: todo,
+    };
+    final todoBySync = <String, Todo>{
+      for (final todo in todoById.values)
+        if (todo.syncId != null && todo.syncId!.isNotEmpty) todo.syncId!: todo,
+    };
 
     final body = switch (workspace.todoMode) {
       R9TodoMode.unscheduled => _unscheduledList(
@@ -56,18 +81,20 @@ class TodoPage extends ConsumerWidget {
             .where((todo) => _passFilter(todo, workspace, tagMap))
             .toList(),
         calendars: calendars,
+        allocationMap: allocationMap,
       ),
       R9TodoMode.all => _allList(
         context,
         ref,
         today: today,
         todos: uniqueActive,
-        completed: (completed.valueOrNull ?? const [])
-            .where((todo) => _passFilter(todo, workspace, tagMap))
-            .toList(),
+        completed: completedFiltered,
         calendars: calendars,
         workspace: workspace,
         stateMap: stateMap,
+        allocationMap: allocationMap,
+        recent: recent,
+        todoById: todoById,
       ),
       R9TodoMode.due => _dueList(
         context,
@@ -75,16 +102,28 @@ class TodoPage extends ConsumerWidget {
         today: today,
         browse: browse,
         todos: uniqueActive,
-        completed: (completed.valueOrNull ?? const [])
-            .where((todo) => _passFilter(todo, workspace, tagMap))
-            .toList(),
+        completed: completedFiltered,
         calendars: calendars,
         workspace: workspace,
         stateMap: stateMap,
+        allocationMap: allocationMap,
+        recent: recent,
+        todoById: todoById,
+        instanceStates: instanceStates,
+        todoBySync: todoBySync,
       ),
     };
 
+    // The prototype gives each mode its own measure: 820 for All and Due, 760
+    // for Unscheduled, 860 on narrow desktop, and a phone keeps the full width.
+    final maxWidth = !context.r9Desktop
+        ? double.infinity
+        : context.r9NarrowDesktop
+        ? 860.0
+        : (workspace.todoMode == R9TodoMode.unscheduled ? 760.0 : 820.0);
+
     final list = ListView(
+      key: PageStorageKey('todo-${workspace.todoMode.name}'),
       padding: EdgeInsets.fromLTRB(
         context.r9Desktop ? 30 : 16,
         0,
@@ -104,10 +143,14 @@ class TodoPage extends ConsumerWidget {
               .where((todo) => _passFilter(todo, workspace, tagMap))
               .length,
         ),
-        if (workspace.todoMode != R9TodoMode.unscheduled)
+        // todo.js `todoDesktop` puts the rail under the head in All and Due;
+        // mobile.js keeps it for the Due tab only (`.m-rail`), so a phone's
+        // All list starts straight at its groups.
+        if (context.r9Desktop
+            ? workspace.todoMode != R9TodoMode.unscheduled
+            : workspace.todoMode == R9TodoMode.due)
           _rail(context, ref, today, workspace, calendars),
-        if (workspace.todoMode == R9TodoMode.due &&
-            workspace.calendarFilterId != null)
+        if (workspace.calendarFilterId != null || workspace.tagFilterId != null)
           _filterLine(context, ref, workspace, calendars),
         body,
       ],
@@ -119,17 +162,12 @@ class TodoPage extends ConsumerWidget {
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1020),
+              constraints: BoxConstraints(maxWidth: maxWidth),
               child: list,
             ),
           ),
         ),
-        R9ComposerBar(
-          origin: 'todo',
-          onTap: () => ref
-              .read(r9WorkspaceProvider.notifier)
-              .openComposer(R9ComposerRequest(date: browse)),
-        ),
+        R9ComposerSlot(origin: R9ComposerOrigin.todo, fallbackDate: browse),
       ],
     );
   }
@@ -170,19 +208,47 @@ class TodoPage extends ConsumerWidget {
         size: 30,
         iconSize: 15,
         tooltip: r9s.toSchedule,
-        onPressed: () {
-          ref.read(r9WorkspaceProvider.notifier)
-            ..setView(R9View.todo)
-            ..setTodoMode(R9TodoMode.unscheduled);
-        },
+        onPressed: () => _openPlanning(context, ref),
       ),
     ];
     if (!context.r9Desktop) {
+      // mobile.js `top('待办', '', search)` puts a page title row above the
+      // filter tabs; the desktop workspace already names the page in the nav.
       return Padding(
-        padding: const EdgeInsets.only(top: 18, bottom: 4),
+        padding: const EdgeInsets.only(top: 14, bottom: 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            SizedBox(
+              height: 36,
+              child: Row(
+                children: [
+                  Text(
+                    r9s.todo,
+                    style: R9Type.rowTitle.copyWith(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w600,
+                      color: ds.ink,
+                    ),
+                  ),
+                  const Spacer(),
+                  R9IconButton(
+                    icon: Icons.search,
+                    iconSize: 18,
+                    tooltip: r9s.search,
+                    onPressed: () {
+                      ref
+                          .read(r9SearchProvider.notifier)
+                          .open(R9View.todo);
+                      ref
+                          .read(r9WorkspaceProvider.notifier)
+                          .openOverlay(R9Overlay.search);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
             Row(children: [tabs, const Spacer(), ...actions]),
             const SizedBox(height: 4),
             Text(count, style: R9Type.meta.copyWith(color: ds.muted)),
@@ -209,15 +275,31 @@ class TodoPage extends ConsumerWidget {
             label: '${r9s.toSchedule} $unscheduledCount',
             small: true,
             icon: Icons.check_box_outlined,
-            onPressed: () {
-              ref.read(r9WorkspaceProvider.notifier)
-                ..setView(R9View.todo)
-                ..setTodoMode(R9TodoMode.unscheduled);
-            },
+            onPressed: () => _openPlanning(context, ref),
           ),
         ],
       ),
     );
+  }
+
+  void _openPlanning(BuildContext context, WidgetRef ref) {
+    // The rail is desktop furniture; a phone gets the prototype's planning
+    // sheet (`mobile.js mobilePlanSheet`) instead of a Week view with no rail.
+    if (!context.r9Desktop) {
+      showR9PlanningSheet(
+        context,
+        ref,
+        today: r9Day(ref.read(r9ClockProvider)),
+        strings: R9CalendarStrings.of(context),
+      );
+      return;
+    }
+    ref.read(r9WorkspaceProvider.notifier)
+      ..setView(R9View.calendar)
+      ..setPlanOpen(true);
+    ref
+        .read(calendarViewModeProvider.notifier)
+        .setViewMode(CalendarViewMode.week);
   }
 
   Widget _rail(
@@ -228,7 +310,9 @@ class TodoPage extends ConsumerWidget {
     Map<int, Calendar> calendars,
   ) {
     final ds = context.r9;
-    final days = r9RailWindow(workspace.browseDate);
+    final length = context.r9Desktop ? 7 : 5;
+    final start = workspace.railStart ?? r9AddDays(workspace.browseDate, -1);
+    final days = List.generate(length, (index) => r9AddDays(start, index));
     final pending = ref.watch(pendingTodosProvider).valueOrNull ?? const [];
     final hidden = ref.watch(r9HiddenCalendarsProvider);
     int countFor(DateTime day) {
@@ -245,7 +329,8 @@ class TodoPage extends ConsumerWidget {
       return count;
     }
 
-    final filtered = workspace.calendarFilterId != null;
+    final filtered =
+        workspace.calendarFilterId != null || workspace.tagFilterId != null;
 
     return Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 4),
@@ -296,9 +381,8 @@ class TodoPage extends ConsumerWidget {
                 label: r9s.backToToday,
                 small: true,
                 variant: R9ButtonVariant.ghost,
-                onPressed: () {
-                  ref.read(r9WorkspaceProvider.notifier).setBrowseDate(today);
-                },
+                onPressed: () =>
+                    ref.read(r9WorkspaceProvider.notifier).resetRailToToday(),
               ),
               const SizedBox(width: 4),
               R9Button(
@@ -334,7 +418,8 @@ class TodoPage extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           // Week navigation lives below the strip (prototype `.rail-nav`):
-          // 上一周 · 远跳 · 下一周, all centred.
+          // 上一周 · 远跳 · 下一周, all centred. A phone strip is only five
+          // days wide, so the same controls step by a week, not by five days.
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -376,6 +461,11 @@ class TodoPage extends ConsumerWidget {
     final calendar = workspace.calendarFilterId == null
         ? null
         : calendars[workspace.calendarFilterId];
+    final tags = ref.watch(r9TagsProvider);
+    Tag? tag;
+    for (final candidate in tags) {
+      if (candidate.id == workspace.tagFilterId) tag = candidate;
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Row(
@@ -385,9 +475,24 @@ class TodoPage extends ConsumerWidget {
           if (calendar != null)
             R9Chip(
               label: calendar.name,
-              onRemove: () =>
-                  ref.read(r9WorkspaceProvider.notifier).setFilter(),
+              leading: R9Dot(
+                color: r9CalendarColor(calendars, calendar.id, context),
+                size: 6,
+              ),
+              onRemove: () => ref
+                  .read(r9WorkspaceProvider.notifier)
+                  .setFilter(tagId: workspace.tagFilterId),
             ),
+          if (tag != null) ...[
+            const SizedBox(width: 6),
+            R9Chip(
+              label: '# ${tag.name}',
+              leading: R9Dot(color: r9ColorFromHex(tag.color), size: 6),
+              onRemove: () => ref
+                  .read(r9WorkspaceProvider.notifier)
+                  .setFilter(calendarId: workspace.calendarFilterId),
+            ),
+          ],
           const SizedBox(width: 8),
           R9Button(
             label: r9s.clear,
@@ -407,9 +512,13 @@ class TodoPage extends ConsumerWidget {
     required DateTime today,
     required List<Todo> todos,
     required Map<int, Calendar> calendars,
+    required Map<int, List<TaskAllocationCalendarItem>> allocationMap,
   }) {
     final withDue = todos.where((todo) => todo.dueDate != null).toList()
-      ..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
+      ..sort((a, b) {
+        final byDate = a.dueDate!.compareTo(b.dueDate!);
+        return byDate != 0 ? byDate : b.priority.compareTo(a.priority);
+      });
     final noDue = todos.where((todo) => todo.dueDate == null).toList()
       ..sort((a, b) => b.priority.compareTo(a.priority));
 
@@ -419,9 +528,14 @@ class TodoPage extends ConsumerWidget {
         body: r9s.allPlannedBody,
         action: R9Button(
           label: r9s.createTodo,
-          onPressed: () => ref
-              .read(r9WorkspaceProvider.notifier)
-              .openComposer(R9ComposerRequest(date: today)),
+          onPressed: () => openR9Composer(
+            ref,
+            R9ComposerSeed(
+              origin: R9ComposerOrigin.todo,
+              date: today,
+              fresh: true,
+            ),
+          ),
         ),
       );
     }
@@ -430,11 +544,29 @@ class TodoPage extends ConsumerWidget {
       children: [
         if (withDue.isNotEmpty) ...[
           _subHead(context, r9s.dueUnplanned, withDue.length),
-          ...withDue.map((todo) => _row(context, ref, todo, today, calendars)),
+          ...withDue.map(
+            (todo) => _row(
+              context,
+              ref,
+              todo,
+              today,
+              calendars,
+              allocationMap: allocationMap,
+            ),
+          ),
         ],
         if (noDue.isNotEmpty) ...[
           _subHead(context, r9s.noDueUnplanned, noDue.length),
-          ...noDue.map((todo) => _row(context, ref, todo, today, calendars)),
+          ...noDue.map(
+            (todo) => _row(
+              context,
+              ref,
+              todo,
+              today,
+              calendars,
+              allocationMap: allocationMap,
+            ),
+          ),
         ],
       ],
     );
@@ -470,25 +602,34 @@ class TodoPage extends ConsumerWidget {
     required Map<int, Calendar> calendars,
     required R9Workspace workspace,
     required Map<String, TaskInstanceState> stateMap,
+    required Map<int, List<TaskAllocationCalendarItem>> allocationMap,
+    required List<R9RecentDone> recent,
+    required Map<int, Todo> todoById,
   }) {
+    final showDone = !(ref.watch(hideCompletedProvider).valueOrNull ?? false);
+    final sixThings = ref.watch(sixThingsModeProvider);
+
+    // §8.4: a row completed from any surface keeps its place for ~5s. A series
+    // is never "done" as an object, so only its finished instance is pinned.
+    final pinnedIds = {for (final record in recent) record.todoId};
+    final liveActive = [
+      for (final todo in todos)
+        if (!(pinnedIds.contains(todo.id) && !r9TodoRecurring(todo))) todo,
+    ];
+
     final overdue = <Todo>[];
     final dueToday = <Todo>[];
     final series = <Todo>[];
     final later = <Todo>[];
     final none = <Todo>[];
-    final showDone =
-        workspace.showDone &&
-        !(ref.watch(hideCompletedProvider).valueOrNull ?? false);
-    final sixThings = ref.watch(sixThingsModeProvider);
-
-    for (final todo in todos) {
+    for (final todo in liveActive) {
+      final isDone = _isDoneToday(todo, today, stateMap);
+      final isOverdue = _isOverdue(todo, today, stateMap);
+      final isToday = _isDueToday(todo, today, stateMap);
       if (r9TodoRecurring(todo)) {
-        final occurrence = r9OccurrenceOn(todo, today);
-        final state = occurrence == null
-            ? null
-            : stateMap['${todo.syncId ?? ''}:${occurrence.occurrenceId}'];
-        final doneToday = state?.status == 'completed';
-        if (occurrence != null && !doneToday) {
+        if (isOverdue && !isToday) {
+          overdue.add(todo);
+        } else if (isToday && !isDone) {
           dueToday.add(todo);
         } else {
           series.add(todo);
@@ -498,21 +639,116 @@ class TodoPage extends ConsumerWidget {
       final due = todo.dueDate;
       if (due == null) {
         none.add(todo);
-      } else if (r9SameDay(due, today)) {
+      } else if (isToday) {
         dueToday.add(todo);
-      } else if (r9Day(due).isBefore(r9Day(today))) {
+      } else if (isOverdue) {
         overdue.add(todo);
-      } else {
+      } else if (r9Day(due).isAfter(today)) {
         later.add(todo);
+      } else {
+        none.add(todo);
       }
     }
-    overdue.sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
-    dueToday.sort(
-      (a, b) => (a.dueDate ?? a.createdAt).compareTo(b.dueDate ?? b.createdAt),
-    );
-    later.sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
+    overdue.sort(_sortDue);
+    dueToday.sort(_sortDue);
+    later.sort(_sortDue);
     none.sort((a, b) => b.priority.compareTo(a.priority));
     series.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+    // Pinned records merge into the group they came from, exactly once.
+    final present = <int>{
+      ...overdue.map((t) => t.id),
+      ...dueToday.map((t) => t.id),
+      ...series.map((t) => t.id),
+      ...later.map((t) => t.id),
+      ...none.map((t) => t.id),
+    };
+    List<R9RecentDone> pinnedIn(String group) => [
+      for (final record in recent)
+        if (record.group == group &&
+            todoById[record.todoId] != null &&
+            !present.contains(record.todoId))
+          record,
+    ];
+
+    final done = [
+      for (final todo in completed)
+        if (!pinnedIds.contains(todo.id)) todo,
+    ];
+
+    Widget pinnedRow(R9RecentDone record) {
+      final todo = todoById[record.todoId]!;
+      return R9TodoRow(
+        todo: todo,
+        today: today,
+        calendars: calendars,
+        occurrenceId: record.occurrence,
+        done: true,
+        completedAt: record.surfaceDate,
+        showDue: false,
+        compact: !context.r9Desktop,
+        onToggle: () => _toggle(
+          context,
+          ref,
+          todo,
+          record.occurrence,
+          done: true,
+          group: record.group,
+        ),
+        onOpen: () => ref
+            .read(r9WorkspaceProvider.notifier)
+            .openTodo(todo.id, occurrence: record.occurrence),
+      );
+    }
+
+    Widget liveRow(Todo todo, String group) {
+      final occurrenceId = r9TodoRecurring(todo)
+          ? r9OccurrenceOn(todo, today)?.occurrenceId
+          : null;
+      // U181: a series-level row has no single completion state — it stays
+      // neutral and its check asks which instance instead of claiming one.
+      final neutral = r9TodoRecurring(todo) && occurrenceId == null;
+      final doneState = occurrenceId == null
+          ? null
+          : stateMap['${todo.syncId ?? ''}:$occurrenceId']?.status ==
+                'completed';
+      return R9TodoRow(
+        todo: todo,
+        today: today,
+        calendars: calendars,
+        occurrenceId: occurrenceId,
+        done: neutral ? false : doneState,
+        neutral: neutral,
+        compact: !context.r9Desktop,
+        plannedAt: _plannedAt(
+          allocationMap[todo.id],
+          occurrenceId: occurrenceId,
+          recurring: r9TodoRecurring(todo),
+        ),
+        onToggle: neutral
+            ? () => _completeSeries(context, ref, todo, group: group)
+            : () => _toggle(
+                context,
+                ref,
+                todo,
+                occurrenceId,
+                done: doneState ?? false,
+                group: group,
+              ),
+        onOpen: () => ref
+            .read(r9WorkspaceProvider.notifier)
+            .openTodo(todo.id, occurrence: occurrenceId),
+        onArrange: neutral
+            ? () => _arrangeSeries(context, ref, todo, group: group)
+            : () => showArrangeSheet(
+                context,
+                ref,
+                todo: todo,
+                occurrenceId: occurrenceId,
+              ),
+        onDelete: () => _delete(context, ref, todo),
+      );
+    }
 
     final children = <Widget>[
       ..._groupSection(
@@ -520,24 +756,22 @@ class TodoPage extends ConsumerWidget {
         ref,
         key: 'todo:overdue',
         label: r9s.overdue,
+        pinned: pinnedIn('overdue').map(pinnedRow).toList(),
         todos: overdue,
-        count: overdue.length,
+        count: overdue.length + pinnedIn('overdue').length,
         workspace: workspace,
-        today: today,
-        calendars: calendars,
-        stateMap: stateMap,
+        render: (todo) => liveRow(todo, 'overdue'),
       ),
       ..._groupSection(
         context,
         ref,
         key: 'todo:today',
         label: r9s.dueToday,
+        pinned: pinnedIn('today').map(pinnedRow).toList(),
         todos: sixThings ? _sixThingsOrder(dueToday) : dueToday,
-        count: dueToday.length,
+        count: dueToday.length + pinnedIn('today').length,
         workspace: workspace,
-        today: today,
-        calendars: calendars,
-        stateMap: stateMap,
+        render: (todo) => liveRow(todo, 'today'),
         slotCap: sixThings ? 6 : null,
       ),
       ..._groupSection(
@@ -545,52 +779,58 @@ class TodoPage extends ConsumerWidget {
         ref,
         key: 'todo:series',
         label: r9s.recurringSeries,
+        pinned: pinnedIn('series').map(pinnedRow).toList(),
         todos: series,
-        count: series.length,
+        count: series.length + pinnedIn('series').length,
         workspace: workspace,
-        today: today,
-        calendars: calendars,
-        stateMap: stateMap,
-        neutral: true,
+        render: (todo) => liveRow(todo, 'series'),
       ),
       ..._groupSection(
         context,
         ref,
         key: 'todo:later',
         label: r9s.later,
+        pinned: pinnedIn('later').map(pinnedRow).toList(),
         todos: later,
-        count: later.length,
+        count: later.length + pinnedIn('later').length,
         workspace: workspace,
-        today: today,
-        calendars: calendars,
-        stateMap: stateMap,
+        render: (todo) => liveRow(todo, 'later'),
       ),
       ..._groupSection(
         context,
         ref,
         key: 'todo:none',
         label: r9s.noDue,
+        pinned: pinnedIn('none').map(pinnedRow).toList(),
         todos: none,
-        count: none.length,
+        count: none.length + pinnedIn('none').length,
         workspace: workspace,
-        today: today,
-        calendars: calendars,
-        stateMap: stateMap,
+        render: (todo) => liveRow(todo, 'none'),
       ),
-      if (showDone && completed.isNotEmpty)
+      if (showDone && done.isNotEmpty)
         ..._groupSection(
           context,
           ref,
           key: 'todo:done',
           label: r9s.completed,
-          todos: completed,
-          count: completed.length,
+          pinned: const [],
+          todos: done,
+          count: done.length,
           workspace: workspace,
-          today: today,
-          calendars: calendars,
-          stateMap: stateMap,
           fallbackOpen: false,
-          forceDone: true,
+          render: (todo) => R9TodoRow(
+            todo: todo,
+            today: today,
+            calendars: calendars,
+            done: true,
+            compact: !context.r9Desktop,
+            completedAt: todo.completedAt,
+            showDue: false,
+            plannedAt: null,
+            onToggle: () => _toggle(context, ref, todo, null, done: true),
+            onOpen: () =>
+                ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
+          ),
         ),
     ];
     if (children.isEmpty) {
@@ -599,9 +839,14 @@ class TodoPage extends ConsumerWidget {
         body: r9s.noMatchingBody,
         action: R9Button(
           label: r9s.createTodo,
-          onPressed: () => ref
-              .read(r9WorkspaceProvider.notifier)
-              .openComposer(R9ComposerRequest(date: today)),
+          onPressed: () => openR9Composer(
+            ref,
+            R9ComposerSeed(
+              origin: R9ComposerOrigin.todo,
+              date: today,
+              fresh: true,
+            ),
+          ),
         ),
       );
     }
@@ -621,83 +866,189 @@ class TodoPage extends ConsumerWidget {
     required Map<int, Calendar> calendars,
     required R9Workspace workspace,
     required Map<String, TaskInstanceState> stateMap,
+    required Map<int, List<TaskAllocationCalendarItem>> allocationMap,
+    required List<R9RecentDone> recent,
+    required Map<int, Todo> todoById,
+    required List<TaskInstanceState> instanceStates,
+    required Map<String, Todo> todoBySync,
   }) {
-    final rows = <Widget>[];
+    final rows = <(Todo, String?, bool)>[];
     for (final todo in todos) {
       if (r9TodoRecurring(todo)) {
         final occurrence = r9OccurrenceOn(todo, browse);
         if (occurrence == null) continue;
-        final state =
-            stateMap['${todo.syncId ?? ''}:${occurrence.occurrenceId}'];
-        rows.add(
+        final state = stateMap['${todo.syncId ?? ''}:${occurrence.occurrenceId}'];
+        if (state?.status == 'completed') continue;
+        rows.add((todo, occurrence.occurrenceId, false));
+      } else if (todo.dueDate != null && r9SameDay(todo.dueDate!, browse)) {
+        rows.add((todo, null, false));
+      }
+    }
+    rows.sort((a, b) {
+      final at = _dueClock(a.$1);
+      final bt = _dueClock(b.$1);
+      return at == bt ? b.$1.priority.compareTo(a.$1.priority) : at.compareTo(bt);
+    });
+
+    final pinned = [
+      for (final record in recent)
+        if (record.surfaceDate != null &&
+            r9SameDay(record.surfaceDate!, browse) &&
+            todoById[record.todoId] != null)
+          record,
+    ];
+    final pinnedIds = {for (final record in pinned) record.todoId};
+
+    // A finished plain to-do completed on this date, plus a series instance
+    // whose completion was stamped on this date.
+    final done = <(Todo, String?)>[
+      for (final todo in completed)
+        if (todo.completedAt != null &&
+            r9SameDay(todo.completedAt!, browse) &&
+            !pinnedIds.contains(todo.id))
+          (todo, null),
+      for (final state in instanceStates)
+        if (state.status == 'completed' &&
+            state.completedAt != null &&
+            r9SameDay(state.completedAt!, browse) &&
+            todoBySync[state.todoSyncId] != null &&
+            !pinnedIds.contains(todoBySync[state.todoSyncId]!.id))
+          (todoBySync[state.todoSyncId]!, state.occurrenceId),
+    ];
+
+    if (rows.isEmpty && done.isEmpty && pinned.isEmpty) {
+      return R9EmptyState(
+        title: r9s.noDueOn(r9Md(browse)),
+        body: r9s.noDueOnBody,
+        action: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            R9Button(
+              label: r9s.createWithDue(r9MdShort(browse)),
+              onPressed: () => openR9Composer(
+                ref,
+                R9ComposerSeed(
+                  origin: R9ComposerOrigin.todo,
+                  date: browse,
+                  due: browse,
+                  fresh: true,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            R9Button(
+              label: r9s.createTodo,
+              variant: R9ButtonVariant.ghost,
+              onPressed: () => openR9Composer(
+                ref,
+                R9ComposerSeed(
+                  origin: R9ComposerOrigin.todo,
+                  date: browse,
+                  fresh: true,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final groupOpen = workspace.groupOpen('todo:due:done', fallback: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (todo, occurrenceId, _) in rows)
           R9TodoRow(
             todo: todo,
             today: today,
             calendars: calendars,
-            occurrenceId: occurrence.occurrenceId,
-            done: state?.status == 'completed',
-            onToggle: () => _toggle(ref, todo, occurrence.occurrenceId),
+            occurrenceId: occurrenceId,
+            done: false,
+            compact: !context.r9Desktop,
+            plannedAt: _plannedAt(
+              allocationMap[todo.id],
+              occurrenceId: occurrenceId,
+              recurring: r9TodoRecurring(todo),
+            ),
+            onToggle: () => _toggle(
+              context,
+              ref,
+              todo,
+              occurrenceId,
+              done: false,
+              group: 'today',
+              surface: browse,
+            ),
             onOpen: () => ref
                 .read(r9WorkspaceProvider.notifier)
-                .openTodo(todo.id, occurrence: occurrence.occurrenceId),
+                .openTodo(todo.id, occurrence: occurrenceId),
             onArrange: () => showArrangeSheet(
               context,
               ref,
               todo: todo,
-              occurrenceId: occurrence.occurrenceId,
+              occurrenceId: occurrenceId,
               date: browse,
             ),
             onDelete: () => _delete(context, ref, todo),
           ),
-        );
-      } else if (todo.dueDate != null && r9SameDay(todo.dueDate!, browse)) {
-        rows.add(_row(context, ref, todo, today, calendars));
-      }
-    }
-    final done = completed
-        .where(
-          (todo) =>
-              todo.completedAt != null && r9SameDay(todo.completedAt!, browse),
-        )
-        .toList();
-    if (rows.isEmpty && done.isEmpty) {
-      return R9EmptyState(
-        title: r9s.noDueOn(r9Md(browse)),
-        body: r9s.noDueOnBody,
-        action: R9Button(
-          label: r9s.createWithDue(r9MdShort(browse)),
-          onPressed: () => ref
-              .read(r9WorkspaceProvider.notifier)
-              .openComposer(R9ComposerRequest(date: browse)),
-        ),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ...rows,
+        for (final record in pinned)
+          R9TodoRow(
+            todo: todoById[record.todoId]!,
+            today: today,
+            calendars: calendars,
+            occurrenceId: record.occurrence,
+            done: true,
+            completedAt: record.surfaceDate,
+            showDue: false,
+            compact: !context.r9Desktop,
+            onToggle: () => _toggle(
+              context,
+              ref,
+              todoById[record.todoId]!,
+              record.occurrence,
+              done: true,
+              group: record.group,
+              surface: browse,
+            ),
+            onOpen: () => ref
+                .read(r9WorkspaceProvider.notifier)
+                .openTodo(record.todoId, occurrence: record.occurrence),
+          ),
         if (done.isNotEmpty) ...[
           const SizedBox(height: 2),
           R9GroupHeader(
             label: r9s.completed,
             count: done.length,
-            open: workspace.groupOpen('todo:due:done', fallback: false),
+            open: groupOpen,
             onTap: () => ref
                 .read(r9WorkspaceProvider.notifier)
-                .toggleGroup('todo:due:done'),
+                .toggleGroup('todo:due:done', fallback: false),
           ),
-          if (workspace.groupOpen('todo:due:done', fallback: false))
-            ...done.map(
-              (todo) => R9TodoRow(
+          if (groupOpen)
+            for (final (todo, occurrenceId) in done)
+              R9TodoRow(
                 todo: todo,
                 today: today,
                 calendars: calendars,
+                occurrenceId: occurrenceId,
                 done: true,
-                onToggle: () => _toggle(ref, todo, null),
-                onOpen: () =>
-                    ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
+                showDue: false,
+                compact: !context.r9Desktop,
+                completedAt: todo.completedAt,
+                onToggle: () => _toggle(
+                  context,
+                  ref,
+                  todo,
+                  occurrenceId,
+                  done: true,
+                  group: 'today',
+                  surface: browse,
+                ),
+                onOpen: () => ref
+                    .read(r9WorkspaceProvider.notifier)
+                    .openTodo(todo.id, occurrence: occurrenceId),
               ),
-            ),
         ],
       ],
     );
@@ -708,87 +1059,33 @@ class TodoPage extends ConsumerWidget {
     WidgetRef ref, {
     required String key,
     required String label,
+    required List<Widget> pinned,
     required List<Todo> todos,
     required int count,
     required R9Workspace workspace,
-    required DateTime today,
-    required Map<int, Calendar> calendars,
-    required Map<String, TaskInstanceState> stateMap,
+    required Widget Function(Todo todo) render,
     bool fallbackOpen = true,
-    bool forceDone = false,
-    bool neutral = false,
     int? slotCap,
   }) {
-    if (todos.isEmpty) return const [];
+    if (todos.isEmpty && pinned.isEmpty) return const [];
     final open = workspace.groupOpen(key, fallback: fallbackOpen);
     final cap = slotCap ?? 3;
-    final visible = open ? todos : todos.take(cap).toList();
+    // A closed group shows only its header (the prototype renders '' for the
+    // body). Six Things keeps its six-row cap while open.
+    final visible = open
+        ? (slotCap == null ? todos : todos.take(cap).toList())
+        : const <Todo>[];
     return [
       R9GroupHeader(
         label: label,
         count: count,
         open: open,
-        hiddenCount: count - cap,
-        onTap: () => ref.read(r9WorkspaceProvider.notifier).toggleGroup(key),
+        onTap: () => ref
+            .read(r9WorkspaceProvider.notifier)
+            .toggleGroup(key, fallback: fallbackOpen),
       ),
-      ...visible.map((todo) {
-        if (forceDone) {
-          return R9TodoRow(
-            todo: todo,
-            today: today,
-            calendars: calendars,
-            done: true,
-            onToggle: () => _toggle(ref, todo, null),
-            onOpen: () =>
-                ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
-          );
-        }
-        if (neutral) {
-          return R9TodoRow(
-            todo: todo,
-            today: today,
-            calendars: calendars,
-            neutral: true,
-            extraMeta: r9s.series,
-            onOpen: () =>
-                ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
-          );
-        }
-        String? occurrenceId;
-        var done = false;
-        if (r9TodoRecurring(todo)) {
-          final occurrence = r9OccurrenceOn(
-            todo,
-            key == 'todo:today' ? today : today,
-          );
-          occurrenceId = occurrence?.occurrenceId;
-          final state = occurrence == null
-              ? null
-              : stateMap['${todo.syncId ?? ''}:${occurrence.occurrenceId}'];
-          done = state?.status == 'completed';
-        }
-        return R9TodoRow(
-          todo: todo,
-          today: today,
-          calendars: calendars,
-          occurrenceId: occurrenceId,
-          done: done,
-          neutral: occurrenceId == null && r9TodoRecurring(todo),
-          onToggle: occurrenceId == null && r9TodoRecurring(todo)
-              ? null
-              : () => _toggle(ref, todo, occurrenceId),
-          onOpen: () => ref
-              .read(r9WorkspaceProvider.notifier)
-              .openTodo(todo.id, occurrence: occurrenceId),
-          onArrange: () => showArrangeSheet(
-            context,
-            ref,
-            todo: todo,
-            occurrenceId: occurrenceId,
-          ),
-          onDelete: () => _delete(context, ref, todo),
-        );
-      }),
+      ...pinned,
+      ...visible.map(render),
     ];
   }
 
@@ -797,15 +1094,25 @@ class TodoPage extends ConsumerWidget {
     WidgetRef ref,
     Todo todo,
     DateTime today,
-    Map<int, Calendar> calendars,
-  ) {
+    Map<int, Calendar> calendars, {
+    Map<int, List<TaskAllocationCalendarItem>> allocationMap = const {},
+  }) {
     return R9TodoRow(
       todo: todo,
       today: today,
       calendars: calendars,
-      onToggle: () => _toggle(ref, todo, null),
+      compact: !context.r9Desktop,
+      plannedAt: _plannedAt(
+        allocationMap[todo.id],
+        recurring: r9TodoRecurring(todo),
+      ),
+      onToggle: r9TodoRecurring(todo)
+          ? () => _completeSeries(context, ref, todo, group: 'none')
+          : () => _toggle(context, ref, todo, null, done: r9TodoDone(todo)),
       onOpen: () => ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
-      onArrange: () => showArrangeSheet(context, ref, todo: todo),
+      onArrange: r9TodoRecurring(todo)
+          ? () => _arrangeSeries(context, ref, todo, group: 'none')
+          : () => showArrangeSheet(context, ref, todo: todo),
       onDelete: () => _delete(context, ref, todo),
     );
   }
@@ -856,12 +1163,114 @@ class TodoPage extends ConsumerWidget {
     }
   }
 
-  void _toggle(WidgetRef ref, Todo todo, String? occurrenceId) {
-    ref.read(toggleTodoProvider)(
-      id: todo.id,
-      isCompleted: !r9TodoDone(todo),
-      occurrenceId: occurrenceId,
+  Future<void> _toggle(
+    BuildContext context,
+    WidgetRef ref,
+    Todo todo,
+    String? occurrenceId, {
+    required bool done,
+    String? group,
+    DateTime? surface,
+  }) async {
+    final recent = ref.read(r9RecentDoneProvider.notifier);
+    try {
+      await ref.read(toggleTodoProvider)(
+        id: todo.id,
+        isCompleted: !done,
+        occurrenceId: occurrenceId,
+      );
+      if (!done) {
+        recent.mark(
+          todoId: todo.id,
+          occurrence: occurrenceId,
+          surfaceDate: r9Day(surface ?? DateTime.now()),
+          group: group ?? _groupOf(todo),
+        );
+      } else {
+        recent.drop(todo.id, occurrenceId);
+      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            done ? r9s.markedIncomplete(todo.summary) : r9s.completedNamed(todo.summary),
+          ),
+          action: SnackBarAction(
+            label: r9s.undo,
+            onPressed: () async {
+              await ref.read(toggleTodoProvider)(
+                id: todo.id,
+                isCompleted: done,
+                occurrenceId: occurrenceId,
+              );
+              // A successful Undo removes the in-place row.
+              if (done) {
+                recent.mark(
+                  todoId: todo.id,
+                  occurrence: occurrenceId,
+                  surfaceDate: r9Day(surface ?? DateTime.now()),
+                  group: group ?? _groupOf(todo),
+                );
+              } else {
+                recent.drop(todo.id, occurrenceId);
+              }
+            },
+          ),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 todo: completion failed: $error');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(r9s.completionFailed)),
+        );
+      }
+    }
+  }
+
+  /// A series row has no single completion state: ask which occurrence first.
+  Future<void> _completeSeries(
+    BuildContext context,
+    WidgetRef ref,
+    Todo todo, {
+    required String group,
+  }) async {
+    final picked = await showR9OccurrencePicker(context, ref, todo: todo);
+    if (picked == null || !context.mounted) return;
+    await _toggle(
+      context,
+      ref,
+      todo,
+      picked.occurrenceId,
+      done: false,
+      group: group,
     );
+  }
+
+  Future<void> _arrangeSeries(
+    BuildContext context,
+    WidgetRef ref,
+    Todo todo, {
+    required String group,
+  }) async {
+    final picked = await showR9OccurrencePicker(context, ref, todo: todo);
+    if (picked == null || !context.mounted) return;
+    await showArrangeSheet(
+      context,
+      ref,
+      todo: todo,
+      occurrenceId: picked.occurrenceId,
+    );
+  }
+
+  String _groupOf(Todo todo) {
+    if (r9TodoRecurring(todo)) return 'series';
+    final due = todo.dueDate;
+    if (due == null) return 'none';
+    final today = r9Day(DateTime.now());
+    if (r9SameDay(due, today)) return 'today';
+    if (r9Day(due).isBefore(today)) return 'overdue';
+    return 'later';
   }
 
   Future<void> _delete(
@@ -881,6 +1290,103 @@ class TodoPage extends ConsumerWidget {
       ),
     );
   }
+
+  /// B13: 今天截止 and 已逾期 are mutually exclusive — a same-day timed due that
+  /// already passed is overdue for the rest of its day, not both.
+  bool _isDueToday(
+    Todo todo,
+    DateTime today,
+    Map<String, TaskInstanceState> stateMap,
+  ) {
+    if (r9TodoRecurring(todo)) {
+      if (r9OccurrenceOn(todo, today) == null) return false;
+      if (_isDoneToday(todo, today, stateMap)) return false;
+      if (!r9TodoHasTime(todo)) return true;
+      final due = todo.dueDate;
+      if (due == null) return true;
+      return due.hour * 60 + due.minute >= _nowMinutes;
+    }
+    final due = todo.dueDate;
+    if (due == null || !r9SameDay(due, today)) return false;
+    if (r9TodoDone(todo) || r9TodoCancelled(todo)) return false;
+    if (!r9TodoHasTime(todo)) return true;
+    return due.hour * 60 + due.minute >= _nowMinutes;
+  }
+
+  /// U129: a series is overdue on the day it has a real instance, judged
+  /// against that instance's own clock — never the stored anchor.
+  bool _isOverdue(
+    Todo todo,
+    DateTime today,
+    Map<String, TaskInstanceState> stateMap,
+  ) {
+    if (r9TodoRecurring(todo)) {
+      if (r9OccurrenceOn(todo, today) == null) return false;
+      if (_isDoneToday(todo, today, stateMap)) return false;
+      if (!r9TodoHasTime(todo)) return false;
+      final due = todo.dueDate;
+      if (due == null) return false;
+      return due.hour * 60 + due.minute < _nowMinutes;
+    }
+    final due = todo.dueDate;
+    if (due == null) return false;
+    if (r9TodoDone(todo) || r9TodoCancelled(todo)) return false;
+    final dueDay = r9Day(due);
+    if (dueDay.isAfter(today)) return false;
+    if (dueDay.isBefore(today)) return true;
+    if (!r9TodoHasTime(todo)) return false; // date-only is due all day
+    return due.hour * 60 + due.minute < _nowMinutes;
+  }
+
+  bool _isDoneToday(
+    Todo todo,
+    DateTime today,
+    Map<String, TaskInstanceState> stateMap,
+  ) {
+    if (r9TodoRecurring(todo)) {
+      final occurrence = r9OccurrenceOn(todo, today);
+      if (occurrence == null) return false;
+      return stateMap['${todo.syncId ?? ''}:${occurrence.occurrenceId}']
+              ?.status ==
+          'completed';
+    }
+    return r9TodoDone(todo);
+  }
+
+  int get _nowMinutes {
+    final now = DateTime.now();
+    return now.hour * 60 + now.minute;
+  }
+
+  String _dueClock(Todo todo) {
+    final due = todo.dueDate;
+    if (due == null || !r9TodoHasTime(todo)) return '23:59';
+    return '${r9Two(due.hour)}:${r9Two(due.minute)}';
+  }
+
+  int _sortDue(Todo a, Todo b) {
+    final byDate = (a.dueDate ?? a.createdAt).compareTo(b.dueDate ?? b.createdAt);
+    return byDate != 0 ? byDate : b.priority.compareTo(a.priority);
+  }
+}
+
+/// The plan an occurrence is actually placed at, printed as `已安排 3/4 09:00`.
+/// An instance shows ITS plan, never the series' first (U82).
+DateTime? _plannedAt(
+  List<TaskAllocationCalendarItem>? items, {
+  String? occurrenceId,
+  required bool recurring,
+}) {
+  if (items == null || items.isEmpty) return null;
+  final pool = occurrenceId == null
+      ? items
+      : items
+            .where((item) => item.allocation.occurrenceId == occurrenceId)
+            .toList();
+  if (pool.isEmpty) return null;
+  final ordered = pool.toList()
+    ..sort((a, b) => a.allocation.startAt.compareTo(b.allocation.startAt));
+  return ordered.first.allocation.startAt.toLocal();
 }
 
 /// The small ghost text button under the day strip: `‹ 上一周`, `远跳`,
@@ -923,7 +1429,8 @@ class _RailNavButton extends StatelessWidget {
   }
 }
 
-class _RailDay extends StatelessWidget {  const _RailDay({
+class _RailDay extends StatelessWidget {
+  const _RailDay({
     required this.day,
     required this.today,
     required this.selected,

@@ -97,10 +97,20 @@ bool r9TodoDueToday(Todo todo, DateTime today) {
 String r9DeadlineLabel(Todo todo, DateTime today) {
   final due = todo.dueDate;
   if (due == null) return r9s.noDue;
-  if (r9TodoOverdue(todo, today) && !r9SameDay(due, today)) {
-    return r9s.overdueDays(r9OverdueDays(due, today));
+  // core.js `dueChip`: a row prints the moment its deadline falls due — the
+  // clock when it carries one, otherwise the day — never a day count. An
+  // overdue deadline keeps its own date ("12/2 截止") and is toned red by the
+  // row, so the list reads like a schedule rather than an age report.
+  final hasTime = r9TodoHasTime(todo);
+  final clock = r9Clock(due);
+  if (r9SameDay(due, today)) {
+    return hasTime ? r9s.dueOn(clock) : r9s.dueToday;
   }
-  return r9DeadlineText(due, r9TodoHasTime(todo), today);
+  if (r9Day(due).isBefore(r9Day(today))) {
+    return r9s.dueOn(hasTime ? '${r9MdShort(due)} $clock' : r9MdShort(due));
+  }
+  final relative = r9RelativeDay(due, today);
+  return r9s.dueOn(hasTime ? '$relative $clock' : relative);
 }
 
 /// The occurrence of [todo] that lands on [day], or null when the series has

@@ -94,8 +94,12 @@ class _R9NotificationSettingsState
               ),
             ),
           ),
-        R9SectionHead(label: s.systemAlarm),
-        if (showsAlarm)
+        // `settings.js notify()` has two sections: the platform capability and
+        // the reminder note. The alarm switch only exists where the platform
+        // can actually ring one; elsewhere the section would be a heading over
+        // a single truncated sentence, so it folds into the note below.
+        if (showsAlarm) ...[
+          R9SectionHead(label: s.systemAlarm),
           R9SettingsCard(
             children: [
               R9SettingsToggleRow(
@@ -107,31 +111,11 @@ class _R9NotificationSettingsState
               ),
               if (showsExactAlarm) _exactAlarmRow(context),
             ],
-          )
-        else
-          R9SettingsCard(
-            children: [
-              R9Field(
-                label: s.systemAlarm,
-                value: s.notificationsPlatformDefault,
-                mutedValue: true,
-              ),
-            ],
           ),
-        if (!showsAlarm && !kIsWeb) R9SettingsNote(s.alarmUnavailable),
+        ],
         R9SectionHead(label: s.remindersSection),
-        R9SettingsCard(
-          children: [
-            R9Field(
-              label: s.remindersLabel,
-              value: supported
-                  ? s.notificationsAvailable
-                  : s.notificationsUnsupported,
-              mutedValue: true,
-            ),
-          ],
-        ),
         R9SettingsNote(s.remindersNote),
+        if (!showsAlarm) R9SettingsNote(s.notificationsPlatformDefault),
         R9SettingsNote(s.notificationsPermissionNote),
       ],
     );

@@ -11,6 +11,7 @@ import '../../domain/providers/sync_client_provider.dart';
 import '../../domain/providers/theme_provider.dart';
 import '../../l10n/r9_locale.dart';
 import '../../l10n/r9_strings.dart';
+import 'composer_draft.dart';
 import 'format.dart';
 import 'pages/account_page.dart';
 import 'pages/ai_page.dart';
@@ -83,7 +84,7 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
         final current = ref.read(r9WorkspaceProvider);
         if (current.hasDetail ||
             current.overlay != R9Overlay.none ||
-            current.composer != null) {
+            ref.read(r9ComposerProvider) != null) {
           return;
         }
         final saved = prefs.getString('default_tab');
@@ -137,8 +138,15 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
 
     final composer = query['composer'];
     if (composer != null) {
-      workspace.openComposer(
-        R9ComposerRequest(isEvent: composer == 'event', date: date),
+      openR9Composer(
+        ref,
+        R9ComposerSeed(
+          kind: composer == 'event'
+              ? R9ComposerKind.event
+              : R9ComposerKind.todo,
+          date: date,
+          fresh: true,
+        ),
       );
     }
   }
@@ -150,6 +158,9 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
     final desktop = context.r9Desktop;
     final width = MediaQuery.sizeOf(context).width;
     final ds = context.r9;
+    final draft = ref.watch(r9ComposerProvider);
+    final open = ref.watch(r9ComposerOpenProvider);
+    final composerVisible = draft != null && open;
 
     final workspaceView = switch (workspace.overlay) {
       R9Overlay.settings => R9SettingsPage(
@@ -181,6 +192,15 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
                   ],
                 )
               : const R9DetailPane(mobile: true)
+        : workspace.overlay == R9Overlay.search
+        // Prototype `.search-ov`: the workspace stays live and visible behind
+        // the dimmed overlay, so Esc returns exactly where the user was.
+        ? Stack(
+            children: [
+              Positioned.fill(child: _workspaceView(context, ref, workspace)),
+              const Positioned.fill(child: R9SearchPage(overlay: true)),
+            ],
+          )
         : workspaceView;
 
     final mobileBody = workspace.overlay != R9Overlay.none
@@ -208,22 +228,31 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
                 if (!desktop &&
                     !workspace.hasDetail &&
                     workspace.overlay == R9Overlay.none &&
-                    workspace.composer == null)
+                    !composerVisible)
                   _dock(context, ref, workspace.view),
               ],
             ),
-            if (workspace.composer != null)
-              Positioned.fill(
-                child: R9ComposerOverlay(
-                  request: workspace.composer!,
-                  onClose: () =>
-                      ref.read(r9WorkspaceProvider.notifier).closeComposer(),
-                ),
-              ),
+            if (!desktop && composerVisible)
+              const Positioned.fill(child: R9ComposerSurface(mobile: true)),
           ],
         ),
       ),
     );
+  }
+
+  /// The live workspace for [workspace.view], used behind the desktop Search
+  /// overlay.
+  Widget _workspaceView(
+    BuildContext context,
+    WidgetRef ref,
+    R9Workspace workspace,
+  ) {
+    return switch (workspace.view) {
+      R9View.today => const TodayPage(),
+      R9View.todo => const TodoPage(),
+      R9View.calendar => const CalendarPage(),
+      R9View.me => const R9MePage(),
+    };
   }
 
   /// Map a saved section name to the settings enum so Me → About can land on
@@ -244,9 +273,13 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
     final account = ref.watch(accountAuthProvider).valueOrNull;
     final sync = ref.watch(syncStatusProvider);
     final loggedIn = account?.email != null;
-    final synced = loggedIn && sync.lastSyncAt != null;
-    final activeWorkspace =
-        workspace.overlay == R9Overlay.none && !workspace.hasDetail;
+    // Prototype rule: the dot is green only when logged in AND the last round
+    // actually finished cleanly. A pending or failed round is not "synced".
+    final synced =
+        loggedIn && sync.lastSyncAt != null && sync.lastError == null;
+    // Only an auxiliary surface clears the workspace highlight. An open detail
+    // pane is still the same workspace, so the nav keeps its selected state.
+    final activeWorkspace = workspace.overlay == R9Overlay.none;
 
     return Container(
       height: R9Size.topBarHeight,
@@ -302,6 +335,7 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
               if (workspace.overlay == R9Overlay.search) {
                 notifier.closeOverlay();
               } else {
+                ref.read(r9SearchProvider.notifier).open(workspace.view);
                 notifier.openOverlay(R9Overlay.search);
               }
             },
@@ -416,43 +450,82 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final workspace = ref.read(r9WorkspaceProvider);
     final notifier = ref.read(r9WorkspaceProvider.notifier);
-    final meta =
-        HardwareKeyboard.instance.isMetaPressed ||
-        HardwareKeyboard.instance.isControlPressed;
+    final hardware = HardwareKeyboard.instance;
+    final meta = hardware.isMetaPressed || hardware.isControlPressed;
     final typing =
         FocusManager.instance.primaryFocus?.context?.widget is EditableText;
+    final desktop = MediaQuery.sizeOf(context).width >= R9Size.desktopBreakpoint;
+    // An auxiliary surface (Settings / Account / AI / Search) is not a
+    // workspace: N/E there would create a draft the user cannot see.
+    final auxSurface = workspace.overlay != R9Overlay.none;
+    final draft = ref.read(r9ComposerProvider);
+    final composerOpen =
+        draft != null && ref.read(r9ComposerOpenProvider);
 
     if (meta && event.logicalKey == LogicalKeyboardKey.keyK) {
-      if (workspace.composer != null) return KeyEventResult.handled;
+      // An open composer or auxiliary surface owns the keyboard; opening Search
+      // underneath it would create a hidden interactive layer.
+      if (composerOpen) return KeyEventResult.handled;
       if (workspace.overlay == R9Overlay.search) {
         notifier.closeOverlay();
-      } else {
+      } else if (!auxSurface) {
+        ref.read(r9SearchProvider.notifier).open(workspace.view);
         notifier.openOverlay(R9Overlay.search);
       }
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.escape) {
-      if (workspace.composer != null) {
-        notifier.closeComposer();
-      } else if (workspace.overlay != R9Overlay.none) {
+      // Prototype precedence: overlay → search → mobile page stack → detail →
+      // auxiliary surface → composer.
+      if (workspace.overlay != R9Overlay.none) {
         notifier.closeOverlay();
       } else if (workspace.hasDetail) {
         notifier.closeDetail();
+      } else if (composerOpen) {
+        ref.read(r9ComposerOpenProvider.notifier).state = false;
       }
       return KeyEventResult.handled;
     }
-    if (typing ||
-        workspace.composer != null ||
-        workspace.overlay != R9Overlay.none) {
+    if (typing || composerOpen || auxSurface) {
       return KeyEventResult.ignored;
     }
+    // Shortcuts act only inside a real workspace. On mobile the visible tab is
+    // what counts, and a deep page (detail) or the Me hub has nowhere to create.
+    if (workspace.hasDetail) return KeyEventResult.ignored;
+    if (!desktop && workspace.view == R9View.me) {
+      return KeyEventResult.ignored;
+    }
+    final origin = workspace.view;
     if (event.logicalKey == LogicalKeyboardKey.keyN) {
-      notifier.openComposer(R9ComposerRequest(date: workspace.browseDate));
+      // N creates what the visible workspace creates: an event on Calendar,
+      // a to-do everywhere else.
+      openR9Composer(
+        ref,
+        R9ComposerSeed(
+          kind: origin == R9View.calendar
+              ? R9ComposerKind.event
+              : R9ComposerKind.todo,
+          origin: r9ComposerOriginFor(origin),
+          date: origin == R9View.calendar
+              ? workspace.browseDate
+              : r9Day(DateTime.now()),
+          fresh: true,
+        ),
+      );
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.keyE) {
-      notifier.openComposer(
-        R9ComposerRequest(isEvent: true, date: workspace.browseDate),
+      // E is a desktop-only event shortcut (the prototype returns early on
+      // mobile, where the composer is a sheet the user opens deliberately).
+      if (!desktop) return KeyEventResult.ignored;
+      openR9Composer(
+        ref,
+        R9ComposerSeed(
+          kind: R9ComposerKind.event,
+          origin: R9ComposerOrigin.calendar,
+          date: workspace.browseDate,
+          fresh: true,
+        ),
       );
       return KeyEventResult.handled;
     }

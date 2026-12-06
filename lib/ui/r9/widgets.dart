@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/local/database/app_database.dart';
 import '../../domain/models/calendar_event_adapter.dart';
 import '../../domain/providers/task_allocations_provider.dart';
+import '../../domain/providers/todos_ui_prefs_provider.dart';
 import '../../l10n/r9_strings.dart';
+import 'composer_draft.dart';
 import 'data.dart';
 import 'format.dart';
+import 'pages/composer.dart';
 import 'primitives.dart';
 import 'tokens.dart';
 
 enum R9RowMenuAction { open, arrange, delete }
 
-class R9TodoRow extends StatelessWidget {
+class R9TodoRow extends ConsumerWidget {
   const R9TodoRow({
     super.key,
     required this.todo,
@@ -20,10 +24,13 @@ class R9TodoRow extends StatelessWidget {
     this.occurrenceId,
     this.done,
     this.extraMeta,
+    this.plannedAt,
+    this.missedCount,
+    this.completedAt,
     this.neutral = false,
     this.compact = false,
-    this.showCalendar = true,
-    this.showDue = true,
+    this.showCalendar,
+    this.showDue,
     this.onToggle,
     this.onOpen,
     this.onArrange,
@@ -36,24 +43,43 @@ class R9TodoRow extends StatelessWidget {
   final String? occurrenceId;
   final bool? done;
   final String? extraMeta;
+
+  /// The plan this row's occurrence is actually placed at, printed as
+  /// `已安排 3/4 09:00` — an instance shows ITS plan, never the series' first.
+  final DateTime? plannedAt;
+
+  /// How many occurrences this series has missed, printed as `已遗漏 3`.
+  final int? missedCount;
+
+  /// When the row was completed, printed as `完成于 3/4` on done rows.
+  final DateTime? completedAt;
   final bool neutral;
   final bool compact;
-  final bool showCalendar;
-  final bool showDue;
+  /// Null means "follow the user's list preference" (Settings · 待办). An
+  /// explicit value wins, because a done row never prints a deadline.
+  final bool? showCalendar;
+  final bool? showDue;
   final VoidCallback? onToggle;
   final VoidCallback? onOpen;
   final VoidCallback? onArrange;
   final VoidCallback? onDelete;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ds = context.r9;
     final isDone = done ?? r9TodoDone(todo);
     final calColor = r9CalendarColor(calendars, todo.calendarId, context);
+    final showCalendarName = showCalendar ?? ref.watch(todoShowCalendarProvider);
+    final showDueDate = showDue ?? ref.watch(todoShowDueProvider);
     final meta = <String>[
-      if (showCalendar) r9CalendarName(calendars, todo.calendarId),
+      if (showCalendarName == true) r9CalendarName(calendars, todo.calendarId),
       if (r9TodoRecurring(todo))
         r9RepeatLabel(todo.rrule ?? todo.recurrenceRule),
+      if (plannedAt != null)
+        r9s.arrangedOn(r9MdShort(plannedAt!), r9Clock(plannedAt!)),
+      if (missedCount != null && missedCount! > 0)
+        r9s.missedTimes(missedCount!),
+      if (completedAt != null) r9s.completedOn(r9MdShort(completedAt!)),
       if (extraMeta != null && extraMeta!.isNotEmpty) extraMeta!,
     ];
     final dueTone = r9TodoOverdue(todo, today)
@@ -63,13 +89,17 @@ class R9TodoRow extends StatelessWidget {
     final content = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (!neutral)
+        if (!neutral || onToggle != null)
           R9Check(
             done: isDone,
             onTap: onToggle,
-            semanticLabel: isDone
-                ? r9s.uncomplete(todo.summary)
-                : r9s.complete(todo.summary),
+            // A series-level row has no single completion state: its check asks
+            // which occurrence to complete instead of claiming one.
+            semanticLabel: neutral
+                ? r9s.chooseOccurrenceToComplete
+                : (isDone
+                      ? r9s.uncomplete(todo.summary)
+                      : r9s.complete(todo.summary)),
           )
         else
           const SizedBox(width: R9Size.checkHit),
@@ -117,12 +147,30 @@ class R9TodoRow extends StatelessWidget {
             ),
           ),
         ),
-        if (showDue && todo.dueDate != null && !compact)
+        if (showDueDate == true && todo.dueDate != null && !compact)
           Padding(
             padding: const EdgeInsets.only(left: 8),
             child: Text(
               r9DeadlineLabel(todo, today),
               style: R9Type.meta.copyWith(
+                color: dueTone,
+                fontWeight: r9TodoOverdue(todo, today)
+                    ? FontWeight.w600
+                    : FontWeight.w400,
+              ),
+            ),
+          ),
+        // mobile.js `mRow`: a phone row keeps its deadline chip (`.due`) on the
+        // right, next to the arrange square — the desktop table moves it into
+        // the side slot instead.
+        if (compact && showDueDate == true && todo.dueDate != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Text(
+              r9DeadlineLabel(todo, today),
+              maxLines: 1,
+              style: R9Type.meta.copyWith(
+                fontSize: 11,
                 color: dueTone,
                 fontWeight: r9TodoOverdue(todo, today)
                     ? FontWeight.w600
@@ -553,15 +601,16 @@ class R9NowCard extends StatelessWidget {
   }
 }
 
-class R9ComposerBar extends StatelessWidget {
+class R9ComposerBar extends ConsumerWidget {
   const R9ComposerBar({super.key, required this.onTap, this.origin = 'today'});
 
   final VoidCallback onTap;
   final String origin;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ds = context.r9;
+    final draft = ref.watch(r9ComposerProvider) != null;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         context.r9Desktop ? 26 : 16,
@@ -591,30 +640,82 @@ class R9ComposerBar extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      origin == 'calendar'
+                      draft
+                          ? r9s.continueDraft
+                          : origin == 'calendar'
                           ? r9s.addEventOrTodo
                           : r9s.addTodoOrEvent,
                       style: R9Type.body.copyWith(color: ds.faint),
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: ds.line),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                    child: Text(
-                      'N',
-                      style: R9Type.micro.copyWith(
-                        fontSize: 9.5,
-                        color: ds.faint,
+                  if (draft)
+                    Tooltip(
+                      message: r9s.draftExists,
+                      child: Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: ds.primary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: ds.line),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text(
+                        'N',
+                        style: R9Type.micro.copyWith(
+                          fontSize: 9.5,
+                          color: ds.faint,
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// The workspace's composer slot: the live draft card when the composer is
+/// expanded, otherwise the quiet "record something" bar. Both live in the same
+/// place so opening the composer does not move the page under the user.
+class R9ComposerSlot extends ConsumerWidget {
+  const R9ComposerSlot({
+    super.key,
+    required this.origin,
+    required this.fallbackDate,
+  });
+
+  final R9ComposerOrigin origin;
+  final DateTime fallbackDate;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final draft = ref.watch(r9ComposerProvider);
+    final open = ref.watch(r9ComposerOpenProvider);
+    if (draft != null && open) {
+      return const R9ComposerSurface(mobile: false);
+    }
+    return R9ComposerBar(
+      origin: origin == R9ComposerOrigin.calendar ? 'calendar' : 'today',
+      onTap: () => openR9Composer(
+        ref,
+        R9ComposerSeed(
+          kind: origin == R9ComposerOrigin.calendar
+              ? R9ComposerKind.event
+              : R9ComposerKind.todo,
+          origin: origin,
+          date: fallbackDate,
         ),
       ),
     );

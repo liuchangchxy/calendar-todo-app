@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../data/local/database/app_database.dart';
+import '../../../../domain/providers/database_provider.dart';
 import '../../../../domain/providers/events_provider.dart';
 import '../../../../domain/providers/todos_provider.dart';
 import '../../../../l10n/r9_settings_strings.dart';
 import '../../primitives.dart';
 import '../../tokens.dart';
 import 'settings_common.dart';
+import 'settings_undo.dart';
 
 /// Settings · 回收站. Restore is guarded: a missing calendar asks for a live
 /// one, and an orphaned subtask can be restored independently.
@@ -219,7 +221,47 @@ class R9TrashSettings extends ConsumerWidget {
         );
       }
       await ref.read(restoreTodoProvider)(todo.id);
-      if (context.mounted) r9Toast(context, s.restored(todo.summary));
+      if (!context.mounted) return true;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      final ds = context.r9;
+      final restoreRef = r9CapturedContainer(context);
+      if (messenger != null) {
+        r9UndoToastOn(
+          messenger,
+          ds,
+          s,
+          s.restored(todo.summary),
+          success: s.undoDone,
+          undo: () async {
+            final live =
+                restoreRef.read(r9SettingsLiveTodosProvider).valueOrNull ??
+                const <Todo>[];
+            final row = live.where((r) => r.id == todo.id).firstOrNull;
+            if (row == null) {
+              return s.undoRestoreAgainDeleted(todo.summary);
+            }
+            // New work since the restore makes re-deleting unsafe.
+            if (row.description != todo.description ||
+                row.status != todo.status ||
+                row.summary != todo.summary) {
+              return s.undoRestoredIncomplete(todo.summary);
+            }
+            final db = restoreRef.read(databaseProvider);
+            final children = await (db.select(db.todos)
+                  ..where((t) => t.parentId.equals(todo.id)))
+                .get();
+            if (children.isNotEmpty) {
+              return s.undoRestoredIncomplete(todo.summary);
+            }
+            try {
+              await restoreRef.read(deleteTodoProvider)(todo.id);
+              return null;
+            } catch (error) {
+              return s.undoFailed('$error');
+            }
+          },
+        );
+      }
       return true;
     } catch (error) {
       debugPrint('settings: restore todo failed: $error');
@@ -254,7 +296,36 @@ class R9TrashSettings extends ConsumerWidget {
         );
       }
       await ref.read(restoreEventProvider)(event.id);
-      if (context.mounted) r9Toast(context, s.restored(event.summary));
+      if (!context.mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      final ds = context.r9;
+      final restoreRef = r9CapturedContainer(context);
+      if (messenger == null) return;
+      r9UndoToastOn(
+        messenger,
+        ds,
+        s,
+        s.restored(event.summary),
+        success: s.undoDone,
+        undo: () async {
+          final live =
+              restoreRef.read(r9SettingsLiveEventsProvider).valueOrNull ??
+              const <Event>[];
+          final row = live.where((r) => r.id == event.id).firstOrNull;
+          if (row == null) return s.undoRestoreAgainDeleted(event.summary);
+          if (row.summary != event.summary ||
+              row.startDt != event.startDt ||
+              row.endDt != event.endDt) {
+            return s.undoRestoredIncomplete(event.summary);
+          }
+          try {
+            await restoreRef.read(deleteEventProvider)(event.id);
+            return null;
+          } catch (error) {
+            return s.undoFailed('$error');
+          }
+        },
+      );
     } catch (error) {
       debugPrint('settings: restore event failed: $error');
       if (context.mounted) r9Toast(context, s.error);

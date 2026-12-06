@@ -71,6 +71,21 @@ class R9CalendarStrings {
       _t('创建待办并占用这段计划执行', 'Create a todo and plan this time slot');
   String get slotNote =>
       _t('这段时间会预填；不会自动创建截止。', 'The time is prefilled. No deadline is created.');
+  String get pickExistingTodo => _t('挑选已有待办', 'Pick an existing to-do');
+  String get pickExistingTodoHint =>
+      _t('从待安排里选一件', 'Choose one from the unscheduled list');
+  String get pickExistingTitle => _t('挑选已有待办', 'Pick an existing to-do');
+  String get pickExistingEmpty => _t('没有可安排的待办。', 'Nothing to schedule.');
+  String get pickExistingSearchHint => _t('搜索', 'Search');
+  String get movedUndo => _t('计划已移动', 'Plan moved');
+  String get eventMovedUndo => _t('日程已移动', 'Event moved');
+  String get undo => _t('撤销', 'Undo');
+  String get undoBlocked =>
+      _t('撤销没有执行：之后又被修改，当前状态保持不变。', 'Undo skipped: it was changed again since. Nothing changed.');
+  String movedEventTo(String date, String clock) =>
+      _t('已移动「日程」到 $date $clock', 'Moved the event to $date $clock');
+  String arranged(String date, String start, String end) =>
+      _t('已安排 $date $start–$end', 'Scheduled $date $start–$end');
   String get addEventOrTodo => _t('添加日程或待办', 'Add an event or todo');
   String get add => _t('新建', 'Add');
   String get shortcutN => 'N';
@@ -111,6 +126,12 @@ class R9CalendarStrings {
     '点 ＋ 打开带 Apply 的时段编辑器，为待办创建计划执行。',
     'Tap ＋ to open the slot editor and plan time for the to-do.',
   );
+  /// Phone month/week footer: `mobile.js` `.m-weak` — “打开待安排 · N 项”.
+  String get planningOpenBar => _t('打开待安排', 'Open to schedule');
+  String get planningPickOne =>
+      _t('从待安排里挑一件', 'Pick one from the unscheduled list');
+  String planningOpenCount(int count) =>
+      _t('$count 项', count == 1 ? '1 item' : '$count items');
 
   String monthYear(DateTime date) =>
       DateFormat.yMMMM(locale.toString()).format(date);
@@ -133,6 +154,14 @@ class R9CalendarStrings {
     const enLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     final index = (weekday - 1).clamp(0, 6);
     return (zh ? zhLabels : enLabels)[index];
+  }
+
+  /// The desktop month header spells the weekday out (calendar.js `.mh` uses
+  /// 周一…周日); the phone grid keeps the single character.
+  String weekdayColumn(int weekday) {
+    final index = (weekday - 1).clamp(0, 6);
+    return zh ? '周${const ['一', '二', '三', '四', '五', '六', '日'][index]}'
+              : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
   }
 
   String clock(DateTime value) => '${_two(value.hour)}:${_two(value.minute)}';

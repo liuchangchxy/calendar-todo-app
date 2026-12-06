@@ -8,6 +8,7 @@ import '../../../../domain/providers/events_provider.dart';
 import '../../primitives.dart';
 import '../../tokens.dart';
 import 'settings_common.dart';
+import 'settings_undo.dart';
 
 /// Settings · 日历. The list *is* the management surface: create, rename,
 /// recolour, set default, show/hide and delete all happen here.
@@ -278,9 +279,16 @@ class _CalendarEditorState extends ConsumerState<_CalendarEditor> {
       _busy = true;
       _error = null;
     });
+    final previous = widget.calendarId == null
+        ? null
+        : _current(calendars);
     try {
+      int? createdId;
       if (widget.calendarId == null) {
-        await ref.read(createCalendarProvider)(name: name, color: _color);
+        createdId = await ref.read(createCalendarProvider)(
+          name: name,
+          color: _color,
+        );
       } else {
         await ref.read(updateCalendarProvider)(
           id: widget.calendarId!,
@@ -289,13 +297,66 @@ class _CalendarEditorState extends ConsumerState<_CalendarEditor> {
         );
       }
       if (!mounted) return;
-      r9Toast(
-        context,
-        widget.calendarId == null
-            ? s.createdCalendar(name)
-            : s.renamedCalendar(name),
-      );
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      final ds = context.r9;
+      final calRef = r9CapturedContainer(context);
       Navigator.of(context).pop();
+      if (createdId != null) {
+        if (messenger == null) return;
+        r9UndoToastOn(
+          messenger,
+          ds,
+          s,
+          s.createdCalendar(name),
+          success: s.undoDone,
+          undo: () async {
+            final calendars =
+                calRef.read(calendarsProvider).valueOrNull ?? const [];
+            final row = calendars.where((c) => c.id == createdId).firstOrNull;
+            if (row == null) return s.undoRestoreAgainDeleted(name);
+            if (row.isDefault) return s.undoCannotDefaultCalendar(name);
+            if (calendars.length <= 1) return s.undoCannotLastCalendar;
+            final db = calRef.read(databaseProvider);
+            final todos = await (db.select(db.todos)
+                  ..where((t) => t.calendarId.equals(createdId!)))
+                .get();
+            final events = await (db.select(db.events)
+                  ..where((e) => e.calendarId.equals(createdId!)))
+                .get();
+            if (todos.isNotEmpty || events.isNotEmpty) {
+              return s.undoCannotUsedCalendar(name);
+            }
+            try {
+              await calRef.read(deleteCalendarProvider)(createdId!);
+              return null;
+            } catch (error) {
+              return s.undoFailed('$error');
+            }
+          },
+        );
+        return;
+      }
+      final before = previous;
+      if (before == null || messenger == null) return;
+      r9UndoToastOn(
+        messenger,
+        ds,
+        s,
+        s.renamedCalendar(name),
+        success: s.undoDone,
+        undo: () async {
+          try {
+            await calRef.read(updateCalendarProvider)(
+              id: before.id,
+              name: before.name,
+              color: before.color,
+            );
+            return null;
+          } catch (error) {
+            return s.undoFailed('$error');
+          }
+        },
+      );
     } catch (error) {
       debugPrint('settings: calendar save failed: $error');
       if (!mounted) return;
@@ -409,6 +470,12 @@ class _CalendarEditorState extends ConsumerState<_CalendarEditor> {
     bool trash = false,
   }) async {
     final s = context.r9s;
+    final ds = context.r9;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final calRef = r9CapturedContainer(context);
+    // Snapshot what this calendar looked like, so an Undo can prove the
+    // deletion is still the last thing that happened to it (U89).
+    final before = calendar;
     setState(() => _busy = true);
     try {
       await ref.read(deleteCalendarProvider)(
@@ -417,8 +484,48 @@ class _CalendarEditorState extends ConsumerState<_CalendarEditor> {
         deleteContents: trash,
       );
       if (!mounted) return;
-      r9Toast(context, s.deletedCalendar(calendar.name));
       Navigator.of(context).pop();
+      if (messenger != null) {
+        r9UndoToastOn(
+          messenger,
+          ds,
+          s,
+          s.deletedCalendar(calendar.name),
+          success: s.undoDone,
+          undo: () async {
+            final live =
+                calRef.read(calendarsProvider).valueOrNull ?? const [];
+            if (live.any((row) => row.id == before.id)) {
+              return s.undoRestoreAgainDeleted(before.name);
+            }
+            final db = calRef.read(databaseProvider);
+            final todos = await (db.select(db.todos)
+                  ..where((t) => t.calendarId.equals(before.id)))
+                .get();
+            final events = await (db.select(db.events)
+                  ..where((e) => e.calendarId.equals(before.id)))
+                .get();
+            // Restoring the calendar as a fresh row would not bring back the
+            // records that went to the trash with it. Say so rather than
+            // restore an empty look-alike (U89).
+            if (todos.isNotEmpty || events.isNotEmpty) {
+              return s.undoCannotDeleteWithContents(before.name);
+            }
+            try {
+              final id = await calRef.read(createCalendarProvider)(
+                name: before.name,
+                color: before.color,
+              );
+              if (before.isDefault) {
+                await calRef.read(setDefaultCalendarProvider)(id);
+              }
+              return null;
+            } catch (error) {
+              return s.undoFailed('$error');
+            }
+          },
+        );
+      }
     } catch (error) {
       debugPrint('settings: delete calendar failed: $error');
       if (!mounted) return;

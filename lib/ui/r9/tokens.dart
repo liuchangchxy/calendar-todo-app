@@ -243,6 +243,10 @@ extension R9Context on BuildContext {
     return width >= R9Size.desktopBreakpoint && width < R9Size.narrowDesktop;
   }
 
+  /// The prototype's `xwide` band (≥1440): the only width where the detail
+  /// pane can sit beside the calendar while the planning rail stays open.
+  bool get r9XWideDesktop => MediaQuery.sizeOf(this).width >= R9Size.wideDesktop;
+
   bool get r9Dark => Theme.of(this).brightness == Brightness.dark;
 }
 

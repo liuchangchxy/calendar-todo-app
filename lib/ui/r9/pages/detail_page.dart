@@ -771,12 +771,31 @@ class _EventDetailBody extends ConsumerWidget {
                 icon: Icons.event_outlined,
                 onTap: () => _edit(context, ref),
               ),
-              _DetailField(
-                label: l.time,
-                value: l.timeRange(start, end, allDay: event.isAllDay),
-                icon: Icons.schedule,
-                onTap: () => _edit(context, ref),
-              ),
+              // detail.js prints 开始 and 结束 as separate rows (lines 566–567)
+              // so a long range never truncates in the value column.
+              if (event.isAllDay)
+                _DetailField(
+                  label: l.time,
+                  value: l.timeRange(start, end, allDay: true),
+                  icon: Icons.schedule,
+                  onTap: () => _edit(context, ref),
+                )
+              else ...[
+                _DetailField(
+                  label: l.start,
+                  value: l.clock(start),
+                  icon: Icons.schedule,
+                  onTap: () => _edit(context, ref),
+                ),
+                _DetailField(
+                  label: l.end,
+                  value: end.day == start.day && end.month == start.month
+                      ? l.clock(end)
+                      : '${l.monthDay(end)} ${l.clock(end)}',
+                  icon: Icons.schedule,
+                  onTap: () => _edit(context, ref),
+                ),
+              ],
               _DetailField(
                 label: l.repeat,
                 value: recurring ? l.repeatSummary(event.rrule) : l.repeatNever,

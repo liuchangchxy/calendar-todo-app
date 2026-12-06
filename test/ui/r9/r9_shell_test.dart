@@ -15,7 +15,8 @@ void main() {
 
     expect(find.byType(TodayPage), findsOneWidget);
     expect(find.text('Today'), findsWidgets);
-    expect(find.text('Nothing planned yet'), findsOneWidget);
+    // Phone Today keeps mobile.js's one-line hint under 今天的时间.
+    expect(find.text('Nothing on today’s timeline.'), findsOneWidget);
 
     await tester.tap(find.text('To-dos').last);
     await tester.pumpAndSettle();
@@ -36,11 +37,20 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).first, 'Buy milk');
-    await tester.tap(find.text('Add').last);
+    await tester.tap(find.text('Create to-do').last);
     await tester.pumpAndSettle();
 
     final rows = await db.select(db.todos).get();
     expect(rows.map((row) => row.summary), contains('Buy milk'));
+    // The composer opens a to-do without inventing a deadline: the prototype
+    // treats a deadline as a constraint the user sets, not a default. Without
+    // one it belongs to Todo → 无截止, not to Today.
+    expect(rows.single.dueDate, isNull);
+
+    // The prototype's success toast offers a way straight into the new record.
+    expect(find.text('Added: Buy milk'), findsOneWidget);
+    await tester.tap(find.text('View'));
+    await tester.pumpAndSettle();
     expect(find.text('Buy milk'), findsWidgets);
   });
 

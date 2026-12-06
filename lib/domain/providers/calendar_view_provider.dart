@@ -34,7 +34,9 @@ final calendarViewModeProvider =
 );
 
 class CalendarViewModeNotifier extends StateNotifier<CalendarViewMode> {
-  CalendarViewModeNotifier() : super(CalendarViewMode.week) {
+  // The prototype opens on Month (`S.calView: 'month'`): the month is the map,
+  // and Week/Day are the zoom-in.
+  CalendarViewModeNotifier() : super(CalendarViewMode.month) {
     _load();
   }
 
@@ -44,7 +46,7 @@ class CalendarViewModeNotifier extends StateNotifier<CalendarViewMode> {
     if (saved != null) {
       final mode = CalendarViewMode.values.firstWhere(
         (m) => m.name == saved,
-        orElse: () => CalendarViewMode.week,
+        orElse: () => CalendarViewMode.month,
       );
       if (mounted) state = mode;
     }

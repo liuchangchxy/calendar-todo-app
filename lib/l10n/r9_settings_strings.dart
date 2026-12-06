@@ -15,6 +15,9 @@ class R9SettingsStrings {
 
   String _t(String zh, String en) => _en ? en : zh;
 
+  /// Public form of [_t] for extensions in sibling files (e.g. the Me hub).
+  String tr(String zh, String en) => _t(zh, en);
+
   // ---------------------------------------------------------------- sections
 
   String get settingsTitle => _t('设置', 'Settings');
@@ -120,6 +123,17 @@ class R9SettingsStrings {
   String get sixThingsDesc => _t(
     '在待办页只突出最重要的六件事。',
     'Keep the six most important items in focus on the Todos page.',
+  );
+  String get listCalendarName =>
+      _t('列表显示日历名', 'Show calendar name in lists');
+  String get listCalendarNameDesc => _t(
+    '每行副标题里显示它属于哪个日历。',
+    'Print which calendar each row belongs to.',
+  );
+  String get listDueTime => _t('列表显示截止时间', 'Show deadline in lists');
+  String get listDueTimeDesc => _t(
+    '每行右侧显示截止日期与时间。',
+    'Print the deadline on the right of each row.',
   );
   String get showCompletedNote => _t(
     '隐藏已完成只影响显示；完成与撤销仍然可用。',
@@ -388,6 +402,40 @@ class R9SettingsStrings {
   String permanentlyDeleted(String title) =>
       _t('已永久删除「$title」', 'Permanently deleted “$title”');
   String get trashEmptied => _t('回收站已清空', 'Trash emptied');
+
+  String get undoAction => _t('撤销', 'Undo');
+  String get undoDone => _t('已撤销', 'Undone');
+  String undoFailed(String message) => _t(
+    '撤销没有生效：$message',
+    'Undo did not take effect: $message',
+  );
+  String get undoCannotLastCalendar =>
+      _t('这是最后一个日历，不能撤销', 'This is the last calendar, so it cannot be undone.');
+  String undoCannotDefaultCalendar(String name) => _t(
+    '「$name」现在是默认日历；先换一个默认日历再撤销',
+    '“$name” is now the default calendar. Set another default before undoing.',
+  );
+  String undoCannotUsedCalendar(String name) => _t(
+    '「$name」里已经有内容；先移动或删除它们再撤销',
+    '“$name” already holds records. Move or delete them before undoing.',
+  );
+  String undoCannotUsedTag(String name) => _t(
+    '「$name」已经被对象使用；先解除引用再撤销',
+    '“$name” is already in use. Detach it before undoing.',
+  );
+  String undoCannotDeleteWithContents(String name) => _t(
+    '「$name」里已有内容，删除时一并移入了回收站；撤销会恢复一个不完整的日历，因此不再可用',
+    '“$name” held records that went to the trash with it; undoing would restore an incomplete calendar, so it is no longer available.',
+  );
+  String undoRestoredIncomplete(String name) => _t(
+    '「$name」恢复之后又有新的改动；撤销会丢掉这些内容，因此不再可用',
+    '“$name” has new work since it was restored; undoing would discard it, so it is no longer available.',
+  );
+  String get undoRestoredTodo => _t('已恢复待办', 'Todo restored');
+  String undoRestoreAgainDeleted(String name) => _t(
+    '恢复之后「$name」已被再次删除；旧的撤销不再可用',
+    '“$name” was deleted again after the restore, so the old undo is no longer available.',
+  );
 
   // ------------------------------------------------------------------- about
 

@@ -6,6 +6,7 @@ import '../../../../domain/providers/tags_provider.dart';
 import '../../primitives.dart';
 import '../../tokens.dart';
 import 'settings_common.dart';
+import 'settings_undo.dart';
 
 /// Settings · 标签. The list is the CRUD surface; the editor is the one shared
 /// by every surface that creates or edits a tag.
@@ -136,11 +137,37 @@ class R9TagSettings extends ConsumerWidget {
       confirmLabel: s.delete,
       danger: true,
     );
-    if (!confirmed) return;
+    if (!confirmed || !context.mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final ds = context.r9;
+    final tagRef = r9CapturedContainer(context);
+    final before = tag;
     try {
       await ref.read(deleteTagProvider)(tag.id);
       if (!context.mounted) return;
-      r9Toast(context, s.deletedTag(tag.name));
+      if (messenger == null) return;
+      r9UndoToastOn(
+        messenger,
+        ds,
+        s,
+        s.deletedTag(tag.name),
+        success: s.undoDone,
+        undo: () async {
+          final live = tagRef.read(tagsProvider).valueOrNull ?? const [];
+          if (live.any((row) => row.id == before.id)) {
+            return s.undoRestoreAgainDeleted(before.name);
+          }
+          try {
+            await tagRef.read(createTagProvider)(
+              name: before.name,
+              color: before.color,
+            );
+            return null;
+          } catch (error) {
+            return s.undoFailed('$error');
+          }
+        },
+      );
     } catch (error) {
       debugPrint('settings: delete tag failed: $error');
       if (context.mounted) r9Toast(context, s.error);
@@ -276,9 +303,14 @@ class _TagEditorState extends ConsumerState<_TagEditor> {
       _busy = true;
       _error = null;
     });
+    final previous = widget.tagId == null ? null : _current(tags);
+    final ds = context.r9;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final tagRef = r9CapturedContainer(context);
     try {
+      int? createdId;
       if (widget.tagId == null) {
-        await ref.read(createTagProvider)(name: name, color: _color);
+        createdId = await ref.read(createTagProvider)(name: name, color: _color);
       } else {
         await ref.read(updateTagProvider)(
           id: widget.tagId!,
@@ -287,11 +319,56 @@ class _TagEditorState extends ConsumerState<_TagEditor> {
         );
       }
       if (!mounted) return;
-      r9Toast(
-        context,
-        widget.tagId == null ? s.createdTag(name) : s.renamedTag(name),
-      );
       Navigator.of(context).pop();
+      if (messenger == null) return;
+      if (createdId != null) {
+        final id = createdId;
+        r9UndoToastOn(
+          messenger,
+          ds,
+          s,
+          s.createdTag(name),
+          success: s.undoDone,
+          undo: () async {
+            final live = tagRef.read(tagsProvider).valueOrNull ?? const [];
+            if (!live.any((row) => row.id == id)) {
+              return s.undoRestoreAgainDeleted(name);
+            }
+            final map =
+                tagRef.read(todoTagIdsMapProvider).valueOrNull ?? const {};
+            final used = map.values.any((ids) => ids.contains(id));
+            if (used) return s.undoCannotUsedTag(name);
+            try {
+              await tagRef.read(deleteTagProvider)(id);
+              return null;
+            } catch (error) {
+              return s.undoFailed('$error');
+            }
+          },
+        );
+        return;
+      }
+      final before = previous;
+      if (before == null) return;
+      r9UndoToastOn(
+        messenger,
+        ds,
+        s,
+        s.renamedTag(name),
+        success: s.undoDone,
+        undo: () async {
+          try {
+            await tagRef.read(updateTagProvider)(
+              id: before.id,
+              name: before.name,
+              color: before.color,
+            );
+            return null;
+          } catch (error) {
+            return s.undoFailed('$error');
+          }
+        },
+      );
     } catch (error) {
       debugPrint('settings: tag save failed: $error');
       if (!mounted) return;
@@ -312,12 +389,38 @@ class _TagEditorState extends ConsumerState<_TagEditor> {
       danger: true,
     );
     if (!confirmed || !mounted) return;
+    final ds = context.r9;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final tagRef = r9CapturedContainer(context);
+    final before = tag;
     setState(() => _busy = true);
     try {
       await ref.read(deleteTagProvider)(tag.id);
       if (!mounted) return;
-      r9Toast(context, s.deletedTag(tag.name));
       Navigator.of(context).pop();
+      if (messenger == null) return;
+      r9UndoToastOn(
+        messenger,
+        ds,
+        s,
+        s.deletedTag(tag.name),
+        success: s.undoDone,
+        undo: () async {
+          final live = tagRef.read(tagsProvider).valueOrNull ?? const [];
+          if (live.any((row) => row.id == before.id)) {
+            return s.undoRestoreAgainDeleted(before.name);
+          }
+          try {
+            await tagRef.read(createTagProvider)(
+              name: before.name,
+              color: before.color,
+            );
+            return null;
+          } catch (error) {
+            return s.undoFailed('$error');
+          }
+        },
+      );
     } catch (error) {
       debugPrint('settings: tag delete failed: $error');
       if (!mounted) return;

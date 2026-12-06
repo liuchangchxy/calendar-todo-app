@@ -22,6 +22,10 @@ const Map<String, String> _allowlist = {
   'lib/core/l10n/locale_aware_rrule_delegate.dart':
       'rrule_generator 的 RRuleTextDelegate 只收裸字符串（第三方接口限制），'
           '故中英两套在此内联并由 _isChinese 选取——见 docs/CONSTRAINTS.md',
+  'lib/domain/utils/r9_nlp.dart':
+      '自然语言解析器的输入语法：中文词元是「用户可能输入什么」的识别表'
+          '（明天/下午/周几/中文数字），不是面向用户的输出文案；'
+          '任何展示给用户的结果都经 l10n 字典',
 };
 
 /// 违规行：非注释且含中文。

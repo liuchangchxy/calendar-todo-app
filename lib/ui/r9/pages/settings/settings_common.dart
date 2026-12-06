@@ -195,39 +195,49 @@ class R9SettingsToggleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 52),
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-      decoration: BoxDecoration(
-        border: divider ? Border(bottom: BorderSide(color: ds.lineSoft)) : null,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: R9Type.fieldLabel.copyWith(
-                    fontSize: 13,
-                    color: ds.ink,
-                  ),
-                ),
-                if (description != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    description!,
-                    style: R9Type.meta.copyWith(color: ds.muted),
-                  ),
-                ],
-              ],
-            ),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        // The prototype's rows read as one control: tapping anywhere on the
+        // row flips the switch, not just the 34px knob.
+        onTap: onChanged == null ? null : () => onChanged!(!value),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+          decoration: BoxDecoration(
+            border: divider
+                ? Border(bottom: BorderSide(color: ds.lineSoft))
+                : null,
           ),
-          const SizedBox(width: 12),
-          R9Switch(value: value, onChanged: onChanged ?? (_) {}),
-        ],
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: R9Type.fieldLabel.copyWith(
+                        fontSize: 13,
+                        color: ds.ink,
+                      ),
+                    ),
+                    if (description != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        description!,
+                        style: R9Type.meta.copyWith(color: ds.muted),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              R9Switch(value: value, onChanged: onChanged ?? (_) {}),
+            ],
+          ),
+        ),
       ),
     );
   }

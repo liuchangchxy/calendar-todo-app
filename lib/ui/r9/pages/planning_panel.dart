@@ -217,14 +217,20 @@ class _R9PlanningPanelState extends ConsumerState<R9PlanningPanel> {
     );
   }
 
-  /// Prototype `DS.planGroup`: recurring first, then due buckets.
+  /// Prototype `DS.planGroup` (U193), in this exact order: an overdue row is
+  /// overdue whether or not it repeats, a series that is due today is due
+  /// today, and only then does a series become 重复系列. Every unscheduled
+  /// object lands in exactly one group, and the header count equals the rows.
   String _groupOf(Todo todo, R9CalendarStrings s) {
-    if (r9TodoRecurring(todo)) return s.planningGroupSeries;
-    final due = todo.dueDate;
-    if (due == null) return s.planningGroupNone;
     if (r9TodoOverdue(todo, widget.today)) return s.planningGroupOverdue;
-    if (r9SameDay(due, widget.today)) return s.planningGroupToday;
-    return s.planningGroupLater;
+    final due = todo.dueDate;
+    if (due != null && r9SameDay(due, widget.today) && !r9TodoDone(todo)) {
+      return s.planningGroupToday;
+    }
+    if (r9TodoRecurring(todo)) return s.planningGroupSeries;
+    if (due == null) return s.planningGroupNone;
+    if (r9Day(due).isAfter(widget.today)) return s.planningGroupLater;
+    return s.planningGroupNone;
   }
 }
 
@@ -335,5 +341,242 @@ class _PlanRow extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Phone counterpart of the rail: `mobile.js mobilePlanSheet()` opens the same
+/// unscheduled list in a sheet, searchable and grouped, and each row schedules
+/// through the real arrange sheet. The rail itself is desktop furniture, so the
+/// phone entry must not switch to Week and hope the rail appears.
+Future<void> showR9PlanningSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required DateTime today,
+  required R9CalendarStrings strings,
+}) {
+  return showR9Sheet<void>(
+    context,
+    desktopDialog: true,
+    builder: (sheetContext) => _PlanningSheetBody(today: today, strings: strings),
+  );
+}
+
+class _PlanningSheetBody extends ConsumerStatefulWidget {
+  const _PlanningSheetBody({required this.today, required this.strings});
+
+  final DateTime today;
+  final R9CalendarStrings strings;
+
+  @override
+  ConsumerState<_PlanningSheetBody> createState() => _PlanningSheetBodyState();
+}
+
+class _PlanningSheetBodyState extends ConsumerState<_PlanningSheetBody> {
+  final _query = TextEditingController();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final s = widget.strings;
+    final calendars = ref.watch(r9CalendarsProvider);
+    final hidden = ref.watch(r9HiddenCalendarsProvider);
+    final all = (ref.watch(unplannedTodosProvider).valueOrNull ?? const <Todo>[])
+        .where((todo) => !hidden.contains(todo.calendarId))
+        .where((todo) {
+          final q = _query.text.trim().toLowerCase();
+          return q.isEmpty || todo.summary.toLowerCase().contains(q);
+        })
+        .toList()
+      ..sort((a, b) => b.priority.compareTo(a.priority));
+
+    final groups = <String, List<Todo>>{
+      s.planningGroupOverdue: [],
+      s.planningGroupToday: [],
+      s.planningGroupSeries: [],
+      s.planningGroupLater: [],
+      s.planningGroupNone: [],
+    };
+    for (final todo in all) {
+      groups[_groupOf(todo, s)]!.add(todo);
+    }
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 12, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    s.planning,
+                    style: R9Type.sheetTitle.copyWith(color: ds.ink),
+                  ),
+                ),
+                R9IconButton(
+                  icon: Icons.close,
+                  iconSize: 15,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Container(
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                border: Border.all(color: ds.line),
+                borderRadius: BorderRadius.circular(R9Size.r4),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.search, size: 13, color: ds.faint),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _query,
+                      onChanged: (_) => setState(() {}),
+                      style: R9Type.body.copyWith(fontSize: 13, color: ds.ink),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        border: InputBorder.none,
+                        hintText: s.planningSearchHint,
+                        hintStyle: R9Type.body.copyWith(
+                          fontSize: 13,
+                          color: ds.faint,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Flexible(
+            child: all.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                    child: Text(
+                      _query.text.trim().isEmpty
+                          ? s.planningEmptyAll
+                          : s.planningEmptyQuery(_query.text.trim()),
+                      style: R9Type.meta.copyWith(
+                        height: 1.6,
+                        color: ds.muted,
+                      ),
+                    ),
+                  )
+                : ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
+                    children: [
+                      for (final entry in groups.entries)
+                        if (entry.value.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
+                            child: Text(
+                              entry.key,
+                              style: R9Type.micro.copyWith(
+                                fontSize: 10,
+                                letterSpacing: 1.2,
+                                fontWeight: FontWeight.w600,
+                                color: ds.muted,
+                              ),
+                            ),
+                          ),
+                          for (final todo in entry.value)
+                            InkWell(
+                              onTap: () => showArrangeSheet(
+                                context,
+                                ref,
+                                todo: todo,
+                                date: widget.today,
+                              ),
+                              borderRadius: BorderRadius.circular(R9Size.r3),
+                              child: Container(
+                                constraints: const BoxConstraints(
+                                  minHeight: 46,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                    bottom: BorderSide(color: ds.lineSoft),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    R9Dot(
+                                      color: r9CalendarColor(
+                                        calendars,
+                                        todo.calendarId,
+                                        context,
+                                      ),
+                                      size: 6,
+                                    ),
+                                    const SizedBox(width: 9),
+                                    Expanded(
+                                      child: Text(
+                                        todo.summary,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: R9Type.body.copyWith(
+                                          fontSize: 13,
+                                          color: ds.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      r9CalendarName(calendars, todo.calendarId),
+                                      style: R9Type.meta.copyWith(
+                                        fontSize: 11,
+                                        color: ds.muted,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      Icons.chevron_right,
+                                      size: 14,
+                                      color: ds.faint,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _groupOf(Todo todo, R9CalendarStrings s) {
+    if (r9TodoOverdue(todo, widget.today)) return s.planningGroupOverdue;
+    final due = todo.dueDate;
+    if (due != null && r9SameDay(due, widget.today) && !r9TodoDone(todo)) {
+      return s.planningGroupToday;
+    }
+    if (r9TodoRecurring(todo)) return s.planningGroupSeries;
+    if (due == null) return s.planningGroupNone;
+    if (r9Day(due).isAfter(widget.today)) return s.planningGroupLater;
+    return s.planningGroupNone;
   }
 }
