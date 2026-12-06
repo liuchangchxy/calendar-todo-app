@@ -1,4 +1,5 @@
 import 'package:dayspark/domain/providers/ai_provider.dart';
+import 'package:dayspark/domain/providers/ai_scheduler_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -136,5 +137,42 @@ void main() {
     // Exclusive midnight after the last day — the shape the editor and
     // iCalendar import/export read back.
     expect(row.endDt, DateTime(2026, 12, 13));
+  });
+
+  r9TestWidgets('AI breakdown creates real child to-dos after confirmation', (
+    tester,
+  ) async {
+    final db = await pumpR9App(
+      tester,
+      desktop: true,
+      overrides: [
+        aiConfigProvider.overrideWith(
+          (ref) async => AiConfig(
+            apiKey: 'test-key',
+            baseUrl: 'https://example.test/v1',
+            model: 'test-model',
+          ),
+        ),
+        suggestTaskBreakdownProvider.overrideWithValue(
+          (String description) async => ['查资料', '写提纲'],
+        ),
+      ],
+    );
+    final parentId = await seedTodo(db, summary: '写论文', dueDate: DateTime.now());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('写论文').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AI 拆解'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('查资料'), findsOneWidget);
+    await tester.tap(find.text('创建子任务'));
+    await tester.pumpAndSettle();
+
+    final children = await (db.select(
+      db.todos,
+    )..where((t) => t.parentId.equals(parentId))).get();
+    expect(children.map((row) => row.summary).toSet(), {'查资料', '写提纲'});
   });
 }

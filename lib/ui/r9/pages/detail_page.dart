@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/local/database/app_database.dart';
 import '../../../domain/models/calendar_event_adapter.dart';
 import '../../../domain/providers/action_projection_provider.dart';
+import '../../../domain/providers/ai_provider.dart';
+import '../../../domain/providers/ai_scheduler_provider.dart';
 import '../../../domain/providers/attachments_provider.dart';
 import '../../../domain/providers/events_provider.dart';
 import '../../../domain/providers/reminders_provider.dart';
@@ -419,10 +421,22 @@ class _TodoDetailBody extends ConsumerWidget {
               // longer meant to hold.
               R9SectionHead(
                 label: l.planExecution,
-                action: R9Button(
-                  label: l.addPlan,
-                  small: true,
-                  onPressed: () => _arrange(context, ref, due: due),
+                action: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    R9Button(
+                      label: l.suggestTimes,
+                      small: true,
+                      variant: R9ButtonVariant.ghost,
+                      onPressed: () => _suggestPlan(context, ref),
+                    ),
+                    const SizedBox(width: 4),
+                    R9Button(
+                      label: l.addPlan,
+                      small: true,
+                      onPressed: () => _arrange(context, ref, due: due),
+                    ),
+                  ],
                 ),
               ),
               _PlansSection(
@@ -435,10 +449,24 @@ class _TodoDetailBody extends ConsumerWidget {
               // draw them, but the product's hierarchy must survive the port.
               R9SectionHead(
                 label: l.subtasks,
-                action: R9Button(
-                  label: l.addSubtask,
-                  small: true,
-                  onPressed: () => _addSubtask(context, ref, todo),
+                action: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (ref.watch(aiConfigProvider).valueOrNull != null) ...[
+                      R9Button(
+                        label: l.aiBreakdown,
+                        small: true,
+                        variant: R9ButtonVariant.ghost,
+                        onPressed: () => _aiBreakdown(context, ref),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    R9Button(
+                      label: l.addSubtask,
+                      small: true,
+                      onPressed: () => _addSubtask(context, ref, todo),
+                    ),
+                  ],
                 ),
               ),
               _SubtasksSection(parent: todo, l: l),
@@ -556,6 +584,274 @@ class _TodoDetailBody extends ConsumerWidget {
     } catch (error) {
       debugPrint('r9 detail: arrange failed: $error');
       if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  /// Deterministic free slots first, an optional model ranking second: the
+  /// availability is never invented by the model, so the list is honest even
+  /// with no AI configured.
+  Future<void> _suggestPlan(BuildContext context, WidgetRef ref) async {
+    final l = R9EditorStrings.of(context);
+    final now = DateTime.now();
+    final List<Map<String, dynamic>> slots;
+    try {
+      slots = await ref.read(suggestTimeSlotsProvider)(
+        taskDescription: todo.summary,
+        rangeStart: now,
+        rangeEnd: now.add(const Duration(days: 7)),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: suggest slots failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+      return;
+    }
+    if (!context.mounted) return;
+    if (slots.isEmpty) {
+      _showSnack(context, l.noFreeSlots);
+      return;
+    }
+    final picked = await showR9Sheet<Map<String, dynamic>>(
+      context,
+      desktopDialog: true,
+      builder: (sheetContext) {
+        final ds = sheetContext.r9;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l.suggestedSlots,
+                      style: R9Type.sheetTitle.copyWith(color: ds.ink),
+                    ),
+                  ),
+                  R9IconButton(
+                    icon: Icons.close,
+                    iconSize: 15,
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (final slot in slots)
+                      Builder(
+                        builder: (_) {
+                          final start = DateTime.tryParse(
+                            '${slot['start']}',
+                          )?.toLocal();
+                          final end = DateTime.tryParse(
+                            '${slot['end']}',
+                          )?.toLocal();
+                          if (start == null || end == null) {
+                            return const SizedBox.shrink();
+                          }
+                          final reason = slot['reason'];
+                          return InkWell(
+                            onTap: () => Navigator.of(sheetContext).pop(slot),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 12,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.schedule,
+                                    size: 14,
+                                    color: ds.muted,
+                                  ),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          l.planRange(start, end),
+                                          style: R9Type.body.copyWith(
+                                            fontSize: 13,
+                                            color: ds.ink2,
+                                          ),
+                                        ),
+                                        Text(
+                                          reason is String &&
+                                                  reason.isNotEmpty &&
+                                                  reason !=
+                                                      'Available free slot'
+                                              ? reason
+                                              : l.freeSlot,
+                                          style: R9Type.micro.copyWith(
+                                            color: ds.muted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        );
+      },
+    );
+    if (picked == null || !context.mounted) return;
+    final start = DateTime.tryParse('${picked['start']}')?.toLocal();
+    final end = DateTime.tryParse('${picked['end']}')?.toLocal();
+    if (start == null || end == null) return;
+    String? occurrence;
+    if (r9TodoRecurring(todo)) {
+      final selected = await showR9OccurrencePicker(
+        context,
+        ref,
+        todo: todo,
+      );
+      if (selected == null || !context.mounted) return;
+      occurrence = selected.occurrenceId;
+    }
+    try {
+      await ref.read(createTaskAllocationProvider)(
+        todoId: todo.id,
+        startAt: start,
+        endAt: end,
+        occurrenceId: occurrence,
+      );
+      if (!context.mounted) return;
+      _showSnack(context, l.planRange(start, end));
+    } catch (error) {
+      debugPrint('r9 detail: accept suggested slot failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _aiBreakdown(BuildContext context, WidgetRef ref) async {
+    final l = R9EditorStrings.of(context);
+    final List<String> titles;
+    try {
+      titles = await ref.read(suggestTaskBreakdownProvider)(todo.summary);
+    } catch (error) {
+      debugPrint('r9 detail: ai breakdown failed: $error');
+      if (context.mounted) _showSnack(context, l.aiBreakdownFailed);
+      return;
+    }
+    if (!context.mounted) return;
+    final cleaned = titles
+        .map((title) => title.trim())
+        .where((title) => title.isNotEmpty)
+        .toList();
+    if (cleaned.isEmpty) {
+      _showSnack(context, l.breakdownEmpty);
+      return;
+    }
+    final confirmed = await showR9Sheet<bool>(
+      context,
+      desktopDialog: true,
+      builder: (sheetContext) {
+        final ds = sheetContext.r9;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+              child: Text(
+                l.aiBreakdown,
+                style: R9Type.sheetTitle.copyWith(color: ds.ink),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                l.breakdownIntro,
+                style: R9Type.meta.copyWith(color: ds.muted),
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final title in cleaned)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.subdirectory_arrow_right,
+                              size: 14,
+                              color: ds.muted,
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                title,
+                                style: R9Type.body.copyWith(
+                                  fontSize: 13,
+                                  color: ds.ink2,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+              child: Row(
+                children: [
+                  const Spacer(),
+                  R9Button(
+                    label: l.cancel,
+                    variant: R9ButtonVariant.ghost,
+                    onPressed: () => Navigator.of(sheetContext).pop(false),
+                  ),
+                  const SizedBox(width: 8),
+                  R9Button(
+                    label: l.breakdownConfirm,
+                    variant: R9ButtonVariant.primary,
+                    onPressed: () => Navigator.of(sheetContext).pop(true),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      for (final title in cleaned) {
+        await ref.read(createTodoProvider)(
+          calendarId: todo.calendarId,
+          summary: title,
+          priority: 0,
+          status: 'NEEDS-ACTION',
+          parentId: todo.id,
+        );
+      }
+      if (!context.mounted) return;
+      _showSnack(context, l.breakdownAdded(cleaned.length));
+    } catch (error) {
+      debugPrint('r9 detail: create broken-down subtasks failed: $error');
+      if (context.mounted) _showSnack(context, l.saveFailed);
     }
   }
 

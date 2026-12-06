@@ -641,16 +641,32 @@ class R9SectionHead extends StatelessWidget {
       padding: const EdgeInsets.only(top: 18, bottom: 6),
       child: Row(
         children: [
-          Text(
-            label.toUpperCase(),
-            style: R9Type.groupLabel.copyWith(
-              fontSize: 11,
-              letterSpacing: 1.3,
-              color: ds.muted,
+          Flexible(
+            child: Text(
+              label.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: R9Type.groupLabel.copyWith(
+                fontSize: 11,
+                letterSpacing: 1.3,
+                color: ds.muted,
+              ),
             ),
           ),
-          const Spacer(),
-          if (action != null) action!,
+          if (action != null) ...[
+            const SizedBox(width: 8),
+            // A narrow detail pane must never overflow: the actions scroll
+            // sideways instead of painting outside the surface.
+            Flexible(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: action!,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

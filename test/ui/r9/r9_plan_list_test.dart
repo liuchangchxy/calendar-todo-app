@@ -103,4 +103,33 @@ void main() {
       30,
     );
   });
+
+  r9TestWidgets('suggested slots come from real free time and create a plan', (
+    tester,
+  ) async {
+    final db = await pumpR9App(tester, desktop: true);
+    final today = DateTime.now();
+    final todoId = await seedTodo(db, summary: '写周报', dueDate: today);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('写周报').first);
+    await tester.pumpAndSettle();
+    expect(find.text('建议时间'), findsOneWidget);
+
+    await tester.tap(find.text('建议时间'));
+    await tester.pumpAndSettle();
+    expect(find.text('可用时段'), findsOneWidget);
+
+    // Every offered slot is a real free interval; accepting one writes it.
+    final slotFinder = find.text('空闲');
+    expect(slotFinder, findsWidgets);
+    await tester.tap(slotFinder.first);
+    await tester.pumpAndSettle();
+
+    final rows = await (db.select(
+      db.taskAllocations,
+    )..where((a) => a.todoId.equals(todoId))).get();
+    expect(rows, hasLength(1));
+    expect(rows.single.state, 'active');
+  });
 }

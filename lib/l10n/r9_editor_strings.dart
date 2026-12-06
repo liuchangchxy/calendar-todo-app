@@ -462,6 +462,21 @@ final class R9EditorStrings {
       : 'No planned blocks yet. Scheduling changes when you do it — never the due date.';
   String planRange(DateTime start, DateTime end) =>
       '${monthDay(start)} ${weekday(start)} · ${clock(start)}–${clock(end)}';
+  String get suggestTimes => zh ? '建议时间' : 'Suggest times';
+  String get suggestedSlots => zh ? '可用时段' : 'Available slots';
+  String get noFreeSlots =>
+      zh ? '未来 7 天没有空闲时段。' : 'No free slot in the next 7 days.';
+  String get freeSlot => zh ? '空闲' : 'Free';
+  String get aiBreakdown => zh ? 'AI 拆解' : 'AI breakdown';
+  String get breakdownIntro =>
+      zh ? '将创建以下子任务：' : 'These subtasks will be created:';
+  String get breakdownEmpty =>
+      zh ? '没有得到可用的子任务。' : 'No usable subtasks came back.';
+  String breakdownAdded(int count) =>
+      zh ? '已添加 $count 个子任务' : 'Added $count subtask(s)';
+  String get aiBreakdownFailed =>
+      zh ? '拆解失败，请检查 AI 设置。' : 'Breakdown failed; check the AI settings.';
+  String get breakdownConfirm => zh ? '创建子任务' : 'Create subtasks';
   String get reminders => zh ? '提醒' : 'Reminders';
   String reminderCount(int count) => zh ? '$count 条提醒' : '$count reminder(s)';
   String get tags => zh ? '标签' : 'Tags';
