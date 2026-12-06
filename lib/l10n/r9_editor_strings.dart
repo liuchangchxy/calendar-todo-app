@@ -9,8 +9,7 @@ import 'package:flutter/widgets.dart';
 final class R9EditorStrings {
   const R9EditorStrings(this.locale);
 
-  R9EditorStrings.language(String languageCode)
-    : locale = Locale(languageCode);
+  R9EditorStrings.language(String languageCode) : locale = Locale(languageCode);
 
   final Locale locale;
 
@@ -141,8 +140,7 @@ final class R9EditorStrings {
     return zh ? _weekdaysNarrowZh[index] : _weekdaysNarrowEn[index];
   }
 
-  String clock(DateTime value) =>
-      '${_two(value.hour)}:${_two(value.minute)}';
+  String clock(DateTime value) => '${_two(value.hour)}:${_two(value.minute)}';
 
   String dateAndClock(DateTime value) =>
       '${monthDay(value)} ${weekday(value)} ${clock(value)}';
@@ -218,11 +216,11 @@ final class R9EditorStrings {
       return '${monthDay(start)} – ${monthDay(inclusiveEnd)} · ${this.allDay}';
     }
     final sameDay =
-        start.year == end.year && start.month == end.month && start.day == end.day;
+        start.year == end.year &&
+        start.month == end.month &&
+        start.day == end.day;
     final head = '${monthDay(start)} ${clock(start)}';
-    final tail = sameDay
-        ? clock(end)
-        : '${monthDay(end)} ${clock(end)}';
+    final tail = sameDay ? clock(end) : '${monthDay(end)} ${clock(end)}';
     return '$head – $tail · ${duration(start, end)}';
   }
 
@@ -337,7 +335,9 @@ final class R9EditorStrings {
     }
     final until = repeatUntil(rrule);
     if (until != null) {
-      return zh ? '$base · 至 ${monthDay(until)}' : '$base · until ${monthDay(until)}';
+      return zh
+          ? '$base · 至 ${monthDay(until)}'
+          : '$base · until ${monthDay(until)}';
     }
     return base;
   }
@@ -381,8 +381,9 @@ final class R9EditorStrings {
     for (final component in raw.split(';')) {
       final index = component.indexOf('=');
       if (index <= 0) continue;
-      result[component.substring(0, index).toUpperCase()] =
-          component.substring(index + 1).toUpperCase();
+      result[component.substring(0, index).toUpperCase()] = component
+          .substring(index + 1)
+          .toUpperCase();
     }
     return result;
   }
@@ -392,7 +393,15 @@ final class R9EditorStrings {
     final result = <String>[];
     for (final token in byDay.split(',')) {
       final code = token.trim().replaceAll(RegExp(r'^[-+]?\d+'), '');
-      final index = const ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'].indexOf(code);
+      final index = const [
+        'SU',
+        'MO',
+        'TU',
+        'WE',
+        'TH',
+        'FR',
+        'SA',
+      ].indexOf(code);
       if (index < 0) continue;
       result.add(zh ? _weekdaysZh[index] : _weekdaysEn[index]);
     }
@@ -401,10 +410,14 @@ final class R9EditorStrings {
 
   // ── Detail surface ──────────────────────────────────────────────────────
   String get nothingSelected => zh ? '没有选中的对象' : 'Nothing selected';
-  String get todoLoadFailed => zh ? '这条待办读不出来' : 'This to-do could not be loaded';
-  String get todoGone => zh ? '这条待办已不在库存里' : 'This to-do is no longer available';
-  String get eventLoadFailed => zh ? '这个日程读不出来' : 'This event could not be loaded';
-  String get eventGone => zh ? '这个日程已不在库存里' : 'This event is no longer available';
+  String get todoLoadFailed =>
+      zh ? '这条待办读不出来' : 'This to-do could not be loaded';
+  String get todoGone =>
+      zh ? '这条待办已不在库存里' : 'This to-do is no longer available';
+  String get eventLoadFailed =>
+      zh ? '这个日程读不出来' : 'This event could not be loaded';
+  String get eventGone =>
+      zh ? '这个日程已不在库存里' : 'This event is no longer available';
   String get thisOccurrence => zh ? '本次' : 'This occurrence';
   String get series => zh ? '系列' : 'Series';
   String get repeatingSeries => zh ? '重复系列' : 'Repeating series';
@@ -418,8 +431,7 @@ final class R9EditorStrings {
   String get due => zh ? '截止' : 'Due';
   String get planExecution => zh ? '计划执行' : 'Planned execution';
   String get plannedSegments => zh ? '段计划' : 'planned blocks';
-  String planCount(int count) =>
-      zh ? '$count 段计划' : '$count planned block(s)';
+  String planCount(int count) => zh ? '$count 段计划' : '$count planned block(s)';
   String get unscheduled => zh ? '未安排' : 'Not scheduled';
   String get reminders => zh ? '提醒' : 'Reminders';
   String reminderCount(int count) => zh ? '$count 条提醒' : '$count reminder(s)';
@@ -430,6 +442,20 @@ final class R9EditorStrings {
   String get noReminders => zh ? '还没有提醒。' : 'No reminders yet.';
   String get attachments => zh ? '附件' : 'Attachments';
   String get noAttachments => zh ? '还没有附件。' : 'No attachments yet.';
+  String get subtasks => zh ? '子任务' : 'Subtasks';
+  String get addSubtask => zh ? '添加子任务' : 'Add subtask';
+  String get subtaskHint => zh ? '子任务标题' : 'Subtask title';
+  String get noSubtasks => zh ? '还没有子任务。' : 'No subtasks yet.';
+  String get removeSubtask => zh ? '删除子任务' : 'Delete subtask';
+  String subtaskProgress(int done, int total) =>
+      zh ? '$done/$total 已完成' : '$done/$total done';
+  String subtaskAdded(String title) =>
+      zh ? '已添加子任务「$title」' : 'Added subtask “$title”';
+  String subtaskRemoved(String title) =>
+      zh ? '已删除子任务「$title」' : 'Deleted subtask “$title”';
+  String get subtaskEmptyTitle => zh ? '子任务需要标题' : 'A subtask needs a title';
+  String subtaskCheck(String title) =>
+      zh ? '完成子任务 $title' : 'Complete subtask $title';
   String get location => zh ? '地点' : 'Location';
   String get noLocation => zh ? '未设置地点' : 'No location';
   String get organizer => zh ? '整理' : 'Organize';
@@ -458,12 +484,12 @@ final class R9EditorStrings {
   String occurrenceDeleted(String day) =>
       zh ? '已删除本次 $day；其他日期保留' : 'Deleted $day; other dates remain';
   String get seriesDeleted => zh ? '已删除整个系列' : 'Deleted the whole series';
-  String get deleteFailed => zh ? '删除没有完成，请重试' : 'Delete did not complete. Retry.';
+  String get deleteFailed =>
+      zh ? '删除没有完成，请重试' : 'Delete did not complete. Retry.';
   String get openAttachment => zh ? '打开附件' : 'Open attachment';
   String get removeAttachment => zh ? '移除附件' : 'Remove attachment';
-  String get attachmentOpenFailed => zh
-      ? '这个文件暂时无法打开'
-      : 'This file could not be opened';
+  String get attachmentOpenFailed =>
+      zh ? '这个文件暂时无法打开' : 'This file could not be opened';
   String get attachmentUnavailable => zh
       ? '附件内容不可用；可能只存在于另一台设备。'
       : 'The attachment body is unavailable; it may only exist on another device.';
@@ -480,9 +506,8 @@ final class R9EditorStrings {
   String get thisOccurrenceCompletionNote => zh
       ? '这是重复待办的「本次」：完成与安排只影响这一次；标题、备注、优先级、标签、提醒、附件与重复规则属于整个系列。'
       : 'This is one occurrence: completion and scheduling affect this date only; title, notes, priority, tags, reminders, attachments and the repeat rule belong to the whole series.';
-  String completionOnlyThis(String day) => zh
-      ? '完成只作用于 $day'
-      : 'Completion only affects $day';
+  String completionOnlyThis(String day) =>
+      zh ? '完成只作用于 $day' : 'Completion only affects $day';
   String get eventOccurrenceNote => zh
       ? '这是重复日程的「本次」：只能删除本次；标题、时间、地点等修改会影响整个系列。'
       : 'This is one occurrence: only “delete this occurrence” is scoped to it; edits to title, time or location affect the whole series.';
@@ -492,13 +517,16 @@ final class R9EditorStrings {
   String get todoSeriesNote => zh
       ? '正在编辑整个系列：标题、截止和重复规则会应用到每一次。'
       : 'Editing the whole series: title, due date and the repeat rule apply to every occurrence.';
-  String get completionFailed => zh ? '完成状态没有写入，请重试' : 'Completion could not be saved. Retry.';
+  String get completionFailed =>
+      zh ? '完成状态没有写入，请重试' : 'Completion could not be saved. Retry.';
   String get selectOccurrence => zh ? '选择哪一次？' : 'Which occurrence?';
   String get selectOccurrenceBody => zh
       ? '重复待办需要指定完成的是哪一次。'
       : 'A repeating to-do needs to know which occurrence you mean.';
-  String get noOccurrences => zh ? '这个窗口内没有可用的实例。' : 'No occurrences in this window.';
-  String get occurrenceLoadFailed => zh ? '实例读取失败' : 'Occurrences could not be loaded';
+  String get noOccurrences =>
+      zh ? '这个窗口内没有可用的实例。' : 'No occurrences in this window.';
+  String get occurrenceLoadFailed =>
+      zh ? '实例读取失败' : 'Occurrences could not be loaded';
   String get unsupportedLegacyRecurrence => zh
       ? '这条待办来自旧版重复规则，需要先确认它的时间语义才能编辑。'
       : 'This to-do uses an imported repeat rule. Confirm its time semantics before editing.';
@@ -512,7 +540,8 @@ final class R9EditorStrings {
   String get tagRemoved => zh ? '已移除标签' : 'Tag removed';
   String get reminderRemoved => zh ? '已移除提醒' : 'Reminder removed';
   String get attachmentRemoved => zh ? '已移除附件' : 'Attachment removed';
-  String get actionFailed => zh ? '操作没有完成，请重试' : 'That did not complete. Retry.';
+  String get actionFailed =>
+      zh ? '操作没有完成，请重试' : 'That did not complete. Retry.';
 
   // ── Full editor ─────────────────────────────────────────────────────────
   String get editorTodoTitle => zh ? '编辑待办' : 'Edit to-do';
@@ -522,15 +551,18 @@ final class R9EditorStrings {
   String get titleHintEvent => zh ? '日程标题' : 'Event title';
   String get notesHint => zh ? '写点什么…' : 'Write something…';
   String get titleRequired => zh ? '标题不能为空' : 'A title is required';
-  String get startAfterDue => zh ? '开始日期不能晚于截止' : 'Start cannot be after the due date';
-  String get endBeforeStart => zh ? '结束需要晚于开始' : 'The end must be after the start';
-  String get recurrenceNeedsDate => zh
-      ? '设置重复前需要先有截止日期'
-      : 'Set a due date before adding a repeat rule';
+  String get startAfterDue =>
+      zh ? '开始日期不能晚于截止' : 'Start cannot be after the due date';
+  String get endBeforeStart =>
+      zh ? '结束需要晚于开始' : 'The end must be after the start';
+  String get recurrenceNeedsDate =>
+      zh ? '设置重复前需要先有截止日期' : 'Set a due date before adding a repeat rule';
   String get calendarRequired => zh ? '请选择日历' : 'Choose a calendar';
   String get noCalendar => zh ? '还没有可用的日历' : 'No calendar is available';
   String get saveFailed => zh ? '保存失败，请重试' : 'Save failed. Retry.';
-  String get associationsFailed => zh ? '已有的标签、提醒或附件读取失败' : 'Existing tags, reminders or attachments could not be loaded';
+  String get associationsFailed => zh
+      ? '已有的标签、提醒或附件读取失败'
+      : 'Existing tags, reminders or attachments could not be loaded';
   String get repeatEditorTitle => zh ? '重复' : 'Repeat';
   String get repeatFrequency => zh ? '重复方式' : 'Repeats';
   String get repeatEvery => zh ? '每' : 'Every';
@@ -547,10 +579,13 @@ final class R9EditorStrings {
   String get repeatEndCount => zh ? '次数' : 'Times';
   String repeatUntilLabel(DateTime date) =>
       zh ? '至 ${monthDay(date)}' : 'Until ${monthDay(date)}';
-  String repeatCountLabel(int count) =>
-      zh ? '共 $count 次' : '$count times';
-  String get invalidInterval => zh ? '重复间隔需要 1–30 的正整数' : 'The interval must be a whole number from 1 to 30';
-  String get invalidCount => zh ? '重复次数需要 1–999 的正整数' : 'The count must be a whole number from 1 to 999';
+  String repeatCountLabel(int count) => zh ? '共 $count 次' : '$count times';
+  String get invalidInterval => zh
+      ? '重复间隔需要 1–30 的正整数'
+      : 'The interval must be a whole number from 1 to 30';
+  String get invalidCount => zh
+      ? '重复次数需要 1–999 的正整数'
+      : 'The count must be a whole number from 1 to 999';
   String untilBeforeStart(String date) => zh
       ? '结束日期不能早于系列开始 $date'
       : 'The end date cannot be before the series starts ($date)';
@@ -589,9 +624,8 @@ final class R9EditorStrings {
   String get removeFile => zh ? '移除文件' : 'Remove file';
   String get createdMeta => zh ? '创建' : 'Created';
   String get updatedMeta => zh ? '更新' : 'Updated';
-  String metaLine(String created, String updated) => zh
-      ? '创建 $created · 更新 $updated'
-      : 'Created $created · Updated $updated';
+  String metaLine(String created, String updated) =>
+      zh ? '创建 $created · 更新 $updated' : 'Created $created · Updated $updated';
   String get eventNameLabel => zh ? '日程' : 'Event';
   String get todoNameLabel => zh ? '待办' : 'To-do';
   String get statusSection => zh ? '状态' : 'Status';
@@ -604,7 +638,8 @@ final class R9EditorStrings {
   String get occurrenceWindowHint => zh
       ? '显示最近 30 天与未来 90 天的实例。'
       : 'Showing the last 30 days and the next 90 days.';
-  String get selectedOccurrenceDone => zh ? '这一次已完成' : 'This occurrence is done';
+  String get selectedOccurrenceDone =>
+      zh ? '这一次已完成' : 'This occurrence is done';
 
   static String _two(int value) => value.toString().padLeft(2, '0');
 

@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../data/local/database/app_database.dart';
 import '../../../domain/providers/database_provider.dart';
@@ -101,6 +104,67 @@ class R9ProposalItem {
     skip: skip,
     status: status,
   );
+
+  Map<String, dynamic> toJson() => {
+    'kind': kind.index,
+    'kindLabel': kindLabel,
+    'calendarId': calendarId,
+    'title': title,
+    'due': due?.microsecondsSinceEpoch,
+    'dueHasTime': dueHasTime,
+    'eventStart': eventStart?.microsecondsSinceEpoch,
+    'eventEnd': eventEnd?.microsecondsSinceEpoch,
+    'eventAllDay': eventAllDay,
+    'location': location,
+    'remindMinutes': remindMinutes,
+    'todoId': todoId,
+    'occurrenceDate': occurrenceDate?.microsecondsSinceEpoch,
+    'allocStart': allocStart?.microsecondsSinceEpoch,
+    'allocEnd': allocEnd?.microsecondsSinceEpoch,
+    'text': text,
+    'skip': skip,
+    'status': status.index,
+  };
+
+  static R9ProposalItem fromJson(Map<String, dynamic> json) => R9ProposalItem(
+    kind: _kindAt(json['kind']),
+    kindLabel: json['kindLabel'] as String? ?? '',
+    calendarId: json['calendarId'] as int?,
+    title: json['title'] as String? ?? '',
+    due: _dateAt(json['due']),
+    dueHasTime: json['dueHasTime'] as bool? ?? false,
+    eventStart: _dateAt(json['eventStart']),
+    eventEnd: _dateAt(json['eventEnd']),
+    eventAllDay: json['eventAllDay'] as bool? ?? false,
+    location: json['location'] as String? ?? '',
+    remindMinutes: json['remindMinutes'] as int?,
+    todoId: json['todoId'] as int?,
+    occurrenceDate: _dateAt(json['occurrenceDate']),
+    allocStart: _dateAt(json['allocStart']),
+    allocEnd: _dateAt(json['allocEnd']),
+    text: json['text'] as String? ?? '',
+    skip: json['skip'] as bool? ?? false,
+    status: _statusAt(json['status']),
+  );
+}
+
+R9ProposalKind _kindAt(Object? raw) {
+  final index = raw is int ? raw : int.tryParse('$raw') ?? 0;
+  return index >= 0 && index < R9ProposalKind.values.length
+      ? R9ProposalKind.values[index]
+      : R9ProposalKind.warn;
+}
+
+R9ProposalStatus _statusAt(Object? raw) {
+  final index = raw is int ? raw : int.tryParse('$raw') ?? 0;
+  return index >= 0 && index < R9ProposalStatus.values.length
+      ? R9ProposalStatus.values[index]
+      : R9ProposalStatus.pending;
+}
+
+DateTime? _dateAt(Object? raw) {
+  final micros = raw is int ? raw : int.tryParse('$raw') ?? 0;
+  return raw == null ? null : DateTime.fromMicrosecondsSinceEpoch(micros);
 }
 
 /// One entry in the proposal history. It records each item's *real* outcome —
@@ -126,9 +190,36 @@ class R9ProposalRecord {
   /// What the apply actually wrote, so Undo can verify and then remove it.
   List<R9UndoEntry> undoSnapshot;
 
-  int get appliedCount => items
-      .where((i) => i.status == R9ProposalStatus.applied)
-      .length;
+  int get appliedCount =>
+      items.where((i) => i.status == R9ProposalStatus.applied).length;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'query': query,
+    'items': [for (final item in items) item.toJson()],
+    'at': at.microsecondsSinceEpoch,
+    'applied': applied,
+    'undone': undone,
+    'undoSnapshot': [for (final entry in undoSnapshot) entry.toJson()],
+  };
+
+  static R9ProposalRecord fromJson(Map<String, dynamic> json) =>
+      R9ProposalRecord(
+        id: json['id'] as String? ?? '',
+        query: json['query'] as String? ?? '',
+        items: [
+          for (final item in (json['items'] as List<dynamic>? ?? const []))
+            R9ProposalItem.fromJson(item as Map<String, dynamic>),
+        ],
+        at: _dateAt(json['at']) ?? DateTime.now(),
+        applied: json['applied'] as bool? ?? false,
+        undone: json['undone'] as bool? ?? false,
+        undoSnapshot: [
+          for (final entry
+              in (json['undoSnapshot'] as List<dynamic>? ?? const []))
+            R9UndoEntry.fromJson(entry as Map<String, dynamic>),
+        ],
+      );
 }
 
 /// What one applied item wrote.
@@ -146,6 +237,18 @@ class R9UndoEntry {
   /// the signature still matches — any later edit, child or plan makes the
   /// undo unsafe and it is refused with the reason (U46).
   final String? fingerprint;
+
+  Map<String, dynamic> toJson() => {
+    'kind': kind.index,
+    'recordId': recordId,
+    'fingerprint': fingerprint,
+  };
+
+  static R9UndoEntry fromJson(Map<String, dynamic> json) => R9UndoEntry(
+    kind: _kindAt(json['kind']),
+    recordId: json['recordId'] as int? ?? 0,
+    fingerprint: json['fingerprint'] as String?,
+  );
 }
 
 class R9ProposalApplyResult {
@@ -160,6 +263,71 @@ class R9ProposalApplyResult {
   final int failed;
 }
 
+/// Signatures used by Undo. A proposal records the exact row it wrote; Undo
+/// removes a row only while the whole row still matches that signature.
+///
+/// Checking only `description`, status or children missed the ordinary edit
+/// path — retitling a proposal-created to-do, changing its deadline or moving
+/// it to another calendar left every old check green and Undo deleted the
+/// user's later work. The signature covers every field the user can change,
+/// plus `updatedAt` as a cheap backstop.
+abstract final class R9RowFingerprint {
+  static String? todo(Todo? row) => row == null
+      ? null
+      : jsonEncode({
+          'calendar': row.calendarId,
+          'summary': row.summary,
+          'due': row.dueDate?.microsecondsSinceEpoch,
+          'hasTime': row.dueHasTime,
+          'start': row.startDate?.microsecondsSinceEpoch,
+          'priority': row.priority,
+          'status': row.status,
+          'description': row.description,
+          'rrule': row.rrule,
+          'parent': row.parentId,
+          'completed': row.completedAt?.microsecondsSinceEpoch,
+          'percent': row.percentComplete,
+          'deleted': row.deletedAt?.microsecondsSinceEpoch,
+          'updated': row.updatedAt.microsecondsSinceEpoch,
+        });
+
+  static String? event(Event? row) => row == null
+      ? null
+      : jsonEncode({
+          'calendar': row.calendarId,
+          'summary': row.summary,
+          'start': row.startDt.microsecondsSinceEpoch,
+          'end': row.endDt.microsecondsSinceEpoch,
+          'allDay': row.isAllDay,
+          'description': row.description,
+          'location': row.location,
+          'rrule': row.rrule,
+          'exdates': row.exdates,
+          'deleted': row.deletedAt?.microsecondsSinceEpoch,
+          'updated': row.updatedAt.microsecondsSinceEpoch,
+        });
+
+  static String? allocation(TaskAllocation? row) => row == null
+      ? null
+      : jsonEncode({
+          'todo': row.todoId,
+          'occurrence': row.occurrenceId,
+          'start': row.startAt.microsecondsSinceEpoch,
+          'end': row.endAt.microsecondsSinceEpoch,
+          'state': row.state,
+          'updated': row.updatedAt.microsecondsSinceEpoch,
+        });
+
+  static String? reminder(Reminder? row) => row == null
+      ? null
+      : jsonEncode({
+          'parentType': row.parentType,
+          'parentId': row.parentId,
+          'trigger': row.triggerTime.microsecondsSinceEpoch,
+          'triggered': row.isTriggered,
+        });
+}
+
 /// The proposal engine. Pure enough to test: it reads the current to-dos and
 /// calendars and returns items; it never writes.
 class R9ProposalEngine {
@@ -167,13 +335,23 @@ class R9ProposalEngine {
 
   final Ref _ref;
 
-  Future<List<R9ProposalItem>> propose(String sentence, {DateTime? base}) async {
+  Future<List<R9ProposalItem>> propose(
+    String sentence, {
+    DateTime? base,
+  }) async {
     final text = sentence.trim();
     if (text.isEmpty) return const [];
     final today = r9Day(base ?? DateTime.now());
     final s = r9s;
     final calendars = _ref.read(r9CalendarsProviderForAi);
-    final defaultCal = calendars.isEmpty ? null : calendars.first;
+    // The product's rule: an item without an explicit calendar inherits the
+    // Default Calendar, never "whichever row happens to be first".
+    final defaultCal = calendars.isEmpty
+        ? null
+        : calendars.firstWhere(
+            (calendar) => calendar.isDefault,
+            orElse: () => calendars.first,
+          );
     if (defaultCal == null) return const [];
 
     final isEvent = r9EventPhrase.hasMatch(text);
@@ -225,15 +403,23 @@ class R9ProposalEngine {
       final end = startClock.add(const Duration(hours: 1));
       items.add(
         R9ProposalItem(
-          kind: R9ProposalKind.event,
-          kindLabel: s.aiKindEvent,
-          calendarId: defaultCal.id,
-          title: title,
-          eventStart: startClock,
-          eventEnd: end,
-          location: location ?? '',
-          remindMinutes: parsed?.remindMinutes,
-        )..text = _describeEvent(s, title, startClock, end, location, defaultCal.name),
+            kind: R9ProposalKind.event,
+            kindLabel: s.aiKindEvent,
+            calendarId: defaultCal.id,
+            title: title,
+            eventStart: startClock,
+            eventEnd: end,
+            location: location ?? '',
+            remindMinutes: parsed?.remindMinutes,
+          )
+          ..text = _describeEvent(
+            s,
+            title,
+            startClock,
+            end,
+            location,
+            defaultCal.name,
+          ),
       );
     } else if (startClock != null) {
       items.add(
@@ -328,11 +514,9 @@ class R9ProposalEngine {
     final q = title.trim();
     if (q.isEmpty) return null;
     final db = _ref.read(databaseProvider);
-    final rows = await (db.select(db.todos)
-          ..where(
-            (t) => t.deletedAt.isNull() & t.parentId.isNull(),
-          ))
-        .get();
+    final rows = await (db.select(
+      db.todos,
+    )..where((t) => t.deletedAt.isNull() & t.parentId.isNull())).get();
     final exact = rows.where((t) => t.summary == q).toList();
     if (exact.length == 1) return exact.single;
     if (exact.length > 1) return null;
@@ -383,7 +567,9 @@ final r9CalendarsProviderForAi = Provider<List<Calendar>>((ref) {
 });
 
 /// The day an allocation proposal targets (the Calendar's browse date).
-final r9AiBrowseDateProvider = Provider<DateTime>((ref) => r9Day(DateTime.now()));
+final r9AiBrowseDateProvider = Provider<DateTime>(
+  (ref) => r9Day(DateTime.now()),
+);
 
 /// Live to-dos the review card needs to resolve a recurring target.
 final r9AiTodosForReviewProvider = StreamProvider<List<Todo>>((ref) {
@@ -396,15 +582,50 @@ final r9ProposalEngineProvider = Provider<R9ProposalEngine>(
 );
 
 /// The proposal history and the last applied batch. Kept in a notifier so the
-/// AI page and the toast Undo share one record (U176).
+/// AI page and the toast Undo share one record (U176), and persisted so the
+/// history survives a restart instead of vanishing with the page.
 class R9AiProposalNotifier extends Notifier<List<R9ProposalRecord>> {
   @override
-  List<R9ProposalRecord> build() => const [];
+  List<R9ProposalRecord> build() {
+    _load();
+    return const [];
+  }
 
   static const _retention = 8;
+  static const _prefsKey = 'r9_ai_proposals_v1';
+  bool _loading = false;
+
+  Future<void> _load() async {
+    if (_loading) return;
+    _loading = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final restored = <R9ProposalRecord>[
+        for (final entry in decoded)
+          if (entry is Map<String, dynamic>) R9ProposalRecord.fromJson(entry),
+      ];
+      // A proposal applied while storage was loading must not be dropped.
+      final merged = [...restored, ...state];
+      state = merged.length > _retention
+          ? merged.sublist(merged.length - _retention)
+          : merged;
+    } catch (error) {
+      debugPrint('r9 ai: proposal history load failed: $error');
+    }
+  }
 
   void add(R9ProposalRecord record) {
-    state = [...state, record].take(_retention).toList();
+    // Keep the newest eight. `take(8)` on the append order kept the oldest
+    // eight forever, so a user's later proposals never reached the history.
+    final next = [...state, record];
+    state = next.length > _retention
+        ? next.sublist(next.length - _retention)
+        : next;
+    _persist();
   }
 
   R9ProposalRecord? byId(String id) {
@@ -419,9 +640,24 @@ class R9AiProposalNotifier extends Notifier<List<R9ProposalRecord>> {
       for (final existing in state)
         if (existing.id == record.id) record else existing,
     ];
+    _persist();
   }
 
-  void clear() => state = const [];
+  void clear() {
+    state = const [];
+    _persist();
+  }
+
+  void _persist() {
+    final payload = jsonEncode([for (final r in state) r.toJson()]);
+    SharedPreferences.getInstance()
+        .then((prefs) {
+          prefs.setString(_prefsKey, payload);
+        })
+        .catchError((Object error) {
+          debugPrint('r9 ai: proposal history save failed: $error');
+        });
+  }
 }
 
 final r9AiProposalsProvider =
@@ -464,7 +700,9 @@ class R9ProposalApplier {
           final due = item.due;
           final id = await createTodo(
             calendarId: calendarId,
-            summary: item.title.trim().isEmpty ? s.aiUnnamed : item.title.trim(),
+            summary: item.title.trim().isEmpty
+                ? s.aiUnnamed
+                : item.title.trim(),
             priority: 0,
             status: 'NEEDS-ACTION',
             dueDate: due == null
@@ -474,17 +712,32 @@ class R9ProposalApplier {
           );
           item.status = R9ProposalStatus.applied;
           changes.add(
-            R9UndoEntry(kind: R9ProposalKind.todo, recordId: id),
+            R9UndoEntry(
+              kind: R9ProposalKind.todo,
+              recordId: id,
+              fingerprint: R9RowFingerprint.todo(await _readTodo(id)),
+            ),
           );
           final remind = item.remindMinutes;
           if (remind != null) {
             // R43/S44: a relative reminder needs a real timed anchor; a
             // date-only due has no moment, so it is reported, not invented.
             if (due != null && item.dueHasTime) {
-              await createReminder(
+              final reminderId = await createReminder(
                 parentType: 'todo',
                 parentId: id,
                 triggerTime: due.subtract(Duration(minutes: remind)),
+              );
+              // The reminder is part of what this proposal wrote, so Undo
+              // removes it with the parent instead of leaving an orphan.
+              changes.add(
+                R9UndoEntry(
+                  kind: R9ProposalKind.reminder,
+                  recordId: reminderId,
+                  fingerprint: R9RowFingerprint.reminder(
+                    await _readReminder(reminderId),
+                  ),
+                ),
               );
             } else {
               failures.add(s.aiReminderNeedsTime(item.title));
@@ -500,22 +753,39 @@ class R9ProposalApplier {
           }
           final id = await createEvent(
             calendarId: calendarId,
-            summary: item.title.trim().isEmpty ? s.aiUnnamed : item.title.trim(),
+            summary: item.title.trim().isEmpty
+                ? s.aiUnnamed
+                : item.title.trim(),
             startDt: start,
             endDt: end,
             isAllDay: item.eventAllDay,
-            location: item.location.trim().isEmpty ? null : item.location.trim(),
+            location: item.location.trim().isEmpty
+                ? null
+                : item.location.trim(),
           );
           item.status = R9ProposalStatus.applied;
           changes.add(
-            R9UndoEntry(kind: R9ProposalKind.event, recordId: id),
+            R9UndoEntry(
+              kind: R9ProposalKind.event,
+              recordId: id,
+              fingerprint: R9RowFingerprint.event(await _readEvent(id)),
+            ),
           );
           final remind = item.remindMinutes;
           if (remind != null) {
-            await createReminder(
+            final reminderId = await createReminder(
               parentType: 'event',
               parentId: id,
               triggerTime: start.subtract(Duration(minutes: remind)),
+            );
+            changes.add(
+              R9UndoEntry(
+                kind: R9ProposalKind.reminder,
+                recordId: reminderId,
+                fingerprint: R9RowFingerprint.reminder(
+                  await _readReminder(reminderId),
+                ),
+              ),
             );
           }
         case R9ProposalKind.allocation:
@@ -561,7 +831,13 @@ class R9ProposalApplier {
           );
           item.status = R9ProposalStatus.applied;
           changes.add(
-            R9UndoEntry(kind: R9ProposalKind.allocation, recordId: id),
+            R9UndoEntry(
+              kind: R9ProposalKind.allocation,
+              recordId: id,
+              fingerprint: R9RowFingerprint.allocation(
+                await _readAllocation(id),
+              ),
+            ),
           );
         case R9ProposalKind.reminder:
           final todoId = item.todoId;
@@ -590,7 +866,11 @@ class R9ProposalApplier {
           );
           item.status = R9ProposalStatus.applied;
           changes.add(
-            R9UndoEntry(kind: R9ProposalKind.reminder, recordId: id),
+            R9UndoEntry(
+              kind: R9ProposalKind.reminder,
+              recordId: id,
+              fingerprint: R9RowFingerprint.reminder(await _readReminder(id)),
+            ),
           );
         case R9ProposalKind.warn:
           item.status = R9ProposalStatus.failed;
@@ -618,8 +898,30 @@ class R9ProposalApplier {
 
   Future<Todo?> _readTodo(int id) async {
     final db = _ref.read(databaseProvider);
-    return (db.select(db.todos)..where((t) => t.id.equals(id)))
-        .getSingleOrNull();
+    return (db.select(
+      db.todos,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  Future<Event?> _readEvent(int id) async {
+    final db = _ref.read(databaseProvider);
+    return (db.select(
+      db.events,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  Future<TaskAllocation?> _readAllocation(int id) async {
+    final db = _ref.read(databaseProvider);
+    return (db.select(
+      db.taskAllocations,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  Future<Reminder?> _readReminder(int id) async {
+    final db = _ref.read(databaseProvider);
+    return (db.select(
+      db.reminders,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
   }
 }
 
@@ -643,18 +945,23 @@ Future<R9UndoOutcome> undoProposal(
   for (final entry in current.undoSnapshot) {
     switch (entry.kind) {
       case R9ProposalKind.todo:
-        final row = await (db.select(db.todos)
-              ..where((t) => t.id.equals(entry.recordId)))
-            .getSingleOrNull();
+        final row = await (db.select(
+          db.todos,
+        )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
         if (row == null) break;
+        // Any later edit — title, deadline, calendar, status — invalidates the
+        // signature. Child rows and plans are checked separately below.
+        if (entry.fingerprint != null &&
+            R9RowFingerprint.todo(row) != entry.fingerprint) {
+          return R9UndoOutcome.touched;
+        }
         // Any child, plan or later edit makes the undo unsafe.
-        final children = await (db.select(db.todos)
-              ..where((t) => t.parentId.equals(entry.recordId)))
-            .get();
-        final plans = await (db.select(db.taskAllocations)..where(
-              (t) => t.todoId.equals(entry.recordId),
-            ))
-            .get();
+        final children = await (db.select(
+          db.todos,
+        )..where((t) => t.parentId.equals(entry.recordId))).get();
+        final plans = await (db.select(
+          db.taskAllocations,
+        )..where((t) => t.todoId.equals(entry.recordId))).get();
         if (children.isNotEmpty ||
             plans.isNotEmpty ||
             row.status != 'NEEDS-ACTION' ||
@@ -662,22 +969,34 @@ Future<R9UndoOutcome> undoProposal(
           return R9UndoOutcome.touched;
         }
       case R9ProposalKind.event:
-        final row = await (db.select(db.events)
-              ..where((t) => t.id.equals(entry.recordId)))
-            .getSingleOrNull();
+        final row = await (db.select(
+          db.events,
+        )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
         if (row == null) break;
+        if (entry.fingerprint != null &&
+            R9RowFingerprint.event(row) != entry.fingerprint) {
+          return R9UndoOutcome.touched;
+        }
         if (row.description != null) return R9UndoOutcome.touched;
       case R9ProposalKind.allocation:
-        final row = await (db.select(db.taskAllocations)
-              ..where((t) => t.id.equals(entry.recordId)))
-            .getSingleOrNull();
+        final row = await (db.select(
+          db.taskAllocations,
+        )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
         if (row == null) break;
+        if (entry.fingerprint != null &&
+            R9RowFingerprint.allocation(row) != entry.fingerprint) {
+          return R9UndoOutcome.touched;
+        }
         if (row.state != 'active') return R9UndoOutcome.touched;
       case R9ProposalKind.reminder:
-        final row = await (db.select(db.reminders)
-              ..where((t) => t.id.equals(entry.recordId)))
-            .getSingleOrNull();
+        final row = await (db.select(
+          db.reminders,
+        )..where((t) => t.id.equals(entry.recordId))).getSingleOrNull();
         if (row == null) break;
+        if (entry.fingerprint != null &&
+            R9RowFingerprint.reminder(row) != entry.fingerprint) {
+          return R9UndoOutcome.touched;
+        }
         if (row.isTriggered) return R9UndoOutcome.touched;
       case R9ProposalKind.warn:
         break;

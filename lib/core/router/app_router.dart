@@ -46,34 +46,61 @@ String? _legacyRedirect(Uri uri) {
     });
   }
   if (path == '/todo/new') {
-    return withQuery('/', {'composer': 'todo'});
+    return withQuery('/', {
+      'composer': 'todo',
+      if (query['due'] != null) 'due': query['due']!,
+      if (query['dueHasTime'] != null) 'dueHasTime': query['dueHasTime']!,
+      if (query['start'] != null) 'start': query['start']!,
+      if (query['end'] != null) 'end': query['end']!,
+      if (query['summary'] != null) 'summary': query['summary']!,
+      if (query['calendarId'] != null) 'calendarId': query['calendarId']!,
+      if (query['date'] != null) 'date': query['date']!,
+    });
   }
   if (path == '/event/new') {
-    return withQuery('/', {'composer': 'event'});
+    return withQuery('/', {
+      'composer': 'event',
+      if (query['start'] != null) 'start': query['start']!,
+      if (query['end'] != null) 'end': query['end']!,
+      if (query['allDay'] != null) 'allDay': query['allDay']!,
+      if (query['summary'] != null) 'summary': query['summary']!,
+      if (query['location'] != null) 'location': query['location']!,
+      if (query['calendarId'] != null) 'calendarId': query['calendarId']!,
+      if (query['date'] != null) 'date': query['date']!,
+    });
   }
   if (path == '/settings') {
-    return withQuery('/', {'open': 'settings'});
+    return withQuery('/', {
+      'open': 'settings',
+      if (query['section'] != null) 'section': query['section']!,
+    });
   }
   if (path == '/account') {
     return withQuery('/', {'open': 'account'});
   }
   if (path == '/search') {
-    return withQuery('/', {'open': 'search'});
+    return withQuery('/', {
+      'open': 'search',
+      if (query['q'] != null) 'q': query['q']!,
+    });
   }
   if (path == '/ai-chat') {
-    return withQuery('/', {'open': 'ai'});
+    return withQuery('/', {'open': 'ai', 'aimode': 'chat'});
   }
   if (path == '/me') {
     return withQuery('/', {'tab': 'me'});
   }
-  if (path == '/tags' || path == '/trash') {
-    return withQuery('/', {'tab': '2'});
+  if (path == '/tags') {
+    return withQuery('/', {'open': 'settings', 'section': 'tags'});
+  }
+  if (path == '/trash') {
+    return withQuery('/', {'open': 'settings', 'section': 'trash'});
   }
   if (path == '/calendars') {
-    return withQuery('/', {'tab': '1'});
+    return withQuery('/', {'open': 'settings', 'section': 'calendar'});
   }
   if (path == '/about' || path == '/feedback') {
-    return withQuery('/', {'open': 'settings'});
+    return withQuery('/', {'open': 'settings', 'section': 'about'});
   }
   return null;
 }
@@ -82,6 +109,11 @@ String _initialLocationFromPlatform() {
   final raw = WidgetsBinding.instance.platformDispatcher.defaultRouteName;
   return widgetDeepLinkLocation(Uri.tryParse(raw)) ?? '/';
 }
+
+/// The legacy-path mapping, exposed so route-contract tests can assert it
+/// without booting the singleton router.
+@visibleForTesting
+String? legacyRedirectForTest(Uri uri) => _legacyRedirect(uri);
 
 abstract final class AppRouter {
   static final GoRouter router = GoRouter(
@@ -93,17 +125,14 @@ abstract final class AppRouter {
           '[GoRouter] ERROR at ${state.matchedLocation}: ${state.error}',
         );
       }
-      return R9AppShell(
-        initialQuery: const {'tab': 'today'},
-      );
+      return R9AppShell(initialQuery: const {'tab': 'today'});
     },
     routes: [
       GoRoute(
         path: '/',
         name: 'home',
-        pageBuilder: (context, state) => _page(
-          R9AppShell(initialQuery: state.uri.queryParameters),
-        ),
+        pageBuilder: (context, state) =>
+            _page(R9AppShell(initialQuery: state.uri.queryParameters)),
       ),
       GoRoute(
         path: '/quick-add',

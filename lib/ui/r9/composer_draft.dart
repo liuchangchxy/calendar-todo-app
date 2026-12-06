@@ -27,6 +27,7 @@ class R9ComposerSeed {
     this.allDay = false,
     this.title,
     this.notes,
+    this.location,
     this.priority = 0,
     this.planStart,
     this.planEnd,
@@ -45,6 +46,7 @@ class R9ComposerSeed {
   final bool allDay;
   final String? title;
   final String? notes;
+  final String? location;
   final int priority;
   final DateTime? planStart;
   final DateTime? planEnd;
@@ -279,20 +281,16 @@ class R9ComposerNotifier extends Notifier<R9ComposerDraft?> {
     final date = r9Day(seed.date ?? today);
     final minutes = now.hour * 60 + now.minute;
     final rounded = ((minutes + 29) ~/ 30) * 30;
-    final start = seed.start ??
-        DateTime(
-          date.year,
-          date.month,
-          date.day,
-          rounded ~/ 60,
-          rounded % 60,
-        );
+    final start =
+        seed.start ??
+        DateTime(date.year, date.month, date.day, rounded ~/ 60, rounded % 60);
     final end = seed.end ?? start.add(const Duration(hours: 1));
     return R9ComposerDraft(
       kind: seed.kind,
       origin: seed.origin,
       title: seed.title ?? '',
       notes: seed.notes ?? '',
+      location: seed.location ?? '',
       calendarId: seed.calendarId,
       priority: seed.priority,
       due: seed.due,
@@ -319,6 +317,9 @@ class R9ComposerNotifier extends Notifier<R9ComposerDraft?> {
       var next = existing.copyWith(origin: seed.origin);
       if (seed.title != null && next.title.isEmpty) {
         next = next.copyWith(title: seed.title);
+      }
+      if ((seed.location ?? '').isNotEmpty && next.location.isEmpty) {
+        next = next.copyWith(location: seed.location);
       }
       if (seed.calendarId != null && !next.manualCalendar) {
         next = next.copyWith(calendarId: seed.calendarId);
@@ -496,4 +497,3 @@ R9ComposerOrigin r9ComposerOriginFor(R9View view) => switch (view) {
   R9View.calendar => R9ComposerOrigin.calendar,
   R9View.me => R9ComposerOrigin.today,
 };
-

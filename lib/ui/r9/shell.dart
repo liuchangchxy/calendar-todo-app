@@ -41,9 +41,17 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
   Timer? _ticker;
   bool _applied = false;
 
+  /// One-shot values carried by a deep link. The search query is cleared after
+  /// the overlay has consumed it, so a later manual search does not resurrect
+  /// the linked query.
+  String? _launchSearchQuery;
+  bool _aiStartInChat = false;
+
   @override
   void initState() {
     super.initState();
+    _launchSearchQuery = widget.initialQuery['q'];
+    _aiStartInChat = widget.initialQuery['aimode'] == 'chat';
     _ticker = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
       ref.read(r9ClockProvider.notifier).state = DateTime.now();
@@ -133,18 +141,30 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
         'ai' => R9Overlay.ai,
         _ => null,
       };
-      if (overlay != null) workspace.openOverlay(overlay);
+      if (overlay != null) {
+        workspace.openOverlay(overlay, settingsSection: query['section']);
+      }
     }
 
     final composer = query['composer'];
     if (composer != null) {
+      final due = _r9ParseInstant(query['due']);
       openR9Composer(
         ref,
         R9ComposerSeed(
           kind: composer == 'event'
               ? R9ComposerKind.event
               : R9ComposerKind.todo,
-          date: date,
+          date: date ?? (due == null ? null : r9Day(due)),
+          start: _r9ParseInstant(query['start']),
+          end: _r9ParseInstant(query['end']),
+          allDay: query['allDay'] == 'true',
+          title: query['summary'],
+          notes: query['notes'],
+          location: query['location'],
+          calendarId: int.tryParse(query['calendarId'] ?? ''),
+          due: due,
+          dueHasTime: query['dueHasTime'] == 'true',
           fresh: true,
         ),
       );
@@ -155,6 +175,15 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
   Widget build(BuildContext context) {
     R9Locale.code = Localizations.localeOf(context).languageCode;
     final workspace = ref.watch(r9WorkspaceProvider);
+    // The search page consumed the linked query when it was built this frame;
+    // drop it afterwards so a later manual search starts clean.
+    if (workspace.overlay == R9Overlay.search && _launchSearchQuery != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _launchSearchQuery != null) {
+          setState(() => _launchSearchQuery = null);
+        }
+      });
+    }
     final desktop = context.r9Desktop;
     final width = MediaQuery.sizeOf(context).width;
     final ds = context.r9;
@@ -167,8 +196,8 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
         initialSection: _settingsSection(workspace.settingsSection),
       ),
       R9Overlay.account => const R9AccountPage(),
-      R9Overlay.search => const R9SearchPage(),
-      R9Overlay.ai => const R9AiPage(),
+      R9Overlay.search => R9SearchPage(initialQuery: _launchSearchQuery),
+      R9Overlay.ai => R9AiPage(startInChat: _aiStartInChat),
       R9Overlay.none => switch (workspace.view) {
         R9View.today => const TodayPage(),
         R9View.todo => const TodoPage(),
@@ -198,7 +227,12 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
         ? Stack(
             children: [
               Positioned.fill(child: _workspaceView(context, ref, workspace)),
-              const Positioned.fill(child: R9SearchPage(overlay: true)),
+              Positioned.fill(
+                child: R9SearchPage(
+                  overlay: true,
+                  initialQuery: _launchSearchQuery,
+                ),
+              ),
             ],
           )
         : workspaceView;
@@ -454,13 +488,13 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
     final meta = hardware.isMetaPressed || hardware.isControlPressed;
     final typing =
         FocusManager.instance.primaryFocus?.context?.widget is EditableText;
-    final desktop = MediaQuery.sizeOf(context).width >= R9Size.desktopBreakpoint;
+    final desktop =
+        MediaQuery.sizeOf(context).width >= R9Size.desktopBreakpoint;
     // An auxiliary surface (Settings / Account / AI / Search) is not a
     // workspace: N/E there would create a draft the user cannot see.
     final auxSurface = workspace.overlay != R9Overlay.none;
     final draft = ref.read(r9ComposerProvider);
-    final composerOpen =
-        draft != null && ref.read(r9ComposerOpenProvider);
+    final composerOpen = draft != null && ref.read(r9ComposerOpenProvider);
 
     if (meta && event.logicalKey == LogicalKeyboardKey.keyK) {
       // An open composer or auxiliary surface owns the keyboard; opening Search
@@ -687,4 +721,14 @@ class _AvatarButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Parses a deep-link instant. Old links and widgets send either ISO text or
+/// epoch milliseconds; a malformed value stays null instead of becoming 1970.
+DateTime? _r9ParseInstant(String? raw) {
+  if (raw == null || raw.isEmpty) return null;
+  final iso = DateTime.tryParse(raw);
+  if (iso != null) return iso;
+  final millis = int.tryParse(raw);
+  return millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis);
 }

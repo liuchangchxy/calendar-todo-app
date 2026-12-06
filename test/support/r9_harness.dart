@@ -22,6 +22,7 @@ Future<AppDatabase> pumpR9App(
   Locale locale = const Locale('zh'),
   bool desktop = false,
   Map<String, Object> preferences = const {},
+  Map<String, String> initialQuery = const {},
 }) async {
   SharedPreferences.setMockInitialValues({
     'app_locale': locale.languageCode,
@@ -40,13 +41,15 @@ Future<AppDatabase> pumpR9App(
 
   final db = createTestDatabase();
   addTearDown(db.close);
-  await db.into(db.calendars).insert(
-    CalendarsCompanion.insert(
-      name: 'Personal',
-      color: const Value('#5F7183'),
-      isDefault: const Value(true),
-    ),
-  );
+  await db
+      .into(db.calendars)
+      .insert(
+        CalendarsCompanion.insert(
+          name: 'Personal',
+          color: const Value('#5F7183'),
+          isDefault: const Value(true),
+        ),
+      );
 
   await tester.pumpWidget(
     ProviderScope(
@@ -57,7 +60,7 @@ Future<AppDatabase> pumpR9App(
         supportedLocales: AppLocalizations.supportedLocales,
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
-        home: const R9AppShell(),
+        home: R9AppShell(initialQuery: initialQuery),
       ),
     ),
   );

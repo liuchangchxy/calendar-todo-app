@@ -1,4 +1,6 @@
+import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/ui/r9/pages/ai_page.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -78,12 +80,48 @@ void main() {
     await tester.pumpAndSettle();
 
     // Undo is a soft delete: the row leaves every live query.
-    final live = await (db.select(db.todos)
-          ..where((t) => t.deletedAt.isNull()))
-        .get();
+    final live = await (db.select(
+      db.todos,
+    )..where((t) => t.deletedAt.isNull())).get();
     expect(live, isEmpty);
     expect(find.text('Proposal undone'), findsOneWidget);
     expect(find.text('Undo'), findsNothing);
+  });
+
+  r9TestWidgets('undo refuses once the proposal’s output was edited', (
+    tester,
+  ) async {
+    final db = await pumpR9App(
+      tester,
+      locale: const Locale('en'),
+      desktop: true,
+      preferences: const {'feature_aiAssistant': true},
+    );
+
+    await openAi(tester);
+    await generate(tester, 'Write the paper tomorrow at 3pm');
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    final todo = (await db.select(db.todos).get()).single;
+    // A later edit that leaves status, description and children untouched —
+    // the exact case the old guard missed.
+    await (db.update(db.todos)..where((t) => t.id.equals(todo.id))).write(
+      TodosCompanion(
+        summary: const Value('Write the paper — final draft'),
+        updatedAt: Value(DateTime.now().add(const Duration(minutes: 1))),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Undo').last);
+    await tester.pumpAndSettle();
+
+    final live = await (db.select(
+      db.todos,
+    )..where((t) => t.deletedAt.isNull())).get();
+    expect(live.single.summary, 'Write the paper — final draft');
+    expect(find.textContaining('has been edited since'), findsOneWidget);
   });
 
   r9TestWidgets('an empty title blocks Apply and explains why', (tester) async {

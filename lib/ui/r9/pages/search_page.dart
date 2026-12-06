@@ -25,10 +25,14 @@ import '../tokens.dart';
 /// workspace; the phone renders the same body as a full page with a back
 /// button (`m-search-page`).
 class R9SearchPage extends ConsumerStatefulWidget {
-  const R9SearchPage({super.key, this.overlay = false});
+  const R9SearchPage({super.key, this.overlay = false, this.initialQuery});
 
   /// True on desktop, where the shell floats this over the workspace.
   final bool overlay;
+
+  /// Query carried by `/search?q=…`. A deep link must land on its results,
+  /// not on an empty box.
+  final String? initialQuery;
 
   @override
   ConsumerState<R9SearchPage> createState() => _R9SearchPageState();
@@ -54,11 +58,23 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
   void initState() {
     super.initState();
     final saved = ref.read(r9SearchProvider);
-    _painted = saved.query.trim();
-    _controller.text = saved.query;
+    final initial = (widget.initialQuery ?? '').trim();
+    final seededFromLink = initial.isNotEmpty && saved.query.trim().isEmpty;
+    if (seededFromLink) {
+      _painted = initial;
+      _controller.text = initial;
+    } else {
+      _painted = saved.query.trim();
+      _controller.text = saved.query;
+    }
     _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      // A provider may not be modified during initState; publish the linked
+      // query now that the tree is settled.
+      if (seededFromLink) {
+        ref.read(r9SearchProvider.notifier).setQuery(initial);
+      }
       _focus.requestFocus();
       _restoreScroll();
     });
@@ -203,8 +219,10 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
     }
     // `openTodo` clears the overlay; `returnPending` is what brings Search back
     // when the detail closes (core.js closeDetail).
-    debugPrint('r9 search: opened ${item.kind.name} ${item.id} '
-        'sel=${search.selected}');
+    debugPrint(
+      'r9 search: opened ${item.kind.name} ${item.id} '
+      'sel=${search.selected}',
+    );
   }
 
   List<_SearchItem> _items() {
@@ -279,8 +297,7 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
             child: Text(r9s.cancel),
           ),
           TextButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(_DraftChoice.keep),
+            onPressed: () => Navigator.of(dialogContext).pop(_DraftChoice.keep),
             child: Text(r9s.keepDraft),
           ),
           TextButton(
@@ -566,7 +583,8 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
       );
     }
     if (more > 0) {
-      final left = (results.hasMoreTodos ? 1 : 0) + (results.hasMoreEvents ? 1 : 0);
+      final left =
+          (results.hasMoreTodos ? 1 : 0) + (results.hasMoreEvents ? 1 : 0);
       final hidden = _remaining(results);
       children.add(
         Padding(
@@ -657,10 +675,7 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
                 Expanded(
                   child: Text(
                     hint,
-                    style: R9Type.body.copyWith(
-                      fontSize: 11.5,
-                      color: ds.ink2,
-                    ),
+                    style: R9Type.body.copyWith(fontSize: 11.5, color: ds.ink2),
                   ),
                 ),
               ],
@@ -669,7 +684,11 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
         const SizedBox(height: 10),
         Text(
           r9s.searchNoFakeRecent,
-          style: R9Type.micro.copyWith(fontSize: 11, color: ds.muted, height: 1.6),
+          style: R9Type.micro.copyWith(
+            fontSize: 11,
+            color: ds.muted,
+            height: 1.6,
+          ),
         ),
         const SizedBox(height: 14),
         _createButtons(context),
@@ -736,11 +755,7 @@ class _SearchItem {
     required this.occurrenceStart,
   });
 
-  factory _SearchItem.todo(
-    Todo todo,
-    int index,
-    Map<int, Calendar> calendars,
-  ) {
+  factory _SearchItem.todo(Todo todo, int index, Map<int, Calendar> calendars) {
     final due = todo.dueDate;
     final recurring = r9TodoRecurring(todo);
     final meta = [
@@ -781,9 +796,7 @@ class _SearchItem {
     final end = event.endDt;
     final meta = [
       r9Md(start),
-      event.isAllDay
-          ? r9s.allDay
-          : '${r9Clock(start)}–${r9Clock(end)}',
+      event.isAllDay ? r9s.allDay : '${r9Clock(start)}–${r9Clock(end)}',
       r9CalendarName(calendars, event.calendarId),
       if ((event.location ?? '').trim().isNotEmpty) event.location!.trim(),
     ].join(' · ');

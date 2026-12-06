@@ -194,8 +194,7 @@ class _TodoDetail extends ConsumerWidget {
           return _MissingDetail(
             label: l.todo,
             mobile: mobile,
-            onClose: () =>
-                ref.read(r9WorkspaceProvider.notifier).closeDetail(),
+            onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
             message: l.todoGone,
           );
         }
@@ -288,9 +287,7 @@ class _TodoDetailBody extends ConsumerWidget {
                     padding: const EdgeInsets.only(top: 2),
                     child: R9Check(
                       done: done,
-                      semanticLabel: done
-                          ? l.markIncomplete
-                          : l.markComplete,
+                      semanticLabel: done ? l.markIncomplete : l.markComplete,
                       onTap: () => _toggle(context, ref, done),
                     ),
                   ),
@@ -329,7 +326,8 @@ class _TodoDetailBody extends ConsumerWidget {
                       size: 6,
                     ),
                   ),
-                  if (done) R9Chip(label: l.completedBadge, tone: R9ChipTone.warn),
+                  if (done)
+                    R9Chip(label: l.completedBadge, tone: R9ChipTone.warn),
                   if (cancelled) R9Chip(label: l.cancelledBadge),
                   if (recurring)
                     R9Chip(
@@ -338,15 +336,12 @@ class _TodoDetailBody extends ConsumerWidget {
                     ),
                   if (occurrenceId != null)
                     R9Chip(
-                      label: l.occurrenceBadge(
-                        l.occurrenceDay(occurrenceId!),
-                      ),
+                      label: l.occurrenceBadge(l.occurrenceDay(occurrenceId!)),
                       soft: true,
                     ),
                   if (todo.priority > 0)
                     R9Chip(
-                      label:
-                          '${l.priority} ${l.priorityLabel(todo.priority)}',
+                      label: '${l.priority} ${l.priorityLabel(todo.priority)}',
                       soft: true,
                     ),
                 ],
@@ -389,12 +384,7 @@ class _TodoDetailBody extends ConsumerWidget {
                 label: l.reminders,
                 value: reminders.isEmpty
                     ? l.noReminders
-                    : _reminderSummary(
-                        l,
-                        reminders,
-                        reminderAnchor,
-                        today,
-                      ),
+                    : _reminderSummary(l, reminders, reminderAnchor, today),
                 icon: Icons.notifications_none,
                 mutedValue: reminders.isEmpty,
                 onTap: () => _edit(context, ref),
@@ -424,9 +414,19 @@ class _TodoDetailBody extends ConsumerWidget {
                 onAdd: () => _edit(context, ref),
                 onRemove: (tag) => _removeTag(context, ref, tag),
               ),
+              // Subtasks are real to-dos with a parent; the prototype does not
+              // draw them, but the product's hierarchy must survive the port.
+              R9SectionHead(
+                label: l.subtasks,
+                action: R9Button(
+                  label: l.addSubtask,
+                  small: true,
+                  onPressed: () => _addSubtask(context, ref, todo),
+                ),
+              ),
+              _SubtasksSection(parent: todo, l: l),
               R9SectionHead(label: l.content),
-              if (todo.description == null ||
-                  todo.description!.trim().isEmpty)
+              if (todo.description == null || todo.description!.trim().isEmpty)
                 _EmptyHint(l.noNotes)
               else
                 Text(
@@ -501,19 +501,10 @@ class _TodoDetailBody extends ConsumerWidget {
   }
 
   Future<void> _edit(BuildContext context, WidgetRef ref) async {
-    await showTodoEditor(
-      context,
-      ref,
-      todo: todo,
-      occurrenceId: occurrenceId,
-    );
+    await showTodoEditor(context, ref, todo: todo, occurrenceId: occurrenceId);
   }
 
-  Future<void> _toggle(
-    BuildContext context,
-    WidgetRef ref,
-    bool done,
-  ) async {
+  Future<void> _toggle(BuildContext context, WidgetRef ref, bool done) async {
     await toggleTodoCompletion(
       context,
       ref,
@@ -532,11 +523,7 @@ class _TodoDetailBody extends ConsumerWidget {
     var target = occurrenceId;
     var targetDate = due;
     if (target == null && r9TodoRecurring(todo)) {
-      final selected = await showR9OccurrencePicker(
-        context,
-        ref,
-        todo: todo,
-      );
+      final selected = await showR9OccurrencePicker(context, ref, todo: todo);
       if (selected == null || !context.mounted) return;
       target = selected.occurrenceId;
       targetDate = _occurrenceDate(selected) ?? due;
@@ -574,17 +561,10 @@ class _TodoDetailBody extends ConsumerWidget {
     }
   }
 
-  Future<void> _removeTag(
-    BuildContext context,
-    WidgetRef ref,
-    Tag tag,
-  ) async {
+  Future<void> _removeTag(BuildContext context, WidgetRef ref, Tag tag) async {
     final l = R9EditorStrings.of(context);
     try {
-      await ref.read(removeTagFromTodoProvider)(
-        todoId: todo.id,
-        tagId: tag.id,
-      );
+      await ref.read(removeTagFromTodoProvider)(todoId: todo.id, tagId: tag.id);
       if (!context.mounted) return;
       _showUndoSnack(
         context,
@@ -647,8 +627,7 @@ class _EventDetail extends ConsumerWidget {
           return _MissingDetail(
             label: l.event,
             mobile: mobile,
-            onClose: () =>
-                ref.read(r9WorkspaceProvider.notifier).closeDetail(),
+            onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
             message: l.eventGone,
           );
         }
@@ -686,8 +665,7 @@ class _EventDetailBody extends ConsumerWidget {
         ref.watch(eventAttachmentsProvider(event.drifId)).valueOrNull ??
         const <Attachment>[];
     final tags =
-        ref.watch(eventTagsProvider(event.drifId)).valueOrNull ??
-        const <Tag>[];
+        ref.watch(eventTagsProvider(event.drifId)).valueOrNull ?? const <Tag>[];
 
     final recurring = event.rrule != null && event.rrule!.isNotEmpty;
     final isOccurrence = recurring && occurrenceStart != null;
@@ -695,16 +673,13 @@ class _EventDetailBody extends ConsumerWidget {
     final duration = event.end.difference(event.start);
     final end = start.add(duration);
     final color =
-        event.color ??
-        r9CalendarColor(calendars, event.calendarId, context);
+        event.color ?? r9CalendarColor(calendars, event.calendarId, context);
     final reminderAnchor = event.isAllDay ? null : start;
 
     return Column(
       children: [
         _DetailHeader(
-          label: isOccurrence
-              ? '${l.event} · ${l.thisOccurrence}'
-              : l.event,
+          label: isOccurrence ? '${l.event} · ${l.thisOccurrence}' : l.event,
           mobile: mobile,
           onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
           onEdit: () => _edit(context, ref),
@@ -751,10 +726,7 @@ class _EventDetailBody extends ConsumerWidget {
                       soft: true,
                     ),
                   if (event.location != null && event.location!.isNotEmpty)
-                    R9Chip(
-                      label: event.location!,
-                      icon: Icons.place_outlined,
-                    ),
+                    R9Chip(label: event.location!, icon: Icons.place_outlined),
                 ],
               ),
               if (isOccurrence) ...[
@@ -807,12 +779,7 @@ class _EventDetailBody extends ConsumerWidget {
                 label: l.reminders,
                 value: reminders.isEmpty
                     ? l.noReminders
-                    : _reminderSummary(
-                        l,
-                        reminders,
-                        reminderAnchor,
-                        today,
-                      ),
+                    : _reminderSummary(l, reminders, reminderAnchor, today),
                 icon: Icons.notifications_none,
                 mutedValue: reminders.isEmpty,
                 onTap: () => _edit(context, ref),
@@ -830,8 +797,7 @@ class _EventDetailBody extends ConsumerWidget {
                     ? l.noLocation
                     : event.location!,
                 icon: Icons.place_outlined,
-                mutedValue:
-                    event.location == null || event.location!.isEmpty,
+                mutedValue: event.location == null || event.location!.isEmpty,
                 onTap: () => _edit(context, ref),
               ),
               _TagsSection(
@@ -913,11 +879,7 @@ class _EventDetailBody extends ConsumerWidget {
     );
   }
 
-  Future<void> _removeTag(
-    BuildContext context,
-    WidgetRef ref,
-    Tag tag,
-  ) async {
+  Future<void> _removeTag(BuildContext context, WidgetRef ref, Tag tag) async {
     final l = R9EditorStrings.of(context);
     try {
       await ref.read(removeTagFromEventProvider)(
@@ -930,10 +892,7 @@ class _EventDetailBody extends ConsumerWidget {
         l.tagRemoved,
         l.undo,
         () => unawaited(
-          ref.read(addTagToEventProvider)(
-            eventId: event.drifId,
-            tagId: tag.id,
-          ),
+          ref.read(addTagToEventProvider)(eventId: event.drifId, tagId: tag.id),
         ),
       );
     } catch (error) {
@@ -976,9 +935,7 @@ class _EventDetailBody extends ConsumerWidget {
         context,
         l.occurrenceDeleted(l.monthDay(start)),
         l.undo,
-        () => unawaited(
-          include(id: event.drifId, occurrenceStart: start),
-        ),
+        () => unawaited(include(id: event.drifId, occurrenceStart: start)),
       );
     } catch (error) {
       debugPrint('r9 detail: delete event occurrence failed: $error');
@@ -996,9 +953,7 @@ class _EventDetailBody extends ConsumerWidget {
       ref.read(r9WorkspaceProvider.notifier).closeDetail();
       _showUndoSnack(
         context,
-        recurring
-            ? l.seriesDeleted
-            : l.movedToTrashNamed(event.title),
+        recurring ? l.seriesDeleted : l.movedToTrashNamed(event.title),
         l.undo,
         () => unawaited(restore(event.drifId)),
       );
@@ -1084,10 +1039,7 @@ class _EmptyHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Text(
-      text,
-      style: R9Type.meta.copyWith(color: context.r9.faint),
-    ),
+    child: Text(text, style: R9Type.meta.copyWith(color: context.r9.faint)),
   );
 }
 
@@ -1130,10 +1082,7 @@ class _TagsSection extends StatelessWidget {
               for (final tag in tags)
                 R9Chip(
                   label: tag.name,
-                  leading: R9Dot(
-                    color: r9ColorFromHex(tag.color),
-                    size: 6,
-                  ),
+                  leading: R9Dot(color: r9ColorFromHex(tag.color), size: 6),
                   onRemove: () => onRemove(tag),
                 ),
             ],
@@ -1230,11 +1179,7 @@ class _AttachmentSection extends StatelessWidget {
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
-String _calendarName(
-  Map<int, Calendar> calendars,
-  int? id,
-  R9EditorStrings l,
-) {
+String _calendarName(Map<int, Calendar> calendars, int? id, R9EditorStrings l) {
   final calendar = id == null ? null : calendars[id];
   return calendar?.name ?? l.calendar;
 }
@@ -1372,4 +1317,203 @@ void _showUndoSnack(
         action: SnackBarAction(label: undoLabel, onPressed: onUndo),
       ),
     );
+}
+
+Future<void> _addSubtask(
+  BuildContext context,
+  WidgetRef ref,
+  Todo parent,
+) async {
+  final l = R9EditorStrings.of(context);
+  final title = await showDialog<String>(
+    context: context,
+    builder: (context) => _SubtaskDialog(l: l),
+  );
+  final trimmed = title?.trim() ?? '';
+  if (trimmed.isEmpty) return;
+  try {
+    await ref.read(createTodoProvider)(
+      calendarId: parent.calendarId,
+      summary: trimmed,
+      priority: 0,
+      status: 'NEEDS-ACTION',
+      parentId: parent.id,
+    );
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l.subtaskAdded(trimmed))));
+    }
+  } catch (error) {
+    debugPrint('r9 detail: create subtask failed: $error');
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l.saveFailed)));
+    }
+  }
+}
+
+Future<void> _removeSubtask(
+  BuildContext context,
+  WidgetRef ref,
+  Todo subtask,
+) async {
+  final l = R9EditorStrings.of(context);
+  try {
+    await ref.read(deleteTodoProvider)(subtask.id);
+    if (!context.mounted) return;
+    _showUndoSnack(
+      context,
+      l.subtaskRemoved(subtask.summary),
+      l.undo,
+      () => ref.read(restoreTodoProvider)(subtask.id),
+    );
+  } catch (error) {
+    debugPrint('r9 detail: delete subtask failed: $error');
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l.saveFailed)));
+    }
+  }
+}
+
+/// The parent's subtasks, drawn as real to-do rows: complete, open, delete.
+class _SubtasksSection extends ConsumerWidget {
+  const _SubtasksSection({required this.parent, required this.l});
+
+  final Todo parent;
+  final R9EditorStrings l;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ds = context.r9;
+    final subtasks =
+        ref.watch(subtasksProvider(parent.id)).valueOrNull ?? const <Todo>[];
+    if (subtasks.isEmpty) return _EmptyHint(l.noSubtasks);
+    final done = subtasks.where(r9TodoDone).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: Text(
+            l.subtaskProgress(done, subtasks.length),
+            style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.faint),
+          ),
+        ),
+        for (final subtask in subtasks)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 1),
+            child: Row(
+              children: [
+                R9Check(
+                  done: r9TodoDone(subtask),
+                  semanticLabel: l.subtaskCheck(subtask.summary),
+                  onTap: () async {
+                    try {
+                      await ref.read(toggleTodoProvider)(
+                        id: subtask.id,
+                        isCompleted: !r9TodoDone(subtask),
+                      );
+                    } catch (error) {
+                      debugPrint('r9 detail: toggle subtask failed: $error');
+                    }
+                  },
+                ),
+                Expanded(
+                  child: InkWell(
+                    onTap: () => ref
+                        .read(r9WorkspaceProvider.notifier)
+                        .openTodo(subtask.id),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      child: Text(
+                        subtask.summary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: R9Type.body.copyWith(
+                          fontSize: 13,
+                          color: r9TodoDone(subtask) ? ds.muted : ds.ink,
+                          decoration: r9TodoDone(subtask)
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                R9IconButton(
+                  icon: Icons.close,
+                  iconSize: 14,
+                  tooltip: l.removeSubtask,
+                  onPressed: () => _removeSubtask(context, ref, subtask),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SubtaskDialog extends StatefulWidget {
+  const _SubtaskDialog({required this.l});
+
+  final R9EditorStrings l;
+
+  @override
+  State<_SubtaskDialog> createState() => _SubtaskDialogState();
+}
+
+class _SubtaskDialogState extends State<_SubtaskDialog> {
+  final _controller = TextEditingController();
+  bool _empty = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(() {
+      final empty = _controller.text.trim().isEmpty;
+      if (empty != _empty) setState(() => _empty = empty);
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_empty) return;
+    Navigator.of(context).pop(_controller.text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.l.addSubtask),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          hintText: widget.l.subtaskHint,
+          errorText: _empty ? widget.l.subtaskEmptyTitle : null,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(widget.l.cancel),
+        ),
+        TextButton(
+          onPressed: _empty ? null : _submit,
+          child: Text(widget.l.add),
+        ),
+      ],
+    );
+  }
 }
