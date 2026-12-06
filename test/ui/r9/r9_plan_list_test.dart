@@ -60,4 +60,47 @@ void main() {
       start.millisecondsSinceEpoch,
     );
   });
+
+  r9TestWidgets('tapping a planned block reschedules it', (tester) async {
+    final db = await pumpR9App(tester, desktop: true);
+    final today = DateTime.now();
+    final start = DateTime(today.year, today.month, today.day, 10);
+    final todoId = await seedTodo(
+      db,
+      summary: '写周报',
+      dueDate: today,
+    );
+    final allocId = await db
+        .into(db.taskAllocations)
+        .insert(
+          TaskAllocationsCompanion.insert(
+            todoId: Value(todoId),
+            startAt: start,
+            endAt: start.add(const Duration(hours: 1)),
+            state: const Value('active'),
+          ),
+        );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('写周报').first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('10:00–11:00'), findsWidgets);
+
+    // The detail pane's row is last: the Today agenda behind it also names the
+    // same interval.
+    await tester.tap(find.textContaining('10:00–11:00').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('30 分钟'));
+    await tester.pump();
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+
+    final row = await (db.select(
+      db.taskAllocations,
+    )..where((a) => a.id.equals(allocId))).getSingle();
+    expect(
+      row.endAt.difference(row.startAt).inMinutes,
+      30,
+    );
+  });
 }
