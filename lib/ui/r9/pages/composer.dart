@@ -433,13 +433,16 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     } else {
       final start = draft.eventStart;
       final end = draft.eventEnd;
+      final lastDay = end == null
+          ? null
+          : r9Day(end.subtract(const Duration(minutes: 1)));
       final timeLabel = draft.eventAllDay
           ? start == null
                 ? r9s.allDay
-                : end != null && !r9SameDay(start, end)
+                : lastDay != null && !r9SameDay(start, lastDay)
                 ? r9s.allDayRange(
                     r9RelativeDay(start, r9Day(DateTime.now())),
-                    r9Md(end),
+                    r9Md(lastDay),
                   )
                 : '${r9RelativeDay(start, r9Day(DateTime.now()))} ${r9s.allDay}'
           : start == null || end == null
@@ -1136,11 +1139,9 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       calendarId: calendarId,
       summary: title,
       startDt: draft.eventAllDay ? r9Day(start) : start,
-      // All-day ranges keep an inclusive final day (23:59), the shape the
-      // editor and the month grid already read back.
-      endDt: draft.eventAllDay
-          ? DateTime(end.year, end.month, end.day, 23, 59)
-          : end,
+      // All-day ranges store an exclusive midnight end, the same convention the
+      // event editor and iCalendar import/export use.
+      endDt: draft.eventAllDay ? r9AddDays(r9Day(end), 1) : end,
       isAllDay: draft.eventAllDay,
       description: draft.notes.trim().isEmpty ? null : draft.notes.trim(),
       location: draft.location.trim().isEmpty ? null : draft.location.trim(),

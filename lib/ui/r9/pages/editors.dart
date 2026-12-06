@@ -26,6 +26,7 @@ import '../../../domain/utils/due_semantics.dart';
 import '../../../l10n/r9_editor_strings.dart';
 import '../data.dart';
 import '../primitives.dart';
+import 'pickers/date_pickers.dart';
 import '../tokens.dart';
 
 part 'editors/pickers.dart';

@@ -104,6 +104,15 @@ class CalendarPage extends ConsumerWidget {
           minute: minute,
           strings: strings,
         );
+    Future<void> resize(_GridSegment segment, DateTime day, int endMin) =>
+        _handleResize(
+          context: context,
+          ref: ref,
+          segment: segment,
+          day: day,
+          endMin: endMin,
+          strings: strings,
+        );
 
     final header = _CalendarHeader(
       mode: mode,
@@ -217,6 +226,7 @@ class CalendarPage extends ConsumerWidget {
           onOpenTodo: openTodo,
           onSlot: openSlot,
           onDrop: drop,
+          onResize: resize,
         );
         content = context.r9Desktop
             ? _withPlanning(
@@ -257,6 +267,7 @@ class CalendarPage extends ConsumerWidget {
                       onOpenTodo: openTodo,
                       onSlot: openSlot,
                       onDrop: drop,
+                      onResize: resize,
                     ),
                   ),
                 ],
@@ -276,6 +287,7 @@ class CalendarPage extends ConsumerWidget {
           onOpenTodo: openTodo,
           onSlot: openSlot,
           onDrop: drop,
+          onResize: resize,
         );
         content = context.r9Desktop
             ? _withPlanning(
@@ -1006,6 +1018,143 @@ class CalendarPage extends ConsumerWidget {
         messenger?.showSnackBar(SnackBar(content: Text(strings.moveFailed)));
       }
     }
+  }
+
+  /// The bottom-edge drag shortens or extends a block. Events write their end;
+  /// plans write a new interval through the allocation writer. Both offer Undo,
+  /// and both refuse a tail segment or a series that cannot be expressed.
+  static Future<void> _handleResize({
+    required BuildContext context,
+    required WidgetRef ref,
+    required _GridSegment segment,
+    required DateTime day,
+    required int endMin,
+    required R9CalendarStrings strings,
+  }) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final dayStart = r9Day(day);
+    final newEnd = dayStart.add(Duration(minutes: endMin));
+    try {
+      final event = segment.event;
+      if (event != null) {
+        if (!r9SameDay(event.start, dayStart)) {
+          messenger?.showSnackBar(
+            SnackBar(content: Text(strings.dragEventTailBlocked)),
+          );
+          return;
+        }
+        if (!newEnd.isAfter(event.start.add(const Duration(minutes: 15)))) {
+          messenger?.showSnackBar(
+            SnackBar(content: Text(strings.resizeTooShort)),
+          );
+          return;
+        }
+        final previousEnd = event.end;
+        await ref.read(updateEventProvider)(
+          event.drifId,
+          EventsCompanion(
+            endDt: Value(newEnd),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+        messenger
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(strings.resizedUndo),
+              action: SnackBarAction(
+                label: strings.undo,
+                onPressed: () => _undoEventResize(
+                  ref,
+                  event.drifId,
+                  resizedTo: newEnd,
+                  previousEnd: previousEnd,
+                ),
+              ),
+            ),
+          );
+        return;
+      }
+      final item = segment.allocation!;
+      final startAt = item.allocation.startAt.toLocal();
+      if (!r9SameDay(startAt, dayStart)) {
+        messenger?.showSnackBar(
+          SnackBar(content: Text(strings.dragTailBlocked)),
+        );
+        return;
+      }
+      if (!newEnd.isAfter(startAt.add(const Duration(minutes: 15)))) {
+        messenger?.showSnackBar(SnackBar(content: Text(strings.resizeTooShort)));
+        return;
+      }
+      final previousEnd = item.allocation.endAt;
+      await ref.read(rescheduleTaskAllocationProvider)(
+        id: item.allocation.id,
+        startAt: item.allocation.startAt,
+        endAt: newEnd,
+      );
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(strings.resizedUndo),
+            action: SnackBarAction(
+              label: strings.undo,
+              onPressed: () => _undoAllocationResize(
+                ref,
+                item.allocation.id,
+                startAt: item.allocation.startAt,
+                resizedTo: newEnd,
+                previousEnd: previousEnd,
+              ),
+            ),
+          ),
+        );
+    } catch (error) {
+      debugPrint('r9 calendar: resize failed: $error');
+      if (context.mounted) {
+        messenger?.showSnackBar(SnackBar(content: Text(strings.moveFailed)));
+      }
+    }
+  }
+
+  static Future<void> _undoEventResize(
+    WidgetRef ref,
+    int eventId, {
+    required DateTime resizedTo,
+    required DateTime previousEnd,
+  }) async {
+    final db = ref.read(databaseProvider);
+    final row = await (db.select(
+      db.events,
+    )..where((e) => e.id.equals(eventId))).getSingleOrNull();
+    if (row == null || !_sameInstant(row.endDt, resizedTo)) return;
+    await ref.read(updateEventProvider)(
+      eventId,
+      EventsCompanion(
+        endDt: Value(previousEnd),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  static Future<void> _undoAllocationResize(
+    WidgetRef ref,
+    int allocationId, {
+    required DateTime startAt,
+    required DateTime resizedTo,
+    required DateTime previousEnd,
+  }) async {
+    final db = ref.read(databaseProvider);
+    final row = await (db.select(
+      db.taskAllocations,
+    )..where((a) => a.id.equals(allocationId))).getSingleOrNull();
+    if (row == null || !_sameInstant(row.endAt, resizedTo)) return;
+    await ref.read(rescheduleTaskAllocationProvider)(
+      id: allocationId,
+      startAt: startAt,
+      endAt: previousEnd,
+    );
   }
 
   /// Undo a drag only if the record still holds the interval this move wrote;
@@ -2194,6 +2343,7 @@ class _TimeGrid extends StatefulWidget {
     required this.onOpenTodo,
     required this.onSlot,
     required this.onDrop,
+    required this.onResize,
     this.showDayHead = true,
   });
 
@@ -2213,6 +2363,8 @@ class _TimeGrid extends StatefulWidget {
   final void Function(Todo todo, String? occurrence) onOpenTodo;
   final void Function(DateTime day, DateTime start, DateTime end) onSlot;
   final Future<void> Function(Object data, DateTime day, int minute) onDrop;
+  final Future<void> Function(_GridSegment segment, DateTime day, int endMin)
+  onResize;
 
   @override
   State<_TimeGrid> createState() => _TimeGridState();
@@ -2342,6 +2494,7 @@ class _TimeGridState extends State<_TimeGrid> {
                         onOpenTodo: widget.onOpenTodo,
                         onSlot: widget.onSlot,
                         onDrop: widget.onDrop,
+                        onResize: widget.onResize,
                       ),
                     ),
                 ],
@@ -2566,6 +2719,7 @@ class _DayColumn extends StatelessWidget {
     required this.onOpenTodo,
     required this.onSlot,
     required this.onDrop,
+    required this.onResize,
   });
 
   final DateTime day;
@@ -2580,6 +2734,8 @@ class _DayColumn extends StatelessWidget {
   final void Function(Todo todo, String? occurrence) onOpenTodo;
   final void Function(DateTime day, DateTime start, DateTime end) onSlot;
   final Future<void> Function(Object data, DateTime day, int minute) onDrop;
+  final Future<void> Function(_GridSegment segment, DateTime day, int endMin)
+  onResize;
 
   @override
   Widget build(BuildContext context) {
@@ -2764,7 +2920,29 @@ class _DayColumn extends StatelessWidget {
         }
       },
     );
-    if (!segment.canDrag) return block;
+    final resizable = segment.event == null ||
+        (segment.event!.rrule == null || segment.event!.rrule!.isEmpty);
+    final withHandle = resizable
+        ? Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(child: block),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 12,
+                child: _ResizeHandle(
+                  startMin: segment.startMin,
+                  endMin: segment.endMin,
+                  strings: strings,
+                  onCommit: (endMin) => onResize(segment, day, endMin),
+                ),
+              ),
+            ],
+          )
+        : block;
+    if (!segment.canDrag) return withHandle;
     final data = segment.event != null
         ? _EventDragData(event: segment.event!, fromDay: day)
         : _AllocationDragData(item: segment.allocation!, fromDay: day);
@@ -2775,7 +2953,7 @@ class _DayColumn extends StatelessWidget {
         color: segment.color,
         plan: segment.allocation != null,
       ),
-      child: block,
+      child: withHandle,
     );
   }
 
@@ -2961,6 +3139,104 @@ class _TimeBlock extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(R9Size.r5),
       child: body,
+    );
+  }
+}
+
+/// Bottom-edge resize grip. It previews the new end time in place, then hands
+/// the committed minute to the writer; the block's real height follows the
+/// record, not a local copy.
+class _ResizeHandle extends StatefulWidget {
+  const _ResizeHandle({
+    required this.startMin,
+    required this.endMin,
+    required this.strings,
+    required this.onCommit,
+  });
+
+  final int startMin;
+  final int endMin;
+  final R9CalendarStrings strings;
+  final ValueChanged<int> onCommit;
+
+  @override
+  State<_ResizeHandle> createState() => _ResizeHandleState();
+}
+
+class _ResizeHandleState extends State<_ResizeHandle> {
+  int? _preview;
+  double _dy = 0;
+
+  void _update(double dy) {
+    _dy += dy;
+    final delta = (_dy / _hourHeight * 60).round();
+    final next = _snap(
+      widget.endMin + delta,
+      15,
+    ).clamp(widget.startMin + 15, 24 * 60);
+    setState(() => _preview = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final preview = _preview;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: MouseRegion(
+            cursor: SystemMouseCursors.resizeUpDown,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragStart: (_) {
+                _dy = 0;
+                setState(() => _preview = widget.endMin);
+              },
+              onVerticalDragUpdate: (details) => _update(details.delta.dy),
+              onVerticalDragEnd: (_) {
+                final value = _preview;
+                setState(() => _preview = null);
+                if (value != null && value != widget.endMin) {
+                  widget.onCommit(value);
+                }
+              },
+              onVerticalDragCancel: () => setState(() => _preview = null),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                  height: 3,
+                  decoration: BoxDecoration(
+                    color: ds.line,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (preview != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 14,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: ds.surface,
+                  border: Border.all(color: ds.line),
+                  borderRadius: BorderRadius.circular(R9Size.r3),
+                ),
+                child: Text(
+                  widget.strings.timeRangeMinutes(widget.startMin, preview),
+                  style: R9Type.micro.copyWith(fontSize: 9.5, color: ds.ink2),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

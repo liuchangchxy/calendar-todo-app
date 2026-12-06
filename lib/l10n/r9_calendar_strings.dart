@@ -103,6 +103,11 @@ class R9CalendarStrings {
     'A repeating event cannot be dragged; edit the series time instead.',
   );
   String get moveFailed => _t('移动失败，请重试。', 'Could not move it. Try again.');
+  String get resizedUndo => _t('已调整结束时间', 'End time adjusted');
+  String get resizeTooShort => _t(
+    '结束时间至少要比开始晚 15 分钟。',
+    'The end must be at least 15 minutes after the start.',
+  );
   String get moved => _t('已移动', 'Moved');
   String get backToNow => _t('回到现在', 'Back to now');
 

@@ -111,4 +111,30 @@ void main() {
 
     expect(find.text('Personal'), findsWidgets);
   });
+  r9TestWidgets('a multi-day all-day event keeps its end day', (tester) async {
+    final day1 = DateTime(2026, 12, 10);
+    final day3 = DateTime(2026, 12, 12);
+    final db = await pumpR9App(
+      tester,
+      desktop: true,
+      initialQuery: {
+        'composer': 'event',
+        'allDay': 'true',
+        'summary': '团建',
+        'start': '${day1.millisecondsSinceEpoch}',
+        'end': '${day3.millisecondsSinceEpoch}',
+      },
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('创建日程').last);
+    await tester.pumpAndSettle();
+
+    final row = (await db.select(db.events).get()).single;
+    expect(row.isAllDay, isTrue);
+    expect(row.startDt, DateTime(2026, 12, 10));
+    // Exclusive midnight after the last day — the shape the editor and
+    // iCalendar import/export read back.
+    expect(row.endDt, DateTime(2026, 12, 13));
+  });
 }

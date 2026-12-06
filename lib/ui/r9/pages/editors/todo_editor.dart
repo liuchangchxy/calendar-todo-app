@@ -588,26 +588,32 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
   }
 
   Future<void> _pickDueDate() async {
+    // The product's own due picker (month grid + date-only/with-time), not a
+    // Material DatePicker followed by a second dialog (SPEC §12.4).
     final now = DateTime.now();
-    final initial = _due ?? DateTime(now.year, now.month, now.day, 9);
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-      locale: Localizations.localeOf(context),
+    final value = await showR9DuePicker(
+      context,
+      initial: R9DueValue(_due, _dueHasTime),
+      base: DateTime(now.year, now.month, now.day),
     );
-    if (picked == null || !mounted) return;
+    if (value == null || !mounted) return;
     setState(() {
-      _due = _dueHasTime
+      final date = value.date;
+      if (date == null) {
+        _due = null;
+        _dueHasTime = false;
+        return;
+      }
+      _due = value.hasTime
           ? DateTime(
-              picked.year,
-              picked.month,
-              picked.day,
+              date.year,
+              date.month,
+              date.day,
               _due?.hour ?? 9,
               _due?.minute ?? 0,
             )
-          : DateTime(picked.year, picked.month, picked.day);
+          : DateTime(date.year, date.month, date.day);
+      _dueHasTime = value.hasTime;
     });
   }
 

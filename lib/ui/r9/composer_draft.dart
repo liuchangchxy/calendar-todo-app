@@ -295,7 +295,11 @@ class R9ComposerNotifier extends Notifier<R9ComposerDraft?> {
                 rounded % 60,
               )
             : DateTime(date.year, date.month, date.day, 9));
-    final end = seed.end ?? start.add(const Duration(hours: 1));
+    final end =
+        seed.end ??
+        (seed.allDay
+            ? r9AddDays(r9Day(start), 1)
+            : start.add(const Duration(hours: 1)));
     return R9ComposerDraft(
       kind: seed.kind,
       origin: seed.origin,

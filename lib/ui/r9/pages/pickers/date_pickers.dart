@@ -814,9 +814,11 @@ class _EventTimePickerState extends State<_EventTimePicker> {
 
   int get _durationMinutes => _end.difference(_start).inMinutes;
 
-  /// Last day an all-day range covers. All-day ends are stored as 23:59 on the
-  /// final day, so the range always needs both a start and an end day.
-  DateTime get _allDayEnd => r9Day(_end);
+  /// Last day an all-day range covers. All-day ends are stored as the exclusive
+  /// midnight after the final day (the shape iCalendar and the event editor
+  /// use), so the final day is one minute before the end.
+  DateTime get _allDayEnd =>
+      r9Day(_end.subtract(const Duration(minutes: 1)));
 
   int get _allDayDays =>
       _allDayEnd.difference(r9Day(_start)).inDays.clamp(0, 3650);
@@ -827,13 +829,7 @@ class _EventTimePickerState extends State<_EventTimePicker> {
     setState(() {
       _start = DateTime(day.year, day.month, day.day, _start.hour, _start.minute);
       _end = _allDay
-          ? DateTime(
-              day.year,
-              day.month,
-              day.day,
-              23,
-              59,
-            ).add(Duration(days: dayCount))
+          ? r9Day(day).add(Duration(days: dayCount + 1))
           : _start.add(Duration(minutes: length));
       _month = day;
     });
@@ -844,7 +840,7 @@ class _EventTimePickerState extends State<_EventTimePicker> {
     setState(() {
       _allDay = value;
       _end = value
-          ? DateTime(_start.year, _start.month, _start.day, 23, 59)
+          ? r9Day(_start).add(const Duration(days: 1))
           : _start.add(const Duration(hours: 1));
     });
   }
@@ -925,13 +921,7 @@ class _EventTimePickerState extends State<_EventTimePicker> {
                       );
                       if (picked == null) return;
                       setState(() {
-                        _end = DateTime(
-                          picked.year,
-                          picked.month,
-                          picked.day,
-                          23,
-                          59,
-                        );
+                        _end = r9Day(picked).add(const Duration(days: 1));
                       });
                     },
                   ),

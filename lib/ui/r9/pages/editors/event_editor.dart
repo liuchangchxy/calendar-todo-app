@@ -366,26 +366,26 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
                 label: l.startDate,
                 value: '${l.monthDay(_displayStart)} ${l.weekday(_displayStart)}',
                 icon: Icons.event_outlined,
-                onTap: _pickStartDate,
+                onTap: _pickTimeRange,
               ),
               _EditorField(
                 label: l.endDate,
                 value: '${l.monthDay(_displayEnd)} ${l.weekday(_displayEnd)}',
                 icon: Icons.event_outlined,
-                onTap: _pickEndDate,
+                onTap: _pickTimeRange,
               ),
               if (!_allDay) ...[
                 _EditorField(
                   label: l.startTime,
                   value: l.clock(_start),
                   icon: Icons.schedule,
-                  onTap: _pickStartTime,
+                  onTap: _pickTimeRange,
                 ),
                 _EditorField(
                   label: l.endTime,
                   value: l.clock(_end),
                   icon: Icons.schedule,
-                  onTap: _pickEndTime,
+                  onTap: _pickTimeRange,
                 ),
               ],
               const SizedBox(height: 4),
@@ -507,104 +507,21 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
     );
   }
 
-  Future<void> _pickStartDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _displayStart,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-      locale: Localizations.localeOf(context),
+  /// One picker for the whole time range: date, start/end clock, all-day and
+  /// the end day. SPEC §12.4 rules out a DatePicker followed by a TimePicker.
+  Future<void> _pickTimeRange() async {
+    final value = await showR9EventTimePicker(
+      context,
+      start: _start,
+      end: _end,
+      allDay: _allDay,
+      base: DateTime.now(),
     );
-    if (picked == null || !mounted) return;
+    if (value == null || !mounted) return;
     setState(() {
-      final span = _end.isAfter(_start) ? _end.difference(_start) : null;
-      _start = _allDay
-          ? DateTime(picked.year, picked.month, picked.day)
-          : DateTime(
-              picked.year,
-              picked.month,
-              picked.day,
-              _start.hour,
-              _start.minute,
-            );
-      _end = _start.add(
-        span != null && span > Duration.zero
-            ? span
-            : (_allDay ? const Duration(days: 1) : const Duration(hours: 1)),
-      );
-    });
-  }
-
-  Future<void> _pickEndDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _displayEnd,
-      firstDate: _displayStart,
-      lastDate: DateTime(2100),
-      locale: Localizations.localeOf(context),
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      if (_allDay) {
-        final inclusive = DateTime(picked.year, picked.month, picked.day);
-        final startDay = DateTime(_start.year, _start.month, _start.day);
-        final effective = inclusive.isBefore(startDay) ? startDay : inclusive;
-        _end = effective.add(const Duration(days: 1));
-      } else {
-        final candidate = DateTime(
-          picked.year,
-          picked.month,
-          picked.day,
-          _end.hour,
-          _end.minute,
-        );
-        _end = candidate.isAfter(_start)
-            ? candidate
-            : _start.add(const Duration(hours: 1));
-      }
-    });
-  }
-
-  Future<void> _pickStartTime() async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_start),
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      final span = _end.isAfter(_start) ? _end.difference(_start) : null;
-      _start = DateTime(
-        _start.year,
-        _start.month,
-        _start.day,
-        picked.hour,
-        picked.minute,
-      );
-      _end = _start.add(
-        span != null && span > Duration.zero
-            ? span
-            : const Duration(hours: 1),
-      );
-    });
-  }
-
-  Future<void> _pickEndTime() async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_end),
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      final candidate = DateTime(
-        _end.year,
-        _end.month,
-        _end.day,
-        picked.hour,
-        picked.minute,
-      );
-      _end = candidate.isAfter(_start)
-          ? candidate
-          : _start.add(const Duration(hours: 1));
+      _allDay = value.allDay;
+      _start = value.start;
+      _end = value.end;
     });
   }
 
