@@ -429,7 +429,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
                 value: _due == null
                     ? l.noDue
                     : '${l.monthDay(_due!)} ${l.weekday(_due!)}',
-                icon: Icons.event_outlined,
+                icon: R9Icons.deadline,
                 mutedValue: _due == null,
                 onTap: _unknownLegacy ? null : _pickDueDate,
               ),
@@ -437,7 +437,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
                 _EditorField(
                   label: l.dueTime,
                   value: _dueHasTime ? l.clock(_due!) : l.dateOnly,
-                  icon: Icons.schedule,
+                  icon: R9Icons.deadline,
                   onTap: _unknownLegacy ? null : _pickDueTime,
                 ),
               const SizedBox(height: 8),
@@ -471,7 +471,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
                 value: _previewRule == null
                     ? l.repeatNever
                     : l.repeatSummary(_previewRule),
-                icon: Icons.repeat,
+                icon: R9Icons.repeat,
                 onTap: _repeatLocked ? _explainLockedRepeat : _pickRepeat,
               ),
               _EditorField(
@@ -479,7 +479,7 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
                 value: _reminders.isEmpty
                     ? l.noReminders
                     : l.reminderCount(_reminders.length),
-                icon: Icons.notifications_none,
+                icon: R9Icons.reminder,
                 mutedValue: _reminders.isEmpty,
                 onTap: () => _pickReminders(anchor),
               ),
@@ -504,9 +504,21 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
                   onChanged: (value) => setState(() => _priority = value),
                   options: [
                     R9SegmentedOption(0, l.priorityNone),
-                    R9SegmentedOption(1, l.priorityLow),
-                    R9SegmentedOption(2, l.priorityMedium),
-                    R9SegmentedOption(3, l.priorityHigh),
+                    R9SegmentedOption(
+                      1,
+                      l.priorityLow,
+                      tone: (c) => r9PriorityTone(c, 1),
+                    ),
+                    R9SegmentedOption(
+                      2,
+                      l.priorityMedium,
+                      tone: (c) => r9PriorityTone(c, 2),
+                    ),
+                    R9SegmentedOption(
+                      3,
+                      l.priorityHigh,
+                      tone: (c) => r9PriorityTone(c, 3),
+                    ),
                   ],
                 ),
               ),

@@ -5,6 +5,7 @@ import '../../../data/local/database/app_database.dart';
 import '../../../domain/providers/task_allocations_provider.dart';
 import '../../../l10n/r9_strings.dart';
 import '../data.dart';
+import '../feedback.dart';
 import '../format.dart';
 import '../primitives.dart';
 import '../state.dart';
@@ -175,14 +176,14 @@ Future<void> showArrangeSheet(
     if (context.mounted) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(r9s.arrangeFailed)));
+        ..showR9SnackBar(SnackBar(content: Text(r9s.arrangeFailed)));
     }
     return;
   }
   if (!context.mounted) return;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(
+    ..showR9SnackBar(
       SnackBar(
         content: Text(
           r9s.arranged(

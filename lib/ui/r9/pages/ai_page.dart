@@ -6,6 +6,7 @@ import '../../../domain/providers/ai_provider.dart';
 import '../../../domain/providers/feature_flags_provider.dart';
 import '../../../l10n/r9_strings.dart';
 import '../../../l10n/r9_ai_strings.dart';
+import '../feedback.dart';
 import '../primitives.dart';
 import '../state.dart';
 import '../tokens.dart';
@@ -89,7 +90,7 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
             orElse: () => result.record.items.first,
           )
           .text;
-      messenger.showSnackBar(
+      messenger.showR9SnackBar(
         SnackBar(
           content: Text(
             result.failed > 0 ? r9s.aiSomeFailed(first) : r9s.aiNothingApplied,
@@ -99,7 +100,7 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
       );
       return;
     }
-    messenger.showSnackBar(
+    messenger.showR9SnackBar(
       SnackBar(
         content: Text(r9s.aiApplied(result.applied, skipped)),
         behavior: SnackBarBehavior.floating,
@@ -116,7 +117,7 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
             orElse: () => result.record.items.first,
           )
           .text;
-      messenger.showSnackBar(
+      messenger.showR9SnackBar(
         SnackBar(
           content: Text(r9s.aiSomeFailed(first)),
           behavior: SnackBarBehavior.floating,
@@ -137,7 +138,7 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
     };
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
-      ..showSnackBar(
+      ..showR9SnackBar(
         SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
       );
   }

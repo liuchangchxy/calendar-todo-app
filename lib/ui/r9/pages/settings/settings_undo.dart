@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../l10n/r9_settings_strings.dart';
+import '../../feedback.dart';
 import '../../tokens.dart';
 import 'settings_common.dart';
 
@@ -53,11 +54,11 @@ void r9UndoToastOn(
 }) {
   messenger
     ..hideCurrentSnackBar()
-    ..showSnackBar(
+    ..showR9SnackBar(
       SnackBar(
         backgroundColor: ds.ink,
         behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 6),
+        duration: const Duration(seconds: 4),
         content: Text(
           message,
           style: R9Type.body.copyWith(color: ds.bg, fontSize: 12.5),
@@ -69,11 +70,11 @@ void r9UndoToastOn(
             final refusal = await undo();
             messenger
               ..hideCurrentSnackBar()
-              ..showSnackBar(
+              ..showR9SnackBar(
                 SnackBar(
                   backgroundColor: ds.ink,
                   behavior: SnackBarBehavior.floating,
-                  duration: const Duration(seconds: 5),
+                  duration: const Duration(seconds: 3),
                   content: Text(
                     refusal ?? success ?? s.undoDone,
                     style: R9Type.body.copyWith(color: ds.bg, fontSize: 12.5),

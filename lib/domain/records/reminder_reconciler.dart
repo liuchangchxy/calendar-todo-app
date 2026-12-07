@@ -328,10 +328,24 @@ final class ReminderReconciler {
     if (spec == null) return null;
     ensureTodoRecurrenceTimeZonesInitialized();
     final local = reference.toLocal();
-    final window = LocalDateWindow(
-      startInclusive: LocalDate(local.year, local.month, local.day),
-      endExclusive: LocalDate(local.year, local.month, local.day).addDays(1),
-    );
+    final day = LocalDate(local.year, local.month, local.day);
+    // The engine requires the window type to match the anchor: a DATE series
+    // takes civil days, a DATE-TIME series takes instants. Handing a timed
+    // series a LocalDateWindow throws "Window type must match the recurrence
+    // anchor", which used to leave every timed recurring reminder unscheduled.
+    final RecurrenceWindow window;
+    if (spec.anchor.valueType == RecurrenceValueType.date) {
+      window = LocalDateWindow(
+        startInclusive: day,
+        endExclusive: day.addDays(1),
+      );
+    } else {
+      final startOfDay = DateTime(local.year, local.month, local.day);
+      window = InstantWindow(
+        startInclusive: startOfDay.toUtc(),
+        endExclusive: startOfDay.add(const Duration(days: 1)).toUtc(),
+      );
+    }
     final matches = const RecurrenceEngine().expand(
       spec,
       window: window,

@@ -460,7 +460,7 @@ class _DuePickerState extends State<_DuePicker> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Row(
                 children: [
-                  Icon(Icons.schedule, size: 13, color: ds.faint),
+                  Icon(R9Icons.deadline, size: 13, color: ds.faint),
                   const SizedBox(width: 6),
                   R9Chip(
                     label: r9Clock(_time),
@@ -634,7 +634,7 @@ class _SchedulePickerState extends ConsumerState<_SchedulePicker> {
                 ),
                 R9Chip(
                   label: start == null ? r9s.start : r9Clock(start),
-                  icon: Icons.schedule,
+                  icon: R9Icons.event,
                   selected: start != null,
                   onTap: () async {
                     final picked = await showTimePicker(
@@ -910,7 +910,7 @@ class _EventTimePickerState extends State<_EventTimePicker> {
                   Text(' – ', style: R9Type.meta.copyWith(color: ds.faint)),
                   R9Chip(
                     label: '${r9Md(_allDayEnd)} ${r9WeekdayShort(_allDayEnd)}',
-                    icon: Icons.event_outlined,
+                    icon: R9Icons.event,
                     onTap: () async {
                       final picked = await showDatePicker(
                         context: context,
@@ -930,7 +930,7 @@ class _EventTimePickerState extends State<_EventTimePicker> {
                   const SizedBox(width: 6),
                   R9Chip(
                     label: r9Clock(_start),
-                    icon: Icons.schedule,
+                    icon: R9Icons.event,
                     onTap: () async {
                       final picked = await showTimePicker(
                         context: context,

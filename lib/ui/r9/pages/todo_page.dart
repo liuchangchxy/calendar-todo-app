@@ -12,6 +12,7 @@ import '../../../l10n/r9_calendar_strings.dart';
 import '../../../l10n/r9_strings.dart';
 import '../composer_draft.dart';
 import '../data.dart';
+import '../feedback.dart';
 import '../format.dart';
 import '../primitives.dart';
 import '../recent_done.dart';
@@ -43,6 +44,35 @@ class TodoPage extends ConsumerWidget {
         ref.watch(allActiveTaskAllocationsProvider).valueOrNull ??
         const <TaskAllocationCalendarItem>[];
     final recent = ref.watch(r9RecentDoneProvider);
+    final requiredData = [
+      pending,
+      completed,
+      unplanned,
+      ref.watch(actionTaskInstanceStatesProvider),
+      ref.watch(allActiveTaskAllocationsProvider),
+    ];
+    final loadError = requiredData.where((value) => value.hasError).firstOrNull;
+    if (loadError != null) {
+      return Center(
+        child: R9EmptyState(
+          title: r9s.dataLoadError,
+          body: r9s.localDataError(loadError.error!),
+          action: R9Button(
+            label: r9s.retry,
+            onPressed: () {
+              ref.invalidate(pendingTodosProvider);
+              ref.invalidate(completedTodosProvider);
+              ref.invalidate(unplannedTodosProvider);
+              ref.invalidate(actionTaskInstanceStatesProvider);
+              ref.invalidate(allActiveTaskAllocationsProvider);
+            },
+          ),
+        ),
+      );
+    }
+    if (requiredData.any((value) => value.isLoading && !value.hasValue)) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
     final stateMap = {
       for (final state in instanceStates)
@@ -134,6 +164,9 @@ class TodoPage extends ConsumerWidget {
         26,
       ),
       children: [
+        // A series with an unreadable rule used to disappear from every list
+        // without explanation; name it here and open the series to repair it.
+        const R9RecurrenceErrorBanner(),
         // Prototype order: head (tabs + count + actions) → rail → filter →
         // list. The rail owns the browse date, so it sits under the tabs.
         if (context.r9Desktop)
@@ -187,14 +220,7 @@ class TodoPage extends ConsumerWidget {
           if (workspace.todoMode == R9TodoMode.due)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: _rail(
-                context,
-                ref,
-                today,
-                workspace,
-                calendars,
-                stateMap,
-              ),
+              child: _rail(context, ref, today, workspace, calendars, stateMap),
             ),
           Expanded(
             child: Align(
@@ -271,7 +297,7 @@ class TodoPage extends ConsumerWidget {
           R9Button(
             label: '${r9s.toSchedule} $unscheduledCount',
             small: true,
-            icon: Icons.check_box_outlined,
+            icon: R9Icons.plan,
             onPressed: () => _openPlanning(context, ref),
           ),
         ],
@@ -365,10 +391,8 @@ class TodoPage extends ConsumerWidget {
           if (occurrence == null) continue;
           // A settled instance is not a pending deadline: the day strip must
           // count exactly the rows the due list will show.
-          final state = stateMap[r9TodoOccurrenceKey(
-            todo,
-            occurrence.occurrenceId,
-          )];
+          final state =
+              stateMap[r9TodoOccurrenceKey(todo, occurrence.occurrenceId)];
           if (r9InstanceSettled(state)) continue;
           count++;
         } else if (todo.dueDate != null && r9SameDay(todo.dueDate!, day)) {
@@ -452,9 +476,8 @@ class TodoPage extends ConsumerWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: InkWell(
-                onTap: () => ref
-                    .read(r9WorkspaceProvider.notifier)
-                    .resetRailToToday(),
+                onTap: () =>
+                    ref.read(r9WorkspaceProvider.notifier).resetRailToToday(),
                 borderRadius: BorderRadius.circular(R9Size.r3),
                 // mobile.js `.mrail-today`: a bare 32px text button under the
                 // strip — not a boxed ghost button.
@@ -922,12 +945,7 @@ class TodoPage extends ConsumerWidget {
               ),
         onDelete: rowOccurrenceId == null
             ? () => _delete(context, ref, todo)
-            : () => _skipInstance(
-                context,
-                ref,
-                todo,
-                rowOccurrenceId,
-              ),
+            : () => _skipInstance(context, ref, todo, rowOccurrenceId),
         deleteLabel: rowOccurrenceId == null
             ? r9s.deleteWholeSeries
             : r9s.skipThisOccurrence,
@@ -1076,24 +1094,14 @@ class TodoPage extends ConsumerWidget {
       final bt = _rowDue(b.$1, browse);
       final byDay = r9Day(at).compareTo(r9Day(bt));
       if (byDay != 0) return byDay;
-      final am = _rowHasTime(a.$1, browse) ? at : DateTime(
-        at.year,
-        at.month,
-        at.day,
-        23,
-        59,
-      );
-      final bm = _rowHasTime(b.$1, browse) ? bt : DateTime(
-        bt.year,
-        bt.month,
-        bt.day,
-        23,
-        59,
-      );
+      final am = _rowHasTime(a.$1, browse)
+          ? at
+          : DateTime(at.year, at.month, at.day, 23, 59);
+      final bm = _rowHasTime(b.$1, browse)
+          ? bt
+          : DateTime(bt.year, bt.month, bt.day, 23, 59);
       final byClock = am.compareTo(bm);
-      return byClock != 0
-          ? byClock
-          : b.$1.priority.compareTo(a.$1.priority);
+      return byClock != 0 ? byClock : b.$1.priority.compareTo(a.$1.priority);
     });
 
     final pinned = [
@@ -1175,14 +1183,10 @@ class TodoPage extends ConsumerWidget {
             // and made a DATE series look like it had a clock.
             occurrenceDue: occurrenceId == null
                 ? null
-                : r9OccurrenceDue(
-                    r9OccurrenceOn(todo, browse)!,
-                  ),
+                : r9OccurrenceDue(r9OccurrenceOn(todo, browse)!),
             occurrenceHasTime: occurrenceId == null
                 ? null
-                : r9OccurrenceHasTime(
-                    r9OccurrenceOn(todo, browse)!,
-                  ),
+                : r9OccurrenceHasTime(r9OccurrenceOn(todo, browse)!),
             done: false,
             compact: !context.r9Desktop,
             plannedAt: _plannedAt(
@@ -1211,12 +1215,7 @@ class TodoPage extends ConsumerWidget {
             ),
             onDelete: occurrenceId == null
                 ? () => _delete(context, ref, todo)
-                : () => _skipInstance(
-                    context,
-                    ref,
-                    todo,
-                    occurrenceId,
-                  ),
+                : () => _skipInstance(context, ref, todo, occurrenceId),
             deleteLabel: occurrenceId == null
                 ? r9s.deleteWholeSeries
                 : r9s.skipThisOccurrence,
@@ -1417,9 +1416,15 @@ class TodoPage extends ConsumerWidget {
     String? group,
     DateTime? surface,
   }) async {
-    final recent = ref.read(r9RecentDoneProvider.notifier);
+    // Capture the container and messenger before the first await: the toast
+    // outlives this page, and Undo must keep working after a tab switch.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final recent = container.read(r9RecentDoneProvider.notifier);
+    final surfaceDate = r9Day(surface ?? DateTime.now());
+    final surfaceGroup = group ?? _groupOf(todo);
     try {
-      await ref.read(toggleTodoProvider)(
+      await container.read(toggleTodoProvider)(
         id: todo.id,
         isCompleted: !done,
         occurrenceId: occurrenceId,
@@ -1428,14 +1433,13 @@ class TodoPage extends ConsumerWidget {
         recent.mark(
           todoId: todo.id,
           occurrence: occurrenceId,
-          surfaceDate: r9Day(surface ?? DateTime.now()),
-          group: group ?? _groupOf(todo),
+          surfaceDate: surfaceDate,
+          group: surfaceGroup,
         );
       } else {
         recent.drop(todo.id, occurrenceId);
       }
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger?.showR9SnackBar(
         SnackBar(
           content: Text(
             done
@@ -1445,7 +1449,7 @@ class TodoPage extends ConsumerWidget {
           action: SnackBarAction(
             label: r9s.undo,
             onPressed: () async {
-              await ref.read(toggleTodoProvider)(
+              await container.read(toggleTodoProvider)(
                 id: todo.id,
                 isCompleted: done,
                 occurrenceId: occurrenceId,
@@ -1455,8 +1459,8 @@ class TodoPage extends ConsumerWidget {
                 recent.mark(
                   todoId: todo.id,
                   occurrence: occurrenceId,
-                  surfaceDate: r9Day(surface ?? DateTime.now()),
-                  group: group ?? _groupOf(todo),
+                  surfaceDate: surfaceDate,
+                  group: surfaceGroup,
                 );
               } else {
                 recent.drop(todo.id, occurrenceId);
@@ -1467,11 +1471,7 @@ class TodoPage extends ConsumerWidget {
       );
     } catch (error) {
       debugPrint('r9 todo: completion failed: $error');
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(r9s.completionFailed)));
-      }
+      messenger?.showR9SnackBar(SnackBar(content: Text(r9s.completionFailed)));
     }
   }
 
@@ -1521,14 +1521,15 @@ class TodoPage extends ConsumerWidget {
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref, Todo todo) async {
-    await ref.read(deleteTodoProvider)(todo.id);
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    await container.read(deleteTodoProvider)(todo.id);
+    messenger?.showR9SnackBar(
       SnackBar(
         content: Text(r9s.movedToTrash(todo.summary)),
         action: SnackBarAction(
           label: r9s.undo,
-          onPressed: () => ref.read(restoreTodoProvider)(todo.id),
+          onPressed: () => container.read(restoreTodoProvider)(todo.id),
         ),
       ),
     );
@@ -1542,15 +1543,12 @@ class TodoPage extends ConsumerWidget {
     Todo todo,
     String occurrenceId,
   ) async {
-    final skip = ref.read(skipTodoInstanceProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final skip = container.read(skipTodoInstanceProvider);
     try {
-      await skip(
-        todoId: todo.id,
-        occurrenceId: occurrenceId,
-        skipped: true,
-      );
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      await skip(todoId: todo.id, occurrenceId: occurrenceId, skipped: true);
+      messenger?.showR9SnackBar(
         SnackBar(
           content: Text(r9s.skippedInstance(todo.summary)),
           action: SnackBarAction(
@@ -1565,11 +1563,7 @@ class TodoPage extends ConsumerWidget {
       );
     } catch (error) {
       debugPrint('r9 todo: skip instance failed: $error');
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(r9s.skipFailed)));
-      }
+      messenger?.showR9SnackBar(SnackBar(content: Text(r9s.skipFailed)));
     }
   }
 

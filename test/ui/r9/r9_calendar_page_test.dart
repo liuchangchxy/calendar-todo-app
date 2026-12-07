@@ -61,7 +61,7 @@ void main() {
     await tester.pumpAndSettle();
     await openCalendar(tester);
 
-    expect(find.text('This month standup'), findsWidgets);
+    expect(find.text('09:00 This month standup'), findsWidgets);
   });
 
   r9TestWidgets('the slot menu offers event, to-do and pick-existing', (

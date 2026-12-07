@@ -85,6 +85,9 @@ class R9Strings {
   String get localOnly => zh ? '仅本机' : 'On this device';
   String get synced => zh ? '已同步' : 'Synced';
   String get syncing => zh ? '同步中' : 'Syncing';
+  String get syncFailed => zh ? '同步失败' : 'Sync failed';
+  String get syncWaiting => zh ? '等待同步' : 'Waiting to sync';
+  String get newShortcut => zh ? '按 N 新建' : 'Press N to create';
   String get toggleTheme => zh ? '切换深浅主题' : 'Toggle light / dark';
   String get aiAssistant => zh ? 'AI 助手' : 'AI assistant';
   String get accountAndSync => zh ? '账号与同步' : 'Account & sync';
@@ -107,6 +110,10 @@ class R9Strings {
   String moreItems(int count) => zh ? '还有 $count 项' : '$count more';
 
   // ── Today ────────────────────────────────────────────────────────────────
+  String get dataLoadError => zh ? '数据暂时无法读取' : 'Data is unavailable';
+  String get recurrenceLoadError => zh
+      ? '部分重复待办无法展开，请打开待办检查重复设置'
+      : 'Some repeating tasks could not be expanded. Open them to check their repeat settings.';
   String get todayLoadError => zh ? '今天暂时读不出来' : 'Today is unavailable';
   String localDataError(Object error) =>
       zh ? '本地数据打开失败。$error' : 'Local data could not be opened. $error';
@@ -146,8 +153,7 @@ class R9Strings {
       zh ? '已恢复「$summary」' : 'Reopened “$summary”';
   String get completionFailed =>
       zh ? '完成状态没有写入，请重试' : 'Completion could not be saved. Retry.';
-  String get snoozedReminder =>
-      zh ? '已稍后提醒：1 小时后' : 'Snoozed for 1 hour';
+  String get snoozedReminder => zh ? '已稍后提醒：1 小时后' : 'Snoozed for 1 hour';
   String movedToTrash(String summary) =>
       zh ? '已移到回收站：$summary' : 'Moved to trash: $summary';
   String skippedInstance(String summary) =>

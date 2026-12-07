@@ -1112,13 +1112,62 @@ void main() {
     });
   });
 
-  test('a series reminder carries the occurrence it was scheduled for', () async {
-    // A weekly series due Mondays at 09:00; its reminder sits one hour before
-    // the occurrence the reconciler resolves from the due date.
+  test(
+    'a series reminder carries the occurrence it was scheduled for',
+    () async {
+      // A weekly series due Mondays at 09:00; its reminder sits one hour before
+      // the occurrence the reconciler resolves from the due date.
+      final spec = RecurrenceSpec.parse(
+        anchor: RecurrenceAnchor(
+          source: RecurrenceAnchorSource.due,
+          value: LocalDate(2026, 6, 8),
+        ),
+        timeZone: 'UTC',
+        rrule: 'FREQ=WEEKLY;BYDAY=MO',
+      );
+      final id = await RecordScope.run(
+        db,
+        (tx) => TodoWriter.create(
+          db,
+          tx,
+          TodosCompanion.insert(
+            calendarId: calId,
+            summary: 'Weekly series',
+            dueDate: Value(DateTime(2026, 6, 8, 9)),
+            rrule: Value(spec.rule.canonical),
+          ),
+          recurrenceSpec: spec,
+        ),
+      );
+      final reminderId = await RecordScope.run(
+        db,
+        (tx) => ReminderWriter.add(
+          db,
+          tx,
+          parentType: 'todo',
+          parentId: id,
+          triggerTime: DateTime(2026, 6, 8, 8),
+        ),
+      );
+
+      await reconciler.reconcileAll();
+
+      final scheduled = schedules.lastWhere((r) => r.id == reminderId);
+      expect(scheduled.triggerTime, DateTime(2026, 6, 8, 8));
+      // The occurrence identity is what the notification action needs (§20.1):
+      // without it "Mark Complete" cannot address this one instance.
+      expect(occurrenceIds.last, 'v2:DATE:2026-06-08');
+    },
+  );
+
+  test('a timed series reminder carries its instance too', () async {
+    // A DATE-TIME series must be expanded through an InstantWindow. Asking the
+    // engine for a LocalDateWindow throws "Window type must match the
+    // recurrence anchor", which left timed series reminders unscheduled.
     final spec = RecurrenceSpec.parse(
       anchor: RecurrenceAnchor(
         source: RecurrenceAnchorSource.due,
-        value: LocalDate(2026, 6, 8),
+        value: LocalDateTime(2026, 6, 8, 9, 0, 0),
       ),
       timeZone: 'UTC',
       rrule: 'FREQ=WEEKLY;BYDAY=MO',
@@ -1130,7 +1179,7 @@ void main() {
         tx,
         TodosCompanion.insert(
           calendarId: calId,
-          summary: 'Weekly series',
+          summary: 'Timed weekly series',
           dueDate: Value(DateTime(2026, 6, 8, 9)),
           rrule: Value(spec.rule.canonical),
         ),
@@ -1152,8 +1201,6 @@ void main() {
 
     final scheduled = schedules.lastWhere((r) => r.id == reminderId);
     expect(scheduled.triggerTime, DateTime(2026, 6, 8, 8));
-    // The occurrence identity is what the notification action needs (§20.1):
-    // without it "Mark Complete" cannot address this one instance.
-    expect(occurrenceIds.last, 'v2:DATE:2026-06-08');
+    expect(occurrenceIds.last, 'v1:DT:2026-06-08T09:00:00@UTC');
   });
 }

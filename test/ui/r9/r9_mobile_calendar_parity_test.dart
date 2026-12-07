@@ -29,10 +29,16 @@ void main() {
     // cells, while the desktop table prints 周一…周日 as a seven-cell row.
     expect(find.text('一'), findsOneWidget);
     expect(find.text('六'), findsOneWidget);
-    // The desktop column header is gone: the only long weekday left is the
-    // agenda header's one label for the selected day (mobile.js `.m-day-head`).
-    expect(find.text('周二'), findsNothing);
-    expect(find.text('周日'), findsNothing);
+    // The desktop column header is gone: at most one long weekday survives,
+    // the agenda header's label for the browsed day (mobile.js `.m-day-head`).
+    // Counting instead of naming a fixed day keeps this independent of what
+    // weekday the suite happens to run on.
+    const longWeekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    final headerLabels = longWeekdays.fold<int>(
+      0,
+      (sum, label) => sum + find.text(label).evaluate().length,
+    );
+    expect(headerLabels, lessThanOrEqualTo(1));
     expect(tester.takeException(), isNull);
   });
 
@@ -98,7 +104,7 @@ void eventDetailParity() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('月').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('设计评审').first);
+    await tester.tap(find.text('10:00 设计评审').first);
     // The detail panel resolves its event asynchronously; a single settle can
     // return before the future completes and before the panel is mounted.
     await tester.pump(const Duration(milliseconds: 400));

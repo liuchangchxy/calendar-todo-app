@@ -19,6 +19,7 @@ import '../../../domain/providers/todos_provider.dart';
 import '../../../domain/records/todo_occurrence.dart';
 import '../../../l10n/r9_editor_strings.dart';
 import '../data.dart';
+import '../feedback.dart';
 import '../format.dart';
 import '../primitives.dart';
 import '../state.dart';
@@ -127,7 +128,7 @@ class _DetailHeader extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.repeat, size: 10, color: ds.faint),
+          Icon(R9Icons.repeat, size: 10, color: ds.faint),
           const SizedBox(width: 3),
           Text(
             badge!,
@@ -378,23 +379,17 @@ class _TodoDetailBody extends ConsumerWidget {
     final hasTime = occurrence != null
         ? r9OccurrenceHasTime(occurrence)
         : r9TodoHasTime(todo);
-    final overdue = _isOverdue(
-      due,
-      hasTime,
-      today,
-      done || skipped,
-      cancelled,
-    );
+    final overdue = _isOverdue(due, hasTime, today, done || skipped, cancelled);
     final recurring = r9TodoRecurring(todo);
     final shownRule = todo.recurrenceRule ?? todo.rrule;
     // detail.js `scopeThis`: an occurrence is opened from one instance, so the
     // series-owned fields (title, due, priority, tags, attachments, repeat,
     // calendar, notes) are read-only and the plan list shows only this date.
     final scopeThis = occurrenceId != null;
-    final occurrenceDay =
-        scopeThis ? l.occurrenceDay(occurrenceId!) : null;
-    final occurrenceDate =
-        scopeThis ? _occurrenceDateFromId(occurrenceId!) : null;
+    final occurrenceDay = scopeThis ? l.occurrenceDay(occurrenceId!) : null;
+    final occurrenceDate = scopeThis
+        ? _occurrenceDateFromId(occurrenceId!)
+        : null;
     // detail.js `.dp-sub`: a series entry says 整个系列, an occurrence names its
     // date, a plain to-do prints its deadline; a subtask appends
     // `· 属于「parent」`.
@@ -464,7 +459,9 @@ class _TodoDetailBody extends ConsumerWidget {
                                       ? R9Type.detailTitleMobile
                                       : R9Type.detailTitle)
                                   .copyWith(
-                                    color: done || cancelled ? ds.faint : ds.ink,
+                                    color: done || cancelled
+                                        ? ds.faint
+                                        : ds.ink,
                                     decoration: done
                                         ? TextDecoration.lineThrough
                                         : null,
@@ -508,10 +505,7 @@ class _TodoDetailBody extends ConsumerWidget {
               // under the title's text, not under its left edge. On the phone
               // `.dp-sub.padl0` drops the indent (the title has no glyph).
               Padding(
-                padding: EdgeInsets.only(
-                  top: 6,
-                  left: mobile ? 0 : 32,
-                ),
+                padding: EdgeInsets.only(top: 6, left: mobile ? 0 : 32),
                 child: Text(
                   parentTitle == null
                       ? subLine
@@ -544,7 +538,7 @@ class _TodoDetailBody extends ConsumerWidget {
               _DetailField(
                 label: l.due,
                 value: due == null ? l.noDue : l.detailDeadline(due, hasTime),
-                icon: Icons.schedule,
+                icon: R9Icons.deadline,
                 // detail.js `dueLine`: a real due date is warm (`.tx-warn`);
                 // only an overdue one turns red (`.tx-err`).
                 valueColor: due == null
@@ -575,20 +569,18 @@ class _TodoDetailBody extends ConsumerWidget {
                     : (plans.isEmpty
                           ? l.unscheduled
                           : l.planSegments(plans.length)),
-                icon: Icons.check_box_outlined,
+                icon: R9Icons.plan,
                 mutedValue: plans.isEmpty,
                 onTap: () => _arrange(context, ref, due: due),
               ),
               _DetailField(
                 label: l.repeat,
                 value: recurring ? l.repeatSummary(shownRule) : l.repeatNever,
-                icon: Icons.repeat,
+                icon: R9Icons.repeat,
                 mutedValue: !recurring,
                 onTap: scopeThis
-                    ? () => _showSnack(
-                        context,
-                        l.seriesFieldLockedFor(l.repeat),
-                      )
+                    ? () =>
+                          _showSnack(context, l.seriesFieldLockedFor(l.repeat))
                     : () => _edit(context, ref),
               ),
               _DetailField(
@@ -596,7 +588,7 @@ class _TodoDetailBody extends ConsumerWidget {
                 value: reminders.isEmpty
                     ? l.noReminders
                     : _reminderLine(l, reminders, today),
-                icon: Icons.notifications_none,
+                icon: R9Icons.reminder,
                 mutedValue: reminders.isEmpty,
                 onTap: scopeThis
                     ? () => _showSnack(
@@ -625,7 +617,8 @@ class _TodoDetailBody extends ConsumerWidget {
               // On an occurrence the segments are disabled (`scopeThis`).
               Container(
                 constraints: BoxConstraints(
-                  minHeight: MediaQuery.sizeOf(context).width <
+                  minHeight:
+                      MediaQuery.sizeOf(context).width <
                           R9Size.desktopBreakpoint
                       ? 52
                       : 48,
@@ -639,12 +632,9 @@ class _TodoDetailBody extends ConsumerWidget {
                     final label = Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        // `.field .fk` leads with the `alert` triangle.
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          size: 12,
-                          color: ds.faint,
-                        ),
+                        // The priority field leads with the shared flag, the
+                        // same glyph a row and the composer use.
+                        Icon(R9Icons.priority, size: 12, color: ds.faint),
                         const SizedBox(width: 6),
                         Text(
                           l.priority,
@@ -659,9 +649,21 @@ class _TodoDetailBody extends ConsumerWidget {
                       onChanged: (value) => _setPriority(context, ref, value),
                       options: [
                         R9SegmentedOption(0, l.priorityNone),
-                        R9SegmentedOption(1, l.priorityLow),
-                        R9SegmentedOption(2, l.priorityMedium),
-                        R9SegmentedOption(3, l.priorityHigh),
+                        R9SegmentedOption(
+                          1,
+                          l.priorityLow,
+                          tone: (c) => r9PriorityTone(c, 1),
+                        ),
+                        R9SegmentedOption(
+                          2,
+                          l.priorityMedium,
+                          tone: (c) => r9PriorityTone(c, 2),
+                        ),
+                        R9SegmentedOption(
+                          3,
+                          l.priorityHigh,
+                          tone: (c) => r9PriorityTone(c, 3),
+                        ),
                       ],
                     );
                     // A narrow phone pane cannot fit the label and four
@@ -708,10 +710,8 @@ class _TodoDetailBody extends ConsumerWidget {
                 action: R9TextAction(
                   label: l.tagHeadAction(tags.isNotEmpty),
                   onPressed: scopeThis
-                      ? () => _showSnack(
-                          context,
-                          l.seriesFieldLockedFor(l.tags),
-                        )
+                      ? () =>
+                            _showSnack(context, l.seriesFieldLockedFor(l.tags))
                       : () => _editTags(context, ref, tags),
                 ),
               ),
@@ -719,7 +719,9 @@ class _TodoDetailBody extends ConsumerWidget {
                 tags: tags,
                 l: l,
                 mobile: mobile,
-                onRemove: scopeThis ? null : (tag) => _removeTag(context, ref, tag),
+                onRemove: scopeThis
+                    ? null
+                    : (tag) => _removeTag(context, ref, tag),
               ),
               // The prototype lists every plan segment with its own cancel;
               // a count alone left users unable to release a slot they no
@@ -797,11 +799,7 @@ class _TodoDetailBody extends ConsumerWidget {
                   ],
                 ),
               ),
-              _SubtasksSection(
-                parent: todo,
-                l: l,
-                calendars: calendars,
-              ),
+              _SubtasksSection(parent: todo, l: l, calendars: calendars),
               R9SectionHead(
                 label: l.attachments,
                 action: R9TextAction(
@@ -870,8 +868,7 @@ class _TodoDetailBody extends ConsumerWidget {
               ? null
               : () => ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
           // detail.js `.dp-foot .scope` uses the short day: `完成只作用于 12/6`.
-          scopeNote:
-              occurrenceId == null || occurrenceDate == null
+          scopeNote: occurrenceId == null || occurrenceDate == null
               ? null
               : l.completionOnlyThis(l.monthDayShort(occurrenceDate)),
           strings: l,
@@ -1211,11 +1208,7 @@ class _TodoDetailBody extends ConsumerWidget {
                               ),
                               child: Row(
                                 children: [
-                                  Icon(
-                                    Icons.schedule,
-                                    size: 14,
-                                    color: ds.muted,
-                                  ),
+                                  Icon(R9Icons.plan, size: 14, color: ds.muted),
                                   const SizedBox(width: 9),
                                   Expanded(
                                     child: Column(
@@ -1436,6 +1429,7 @@ class _TodoDetailBody extends ConsumerWidget {
     TaskAllocation plan,
   ) async {
     final l = R9EditorStrings.of(context);
+    final restore = ref.read(restoreTaskAllocationProvider);
     try {
       await ref.read(cancelTaskAllocationProvider)(plan.id);
       if (!context.mounted) return;
@@ -1445,7 +1439,7 @@ class _TodoDetailBody extends ConsumerWidget {
         context,
         l.planCancelled,
         l.undo,
-        () => unawaited(ref.read(restoreTaskAllocationProvider)(plan.id)),
+        () => unawaited(restore(plan.id)),
       );
     } catch (error) {
       debugPrint('r9 detail: cancel plan failed: $error');
@@ -1482,11 +1476,7 @@ class _TodoDetailBody extends ConsumerWidget {
     final l = R9EditorStrings.of(context);
     final skip = ref.read(skipTodoInstanceProvider);
     try {
-      await skip(
-        todoId: todo.id,
-        occurrenceId: occurrenceId,
-        skipped: true,
-      );
+      await skip(todoId: todo.id, occurrenceId: occurrenceId, skipped: true);
       if (!context.mounted) return;
       ref.read(r9WorkspaceProvider.notifier).closeDetail();
       _showUndoSnack(
@@ -1494,11 +1484,7 @@ class _TodoDetailBody extends ConsumerWidget {
         l.skippedThisOccurrence(todo.summary),
         l.undo,
         () => unawaited(
-          skip(
-            todoId: todo.id,
-            occurrenceId: occurrenceId,
-            skipped: false,
-          ),
+          skip(todoId: todo.id, occurrenceId: occurrenceId, skipped: false),
         ),
       );
     } catch (error) {
@@ -1513,6 +1499,7 @@ class _TodoDetailBody extends ConsumerWidget {
       _showSnack(context, l.seriesFieldLocked);
       return;
     }
+    final addTag = ref.read(addTagToTodoProvider);
     try {
       await ref.read(removeTagFromTodoProvider)(todoId: todo.id, tagId: tag.id);
       if (!context.mounted) return;
@@ -1520,9 +1507,7 @@ class _TodoDetailBody extends ConsumerWidget {
         context,
         l.tagRemoved,
         l.undo,
-        () => unawaited(
-          ref.read(addTagToTodoProvider)(todoId: todo.id, tagId: tag.id),
-        ),
+        () => unawaited(addTag(todoId: todo.id, tagId: tag.id)),
       );
     } catch (error) {
       debugPrint('r9 detail: remove todo tag failed: $error');
@@ -1613,7 +1598,7 @@ class _TodoDetailFooter extends StatelessWidget {
     );
     final arrange = R9Button(
       label: strings.arrange,
-      icon: Icons.check_box_outlined,
+      icon: R9Icons.plan,
       height: height,
       onPressed: onArrange,
     );
@@ -1636,10 +1621,7 @@ class _TodoDetailFooter extends StatelessWidget {
         if (onViewSeries != null)
           PopupMenuItem(value: 'series', child: Text(strings.viewSeries)),
         if (isOccurrence)
-          PopupMenuItem(
-            value: 'skip',
-            child: Text(strings.skipThisOccurrence),
-          ),
+          PopupMenuItem(value: 'skip', child: Text(strings.skipThisOccurrence)),
         PopupMenuItem(value: 'edit', child: Text(strings.edit)),
         PopupMenuItem(
           value: 'trash',
@@ -1756,7 +1738,7 @@ class _EventDetailFooter extends StatelessWidget {
     final ds = context.r9;
     final changeTime = R9Button(
       label: strings.changeTime,
-      icon: Icons.event_outlined,
+      icon: R9Icons.event,
       // `.m-scroll>.dp-foot .btn` lifts the phone action to 44px.
       height: mobile ? 44 : null,
       onPressed: onChangeTime,
@@ -1794,9 +1776,7 @@ class _EventDetailFooter extends StatelessWidget {
         PopupMenuItem(value: 'more', child: Text(strings.editMoreFields)),
         PopupMenuItem(
           value: 'delete',
-          child: Text(
-            recurring ? strings.deleteSeries : strings.moveToTrash,
-          ),
+          child: Text(recurring ? strings.deleteSeries : strings.moveToTrash),
         ),
       ],
     );
@@ -1848,9 +1828,7 @@ class _EventDetailFooter extends StatelessWidget {
             children: [
               Align(alignment: Alignment.centerRight, child: scope),
               const SizedBox(height: 6),
-              Row(
-                children: [...actions, const Spacer(), menu],
-              ),
+              Row(children: [...actions, const Spacer(), menu]),
             ],
           );
         },
@@ -2048,9 +2026,7 @@ class _EventDetailBody extends ConsumerWidget {
                   l.detailSubEvent(
                     start,
                     today,
-                    event.isAllDay
-                        ? l.allDay
-                        : r9DurationText(start, end),
+                    event.isAllDay ? l.allDay : r9DurationText(start, end),
                   ),
                   style: R9Type.meta.copyWith(fontSize: 11.5, color: ds.muted),
                 ),
@@ -2061,7 +2037,9 @@ class _EventDetailBody extends ConsumerWidget {
               if (recurring)
                 _ScopeLine(
                   badge: l.repeatSummary(event.rrule),
-                  text: isOccurrence ? l.occurrenceDateLine(l.monthDay(start)) : null,
+                  text: isOccurrence
+                      ? l.occurrenceDateLine(l.monthDay(start))
+                      : null,
                 ),
               // SPEC §12.4: the same Event Time Picker used by the composer —
               // never a Material DatePicker followed by a second TimePicker.
@@ -2072,7 +2050,7 @@ class _EventDetailBody extends ConsumerWidget {
                 value: event.isAllDay
                     ? l.monthDay(start)
                     : '${l.monthDay(start)} ${l.clock(start)}',
-                icon: Icons.event_outlined,
+                icon: R9Icons.event,
                 onTap: isOccurrence
                     ? () => _showSnack(context, l.seriesFieldLocked)
                     : () => _changeTime(context, ref),
@@ -2082,7 +2060,7 @@ class _EventDetailBody extends ConsumerWidget {
                 value: event.isAllDay
                     ? l.monthDay(end)
                     : '${l.monthDay(end)} ${l.clock(end)}',
-                icon: Icons.schedule,
+                icon: R9Icons.event,
                 onTap: isOccurrence
                     ? () => _showSnack(context, l.seriesFieldLocked)
                     : () => _changeTime(context, ref),
@@ -2092,7 +2070,8 @@ class _EventDetailBody extends ConsumerWidget {
               // above it, not a separate padded block.
               Container(
                 constraints: BoxConstraints(
-                  minHeight: MediaQuery.sizeOf(context).width <
+                  minHeight:
+                      MediaQuery.sizeOf(context).width <
                           R9Size.desktopBreakpoint
                       ? 52
                       : 48,
@@ -2122,7 +2101,7 @@ class _EventDetailBody extends ConsumerWidget {
               _DetailField(
                 label: l.repeat,
                 value: recurring ? l.repeatSummary(event.rrule) : l.repeatNever,
-                icon: Icons.repeat,
+                icon: R9Icons.repeat,
                 mutedValue: !recurring,
                 onTap: isOccurrence
                     ? () => _showSnack(context, l.seriesFieldLocked)
@@ -2133,7 +2112,7 @@ class _EventDetailBody extends ConsumerWidget {
                 value: reminders.isEmpty
                     ? l.noReminders
                     : _reminderLine(l, reminders, today),
-                icon: Icons.notifications_none,
+                icon: R9Icons.reminder,
                 mutedValue: reminders.isEmpty,
                 // detail.js keeps the reminder editor reachable on an occurrence
                 // (reminders hang on the series; the editor states that).
@@ -2434,6 +2413,7 @@ class _EventDetailBody extends ConsumerWidget {
 
   Future<void> _removeTag(BuildContext context, WidgetRef ref, Tag tag) async {
     final l = R9EditorStrings.of(context);
+    final addTag = ref.read(addTagToEventProvider);
     try {
       await ref.read(removeTagFromEventProvider)(
         eventId: event.drifId,
@@ -2444,9 +2424,7 @@ class _EventDetailBody extends ConsumerWidget {
         context,
         l.tagRemoved,
         l.undo,
-        () => unawaited(
-          ref.read(addTagToEventProvider)(eventId: event.drifId, tagId: tag.id),
-        ),
+        () => unawaited(addTag(eventId: event.drifId, tagId: tag.id)),
       );
     } catch (error) {
       debugPrint('r9 detail: remove event tag failed: $error');
@@ -2477,11 +2455,9 @@ class _EventDetailBody extends ConsumerWidget {
   ) async {
     final l = R9EditorStrings.of(context);
     final include = ref.read(includeEventOccurrenceProvider);
+    final exclude = ref.read(excludeEventOccurrenceProvider);
     try {
-      await ref.read(excludeEventOccurrenceProvider)(
-        id: event.drifId,
-        occurrenceStart: start,
-      );
+      await exclude(id: event.drifId, occurrenceStart: start);
       if (!context.mounted) return;
       ref.read(r9WorkspaceProvider.notifier).closeDetail();
       _showUndoSnack(
@@ -2553,8 +2529,9 @@ class _DetailField extends StatelessWidget {
       valueTag: valueTag,
       valueTagColor: valueTagColor,
       // `.m-scroll>.dp-body .field{min-height:52px}`.
-      minHeight:
-          MediaQuery.sizeOf(context).width < R9Size.desktopBreakpoint ? 52 : 48,
+      minHeight: MediaQuery.sizeOf(context).width < R9Size.desktopBreakpoint
+          ? 52
+          : 48,
       trailing: onTap == null
           ? null
           : Icon(Icons.chevron_right, size: 14, color: ds.faint),
@@ -2592,7 +2569,7 @@ class _ScopeLine extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.repeat, size: 10, color: ds.faint),
+                Icon(R9Icons.repeat, size: 10, color: ds.faint),
                 const SizedBox(width: 3),
                 Text(
                   badge,
@@ -2653,7 +2630,7 @@ class _DetailNoteBar extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 3),
-            child: Icon(Icons.repeat, size: 11, color: color),
+            child: Icon(R9Icons.repeat, size: 11, color: color),
           ),
           const SizedBox(width: 6),
           Expanded(
@@ -2987,7 +2964,7 @@ String _reminderLine(
 void _showSnack(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+    ..showR9SnackBar(SnackBar(content: Text(message)));
 }
 
 void _showUndoSnack(
@@ -2998,7 +2975,7 @@ void _showUndoSnack(
 ) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(
+    ..showR9SnackBar(
       SnackBar(
         content: Text(message),
         action: SnackBarAction(label: undoLabel, onPressed: onUndo),
@@ -3029,14 +3006,14 @@ Future<void> _addSubtask(
     if (context.mounted) {
       ScaffoldMessenger.maybeOf(context)
         ?..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(l.subtaskAdded(trimmed))));
+        ..showR9SnackBar(SnackBar(content: Text(l.subtaskAdded(trimmed))));
     }
   } catch (error) {
     debugPrint('r9 detail: create subtask failed: $error');
     if (context.mounted) {
       ScaffoldMessenger.maybeOf(context)
         ?..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(l.saveFailed)));
+        ..showR9SnackBar(SnackBar(content: Text(l.saveFailed)));
     }
   }
 }
@@ -3061,7 +3038,7 @@ Future<void> _removeSubtask(
     if (context.mounted) {
       ScaffoldMessenger.maybeOf(context)
         ?..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(l.saveFailed)));
+        ..showR9SnackBar(SnackBar(content: Text(l.saveFailed)));
     }
   }
 }

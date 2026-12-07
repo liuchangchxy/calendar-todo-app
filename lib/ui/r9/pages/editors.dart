@@ -27,6 +27,7 @@ import '../../../domain/services/attachment_service.dart';
 import '../../../domain/utils/due_semantics.dart';
 import '../../../l10n/r9_editor_strings.dart';
 import '../data.dart';
+import '../feedback.dart';
 import '../primitives.dart';
 import 'pickers/date_pickers.dart';
 import '../tokens.dart';
@@ -570,5 +571,5 @@ class _EmptyHint extends StatelessWidget {
 void _showSnack(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+    ..showR9SnackBar(SnackBar(content: Text(message)));
 }

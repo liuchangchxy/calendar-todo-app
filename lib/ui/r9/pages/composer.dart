@@ -20,6 +20,7 @@ import '../../../l10n/r9_editor_strings.dart';
 import '../../../l10n/r9_strings.dart';
 import '../composer_draft.dart';
 import '../data.dart';
+import '../feedback.dart';
 import '../format.dart';
 import '../primitives.dart';
 import '../state.dart';
@@ -400,7 +401,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       chips.add(
         R9Chip(
           label: dueLabel == null ? r9s.setDue : r9s.dueChip(dueLabel),
-          icon: Icons.event_outlined,
+          icon: R9Icons.deadline,
           selected: due != null,
           onTap: () => _pickDue(context, draft),
         ),
@@ -413,7 +414,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
               : r9s.planChip(
                   '${r9RelativeDay(plan, r9Day(DateTime.now()))} ${r9Clock(plan)}',
                 ),
-          icon: Icons.check_box_outlined,
+          icon: R9Icons.plan,
           selected: plan != null,
           onTap: () => _pickPlan(context, draft),
         ),
@@ -432,12 +433,17 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
           ],
           child: R9Chip(
             // composer.js `draftChips`: the chip always names the current level —
-            // `无优先级` / `低` / `中` / `高` — and draws the `alert` triangle.
+            // `无优先级` / `低` / `中` / `高` — and wears the shared flag glyph.
             label: draft.priority == 0
                 ? r9s.noPriority
                 : r9PriorityLabel(draft.priority),
-            icon: Icons.warning_amber_rounded,
-            selected: draft.priority > 0,
+            icon: R9Icons.priority,
+            selected: draft.priority == 1,
+            tone: draft.priority >= 3
+                ? R9ChipTone.danger
+                : draft.priority == 2
+                ? R9ChipTone.warn
+                : null,
           ),
         ),
       );
@@ -446,7 +452,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
           label: draft.repeatRule == null
               ? r9s.setRepeat
               : r9RepeatLabel(draft.repeatRule),
-          icon: Icons.repeat,
+          icon: R9Icons.repeat,
           selected: draft.repeatRule != null,
           onTap: () => _pickRepeat(context, draft),
         ),
@@ -474,7 +480,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       chips.add(
         R9Chip(
           label: timeLabel,
-          icon: Icons.schedule,
+          icon: R9Icons.event,
           selected: true,
           onTap: () => _pickEventTime(context, draft),
         ),
@@ -494,7 +500,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
           label: draft.repeatRule == null
               ? r9s.setRepeat
               : r9RepeatLabel(draft.repeatRule),
-          icon: Icons.repeat,
+          icon: R9Icons.repeat,
           selected: draft.repeatRule != null,
           onTap: () => _pickRepeat(context, draft),
         ),
@@ -516,7 +522,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
         label: draft.reminders.isEmpty
             ? r9s.setReminders
             : r9s.reminderCount(draft.reminders.length),
-        icon: Icons.notifications_none,
+        icon: R9Icons.reminder,
         selected: draft.reminders.isNotEmpty,
         onTap: () => _pickReminders(context, draft),
       ),
@@ -636,8 +642,9 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
           if (draft.isTodo)
             _moreRow(
               context,
-              // `moreRows` draws the triangle `alert` glyph, not the flag.
-              icon: Icons.warning_amber_rounded,
+              // `moreRows` draws the shared flag glyph so priority reads the
+              // same here as it does in a list row or the detail pane.
+              icon: R9Icons.priority,
               label: r9s.priority,
               // `.seg-mini`: 24px segments at 11px, no thumb shadow.
               child: R9Segmented<int>(
@@ -647,9 +654,21 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
                     _notifier.update((d) => d.copyWith(priority: value)),
                 options: [
                   R9SegmentedOption(0, r9s.none),
-                  R9SegmentedOption(1, r9s.low),
-                  R9SegmentedOption(2, r9s.medium),
-                  R9SegmentedOption(3, r9s.high),
+                  R9SegmentedOption(
+                    1,
+                    r9s.low,
+                    tone: (c) => r9PriorityTone(c, 1),
+                  ),
+                  R9SegmentedOption(
+                    2,
+                    r9s.medium,
+                    tone: (c) => r9PriorityTone(c, 2),
+                  ),
+                  R9SegmentedOption(
+                    3,
+                    r9s.high,
+                    tone: (c) => r9PriorityTone(c, 3),
+                  ),
                 ],
               ),
             ),
@@ -1391,7 +1410,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
   void _toast(BuildContext context, String message, {SnackBarAction? action}) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
+    messenger?.showR9SnackBar(
       SnackBar(
         content: Text(message),
         action: action,

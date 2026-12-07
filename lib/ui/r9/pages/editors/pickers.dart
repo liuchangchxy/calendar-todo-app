@@ -579,7 +579,7 @@ class _RepeatDialogState extends State<_RepeatDialog> {
                       value: _until == null
                           ? l.notSet
                           : l.monthDayYear(_until!),
-                      icon: Icons.event_outlined,
+                      icon: Icons.calendar_today_outlined,
                       onTap: _locked
                           ? null
                           : () async {
@@ -835,7 +835,7 @@ class _ReminderDialogState extends State<_ReminderDialog> {
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.notifications_none, size: 15, color: ds.muted),
+                            Icon(R9Icons.reminder, size: 15, color: ds.muted),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -889,7 +889,7 @@ class _ReminderDialogState extends State<_ReminderDialog> {
                   children: [
                     R9Chip(
                       label: l.monthDay(_custom),
-                      icon: Icons.event_outlined,
+                      icon: Icons.calendar_today_outlined,
                       onTap: () async {
                         final picked = await showDatePicker(
                           context: context,
@@ -914,7 +914,7 @@ class _ReminderDialogState extends State<_ReminderDialog> {
                     const SizedBox(width: 6),
                     R9Chip(
                       label: l.clock(_custom),
-                      icon: Icons.schedule,
+                      icon: R9Icons.event,
                       onTap: () async {
                         final picked = await showTimePicker(
                           context: context,

@@ -12,6 +12,7 @@ import '../../../domain/models/calendar_event_adapter.dart';
 import '../../../l10n/r9_strings.dart';
 import '../composer_draft.dart';
 import '../data.dart';
+import '../feedback.dart';
 import '../format.dart';
 import '../primitives.dart';
 import '../recent_done.dart';
@@ -141,7 +142,9 @@ class TodayPage extends ConsumerWidget {
                 events: events,
                 allocations: allocations,
                 allocationMap: allocationMap,
-                instances: data.todayTaskInstances,
+                instances: data.todayTaskInstances
+                    .where((item) => !hidden.contains(item.todo.calendarId))
+                    .toList(),
                 calendars: calendars,
                 recent: recent,
                 pinnedTodo: pinnedTodo,
@@ -165,6 +168,7 @@ class TodayPage extends ConsumerWidget {
               );
         return Column(
           children: [
+            const R9RecurrenceErrorBanner(),
             Expanded(child: body),
             _composer(context, ref),
           ],
@@ -259,9 +263,14 @@ class TodayPage extends ConsumerWidget {
     final now = ref.watch(r9ClockProvider);
     final showDone = !(ref.watch(hideCompletedProvider).valueOrNull ?? false);
     final projection = ref.watch(actionProjectionProvider).valueOrNull;
+    final hidden = ref.watch(r9HiddenCalendarsProvider);
     final instances =
         (projection?.todayTaskInstances ?? const <ProjectedTaskInstance>[])
+            .where((item) => !hidden.contains(item.todo.calendarId))
             .toList();
+    final overdueInstances = instances
+        .where((item) => r9OccurrenceOverdue(item.occurrence, today))
+        .toList();
     final allDay = events.where((event) => event.isAllDay).toList();
     final items = <_AgendaEntry>[
       for (final event in events)
@@ -378,208 +387,242 @@ class TodayPage extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
             children: [
-        if (current != null || next != null)
-          _nowCard(
-            context,
-            ref,
-            current ?? next!,
-            current != null,
-            now,
-            calendars,
-          )
-        else
-          Container(
-            margin: const EdgeInsets.only(bottom: 14),
-            decoration: BoxDecoration(
-              color: ds.surface,
-              border: Border.all(color: ds.line),
-              borderRadius: BorderRadius.circular(R9Size.r5),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              children: [
-                // The phone's empty Now card keeps the same accent edge the
-                // prototype gives the running one.
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  child: Container(width: 3, color: ds.primary),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(17, 14, 14, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+              if (current != null || next != null)
+                _nowCard(
+                  context,
+                  ref,
+                  current ?? next!,
+                  current != null,
+                  now,
+                  calendars,
+                )
+              else
+                Container(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: ds.surface,
+                    border: Border.all(color: ds.line),
+                    borderRadius: BorderRadius.circular(R9Size.r5),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
                     children: [
-                      Text(
-                        r9s.nowAt(r9Clock(now)),
-                        style: R9Type.micro.copyWith(
-                          color: ds.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      // The phone's empty Now card keeps the same accent edge the
+                      // prototype gives the running one.
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        child: Container(width: 3, color: ds.primary),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        r9s.nothingRunning,
-                        style: R9Type.sectionTitle.copyWith(
-                          fontSize: 15,
-                          color: ds.ink,
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(17, 14, 14, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              r9s.nowAt(r9Clock(now)),
+                              style: R9Type.micro.copyWith(
+                                color: ds.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              r9s.nothingRunning,
+                              style: R9Type.sectionTitle.copyWith(
+                                fontSize: 15,
+                                color: ds.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              r9s.blankPartOfToday,
+                              style: R9Type.meta.copyWith(color: ds.muted),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        r9s.blankPartOfToday,
-                        style: R9Type.meta.copyWith(color: ds.muted),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
-        section(
-          'due',
-          r9s.dueToday,
-          due.length + instances.length + pinned('today').length,
-          [
-            ...pinned('today').map(pinnedRow),
-            ..._todayDueMobileRows(
-              context,
-              ref,
-              today,
-              due,
-              calendars,
-              allocationMap,
-            ),
-          ],
-        ),
-        if (missed.isNotEmpty)
-          section(
-            'missed',
-            r9s.missedRecurring,
-            missed.length,
-            missed
-                .map(
-                  (item) => _instanceRow(
+              section(
+                'due',
+                r9s.dueToday,
+                due.length +
+                    instances.length -
+                    overdueInstances.length +
+                    pinned('today').length,
+                [
+                  ...pinned('today').map(pinnedRow),
+                  ..._todayDueMobileRows(
                     context,
                     ref,
                     today,
-                    item,
+                    due,
                     calendars,
-                    allocationMap: allocationMap,
-                    missedLabel: true,
-                    missedCount: missedTotals[item.todoId] ?? 1,
+                    allocationMap,
                   ),
-                )
-                .toList(),
-          ),
-        if (overdue.isNotEmpty || pinned('overdue').isNotEmpty)
-          section(
-            'overdue',
-            r9s.overduePast,
-            overdue.length + pinned('overdue').length,
-            [
-              ...pinned('overdue').map(pinnedRow),
-              ...overdue.map(
-                (todo) => R9TodoRow(
-                  todo: todo,
-                  today: today,
-                  calendars: calendars,
-                  compact: true,
-                  // today.js `todoRowHTML`: the row's meta is the calendar and
-                  // its plan; the deadline sits in the side slot. An age count
-                  // ("逾期 8 天") is not part of the prototype's row.
-                  onToggle: () => _toggle(
-                    context,
-                    ref,
-                    todo,
-                    null,
-                    done: r9TodoDone(todo),
-                    group: 'overdue',
-                  ),
-                  onOpen: () =>
-                      ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
-                  onArrange: () => showArrangeSheet(context, ref, todo: todo),
-                ),
+                ],
               ),
-            ],
-          ),
-        if (allDay.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final event in allDay)
-                _AllDayChip(
-                  event: event,
-                  calendars: calendars,
-                  onTap: () => ref
-                      .read(r9WorkspaceProvider.notifier)
-                      .openEvent(
-                        event.drifId,
-                        occurrenceStart: event.occurrenceStart,
+              if (missed.isNotEmpty)
+                section(
+                  'missed',
+                  r9s.missedRecurring,
+                  missed.length,
+                  missed
+                      .map(
+                        (item) => _instanceRow(
+                          context,
+                          ref,
+                          today,
+                          item,
+                          calendars,
+                          allocationMap: allocationMap,
+                          missedLabel: true,
+                          missedCount: missedTotals[item.todoId] ?? 1,
+                        ),
+                      )
+                      .toList(),
+                ),
+              if (overdue.isNotEmpty ||
+                  overdueInstances.isNotEmpty ||
+                  pinned('overdue').isNotEmpty)
+                section(
+                  'overdue',
+                  r9s.overduePast,
+                  overdue.length +
+                      overdueInstances.length +
+                      pinned('overdue').length,
+                  [
+                    ...pinned('overdue').map(pinnedRow),
+                    ...overdueInstances.map(
+                      (item) => _instanceRow(
+                        context,
+                        ref,
+                        today,
+                        item,
+                        calendars,
+                        allocationMap: allocationMap,
+                        group: 'overdue',
                       ),
+                    ),
+                    ...overdue.map(
+                      (todo) => R9TodoRow(
+                        todo: todo,
+                        today: today,
+                        calendars: calendars,
+                        compact: true,
+                        // today.js `todoRowHTML`: the row's meta is the calendar and
+                        // its plan; the deadline sits in the side slot. An age count
+                        // ("逾期 8 天") is not part of the prototype's row.
+                        onToggle: () => _toggle(
+                          context,
+                          ref,
+                          todo,
+                          null,
+                          done: r9TodoDone(todo),
+                          group: 'overdue',
+                        ),
+                        onOpen: () => ref
+                            .read(r9WorkspaceProvider.notifier)
+                            .openTodo(todo.id),
+                        onArrange: () =>
+                            showArrangeSheet(context, ref, todo: todo),
+                      ),
+                    ),
+                  ],
                 ),
-            ],
-          ),
-        ],
-        // mobile.js: the timeline is its own section with a count and an
-        // "打开日历" action that lands on Calendar · Day for today.
-        section(
-          'time',
-          r9s.todayTimeline,
-          items.length,
-          [
-            if (items.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  r9s.noTimelineToday,
-                  style: R9Type.body.copyWith(fontSize: 12, color: ds.muted),
+              if (allDay.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final event in allDay)
+                      _AllDayChip(
+                        event: event,
+                        calendars: calendars,
+                        onTap: () => ref
+                            .read(r9WorkspaceProvider.notifier)
+                            .openEvent(
+                              event.drifId,
+                              occurrenceStart: event.occurrenceStart,
+                            ),
+                      ),
+                  ],
                 ),
-              )
-            else
-              ..._timeline(context, ref, today, items, nowMin, now, calendars),
-          ],
-          openByDefault: true,
-          trailing: TextButton(
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 34),
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            onPressed: () {
-              // mobile.js `data-mgo-cal`: Calendar · Day, browsed on today.
-              ref.read(r9WorkspaceProvider.notifier)
-                ..setBrowseDate(today)
-                ..setView(R9View.calendar);
-              ref
-                  .read(calendarViewModeProvider.notifier)
-                  .setViewMode(CalendarViewMode.day);
-            },
-            child: Text(
-              r9s.openCalendar,
-              style: R9Type.meta.copyWith(
-                color: ds.primary,
-                fontWeight: FontWeight.w600,
+              ],
+              // mobile.js: the timeline is its own section with a count and an
+              // "打开日历" action that lands on Calendar · Day for today.
+              section(
+                'time',
+                r9s.todayTimeline,
+                items.length,
+                [
+                  if (items.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        r9s.noTimelineToday,
+                        style: R9Type.body.copyWith(
+                          fontSize: 12,
+                          color: ds.muted,
+                        ),
+                      ),
+                    )
+                  else
+                    ..._timeline(
+                      context,
+                      ref,
+                      today,
+                      items,
+                      nowMin,
+                      now,
+                      calendars,
+                    ),
+                ],
+                openByDefault: true,
+                trailing: TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () {
+                    // mobile.js `data-mgo-cal`: Calendar · Day, browsed on today.
+                    ref.read(r9WorkspaceProvider.notifier)
+                      ..setBrowseDate(today)
+                      ..setView(R9View.calendar);
+                    ref
+                        .read(calendarViewModeProvider.notifier)
+                        .setViewMode(CalendarViewMode.day);
+                  },
+                  child: Text(
+                    r9s.openCalendar,
+                    style: R9Type.meta.copyWith(
+                      color: ds.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-        ),
-        if (showDone && done.isNotEmpty)
-          section(
-            'done',
-            r9s.completed,
-            done.length,
-            done
-                .map((item) => _doneRow(context, ref, today, item, calendars))
-                .toList(),
-            closedCap: 0,
-          ),
-        const SizedBox(height: 14),
-        _unplannedDoor(context, ref),
+              if (showDone && done.isNotEmpty)
+                section(
+                  'done',
+                  r9s.completed,
+                  done.length,
+                  done
+                      .map(
+                        (item) =>
+                            _doneRow(context, ref, today, item, calendars),
+                      )
+                      .toList(),
+                  closedCap: 0,
+                ),
+              const SizedBox(height: 14),
+              _unplannedDoor(context, ref),
             ],
           ),
         ),
@@ -605,14 +648,17 @@ class TodayPage extends ConsumerWidget {
   }) {
     final now = ref.watch(r9ClockProvider);
     final showDone = !(ref.watch(hideCompletedProvider).valueOrNull ?? false);
+    final hidden = ref.watch(r9HiddenCalendarsProvider);
+    final visibleInstances =
+        (ref.watch(actionProjectionProvider).valueOrNull?.todayTaskInstances ??
+                const <ProjectedTaskInstance>[])
+            .where((item) => !hidden.contains(item.todo.calendarId))
+            .toList();
+    final overdueInstances = visibleInstances
+        .where((item) => r9OccurrenceOverdue(item.occurrence, today))
+        .toList();
     final dueCount =
-        due.length +
-        (ref
-                .watch(actionProjectionProvider)
-                .valueOrNull
-                ?.todayTaskInstances
-                .length ??
-            0);
+        due.length + visibleInstances.length - overdueInstances.length;
     final dueOpen = workspace.groupOpen('today:due', fallback: false);
     final dueRows = _todayDueRows(
       context,
@@ -709,40 +755,53 @@ class TodayPage extends ConsumerWidget {
                 )
                 .toList(),
           ),
-        if (overdue.isNotEmpty)
+        if (overdue.isNotEmpty || overdueInstances.isNotEmpty)
           ..._group(
             context,
             ref,
             key: 'today:overdue',
             label: r9s.overduePast,
-            count: overdue.length,
+            count: overdue.length + overdueInstances.length,
             workspace: workspace,
-            children: overdue
-                .take(
-                  workspace.groupOpen('today:overdue', fallback: false)
-                      ? overdue.length
-                      : 3,
-                )
-                .map(
-                  (todo) => R9TodoRow(
-                    todo: todo,
-                    today: today,
-                    calendars: calendars,
-                    onToggle: () => _toggle(
-                      context,
-                      ref,
-                      todo,
-                      null,
-                      done: r9TodoDone(todo),
+            children: [
+              ...overdueInstances.map(
+                (item) => _instanceRow(
+                  context,
+                  ref,
+                  today,
+                  item,
+                  calendars,
+                  allocationMap: allocationMap,
+                  group: 'overdue',
+                ),
+              ),
+              ...overdue
+                  .take(
+                    workspace.groupOpen('today:overdue', fallback: false)
+                        ? overdue.length
+                        : 3,
+                  )
+                  .map(
+                    (todo) => R9TodoRow(
+                      todo: todo,
+                      today: today,
+                      calendars: calendars,
+                      onToggle: () => _toggle(
+                        context,
+                        ref,
+                        todo,
+                        null,
+                        done: r9TodoDone(todo),
+                      ),
+                      onOpen: () => ref
+                          .read(r9WorkspaceProvider.notifier)
+                          .openTodo(todo.id),
+                      onArrange: () =>
+                          showArrangeSheet(context, ref, todo: todo),
+                      onDelete: () => _delete(context, ref, todo),
                     ),
-                    onOpen: () => ref
-                        .read(r9WorkspaceProvider.notifier)
-                        .openTodo(todo.id),
-                    onArrange: () => showArrangeSheet(context, ref, todo: todo),
-                    onDelete: () => _delete(context, ref, todo),
                   ),
-                )
-                .toList(),
+            ],
           ),
         if (showDone && done.isNotEmpty)
           ..._group(
@@ -787,7 +846,8 @@ class TodayPage extends ConsumerWidget {
     final rows =
         <({int minutes, int priority, Widget row})>[
           for (final item in instances)
-            if (!hidden.contains(item.todo.calendarId))
+            if (!hidden.contains(item.todo.calendarId) &&
+                !r9OccurrenceOverdue(item.occurrence, today))
               (
                 minutes: r9OccurrenceHasTime(item.occurrence)
                     ? switch (r9OccurrenceDue(item.occurrence)) {
@@ -846,7 +906,8 @@ class TodayPage extends ConsumerWidget {
     final rows =
         <({int minutes, int priority, Widget row})>[
           for (final item in instances)
-            if (!hidden.contains(item.todo.calendarId))
+            if (!hidden.contains(item.todo.calendarId) &&
+                !r9OccurrenceOverdue(item.occurrence, today))
               (
                 minutes: r9OccurrenceHasTime(item.occurrence)
                     ? switch (r9OccurrenceDue(item.occurrence)) {
@@ -908,6 +969,7 @@ class TodayPage extends ConsumerWidget {
     Map<int, List<TaskAllocationCalendarItem>> allocationMap = const {},
     bool missedLabel = false,
     int? missedCount,
+    String group = 'today',
   }) {
     final occurrence = item.occurrence;
     final day = r9OccurrenceDue(occurrence);
@@ -932,6 +994,7 @@ class TodayPage extends ConsumerWidget {
         item.todo,
         item.occurrenceId,
         done: item.isCompleted,
+        group: group,
       ),
       onOpen: () => ref
           .read(r9WorkspaceProvider.notifier)
@@ -1319,6 +1382,11 @@ class TodayPage extends ConsumerWidget {
     final title = entry.title;
     final range = '${r9MinClock(entry.startMin)}–${r9MinClock(entry.endMin)}';
     final calName = r9CalendarName(calendars, entry.calendarId);
+    final icon = entry.isDue
+        ? R9Icons.deadline
+        : entry.event != null
+        ? R9Icons.event
+        : R9Icons.plan;
     // mobile.js `.m-nowcard`: the phone names the clock in the kicker and puts
     // the item's real span under the title; desktop keeps the span in the
     // kicker and the current clock in the meta line.
@@ -1334,7 +1402,7 @@ class TodayPage extends ConsumerWidget {
             : '${r9s.next} ${r9MinClock(entry.startMin)}',
         title: title,
         meta: '$when · $calName',
-        icon: Icons.schedule,
+        icon: icon,
         onTap: () => entry.open(ref),
       );
     }
@@ -1346,8 +1414,7 @@ class TodayPage extends ConsumerWidget {
       kicker: '$kicker · $time${entry.isAllocation ? r9s.planSuffix : ''}',
       title: title,
       meta: '$calName · ${r9s.nowAt(r9Clock(now))}',
-      // today.js `.now-card .k` also leads with the clock glyph.
-      icon: Icons.schedule,
+      icon: icon,
       onTap: () => entry.open(ref),
     );
   }
@@ -1363,14 +1430,13 @@ class TodayPage extends ConsumerWidget {
     required bool done,
     String group = 'today',
   }) async {
-    final recent = ref.read(r9RecentDoneProvider.notifier);
-    try {
-      await ref.read(toggleTodoProvider)(
-        id: todo.id,
-        isCompleted: !done,
-        occurrenceId: occurrenceId,
-      );
-      // A completion pins the row where it was; a reopen drops the pin.
+    // The toast outlives this page. A tab switch while it is visible must not
+    // leave Undo pointing at a disposed widget ref, so both the provider
+    // container and the messenger are captured before the first await.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final recent = container.read(r9RecentDoneProvider.notifier);
+    void pin() {
       if (done) {
         recent.drop(todo.id, occurrenceId);
       } else {
@@ -1381,8 +1447,30 @@ class TodayPage extends ConsumerWidget {
           group: group,
         );
       }
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+    }
+
+    void unpin() {
+      if (done) {
+        recent.mark(
+          todoId: todo.id,
+          occurrence: occurrenceId,
+          surfaceDate: r9Day(DateTime.now()),
+          group: group,
+        );
+      } else {
+        recent.drop(todo.id, occurrenceId);
+      }
+    }
+
+    try {
+      await container.read(toggleTodoProvider)(
+        id: todo.id,
+        isCompleted: !done,
+        occurrenceId: occurrenceId,
+      );
+      // A completion pins the row where it was; a reopen drops the pin.
+      pin();
+      messenger?.showR9SnackBar(
         SnackBar(
           content: Text(
             done
@@ -1392,32 +1480,19 @@ class TodayPage extends ConsumerWidget {
           action: SnackBarAction(
             label: r9s.undo,
             onPressed: () async {
-              await ref.read(toggleTodoProvider)(
+              await container.read(toggleTodoProvider)(
                 id: todo.id,
                 isCompleted: done,
                 occurrenceId: occurrenceId,
               );
-              if (done) {
-                recent.mark(
-                  todoId: todo.id,
-                  occurrence: occurrenceId,
-                  surfaceDate: r9Day(DateTime.now()),
-                  group: group,
-                );
-              } else {
-                recent.drop(todo.id, occurrenceId);
-              }
+              unpin();
             },
           ),
         ),
       );
     } catch (error) {
       debugPrint('r9 today: completion failed: $error');
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(r9s.completionFailed)));
-      }
+      messenger?.showR9SnackBar(SnackBar(content: Text(r9s.completionFailed)));
     }
   }
 
@@ -1429,48 +1504,48 @@ class TodayPage extends ConsumerWidget {
     ProjectedTaskInstance item, {
     required bool skipped,
   }) async {
-    try {
-      await ref.read(skipTodoInstanceProvider)(
-        todoId: item.todo.id,
-        occurrenceId: item.occurrenceId,
-        skipped: skipped,
-      );
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            skipped
-                ? r9s.skippedInstance(item.todo.summary)
-                : r9s.markedIncomplete(item.todo.summary),
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    Future<void> run(bool skip) async {
+      try {
+        await container.read(skipTodoInstanceProvider)(
+          todoId: item.todo.id,
+          occurrenceId: item.occurrenceId,
+          skipped: skip,
+        );
+        messenger?.showR9SnackBar(
+          SnackBar(
+            content: Text(
+              skip
+                  ? r9s.skippedInstance(item.todo.summary)
+                  : r9s.markedIncomplete(item.todo.summary),
+            ),
+            action: skip
+                ? SnackBarAction(label: r9s.undo, onPressed: () => run(false))
+                : null,
           ),
-          action: skipped
-              ? SnackBarAction(
-                  label: r9s.undo,
-                  onPressed: () =>
-                      _skipInstance(context, ref, item, skipped: false),
-                )
-              : null,
-        ),
-      );
-    } catch (error) {
-      debugPrint('r9 today: skip instance failed: $error');
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(r9s.completionFailed)));
+        );
+      } catch (error) {
+        debugPrint('r9 today: skip instance failed: $error');
+        messenger?.showR9SnackBar(
+          SnackBar(content: Text(r9s.completionFailed)),
+        );
       }
     }
+
+    await run(skipped);
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref, Todo todo) async {
-    await ref.read(deleteTodoProvider)(todo.id);
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    await container.read(deleteTodoProvider)(todo.id);
+    messenger?.showR9SnackBar(
       SnackBar(
         content: Text(r9s.movedToTrash(todo.summary)),
         action: SnackBarAction(
           label: r9s.undo,
-          onPressed: () => ref.read(restoreTodoProvider)(todo.id),
+          onPressed: () => container.read(restoreTodoProvider)(todo.id),
         ),
       ),
     );
@@ -1488,16 +1563,16 @@ class _AgendaEntry {
   /// them over by priority ascending, which would put 提交报告 above the p3
   /// 写论文第三章 at 17:00.
   static void sortAgenda(List<_AgendaEntry> items) {
-    final decorated = [
-      for (var i = 0; i < items.length; i++) (index: i, entry: items[i]),
-    ]..sort((a, b) {
-        final byStart = a.entry.start.compareTo(b.entry.start);
-        if (byStart != 0) return byStart;
-        final byKind = a.entry.kindRank.compareTo(b.entry.kindRank);
-        if (byKind != 0) return byKind;
-        final byPriority = b.entry.priority.compareTo(a.entry.priority);
-        return byPriority != 0 ? byPriority : a.index.compareTo(b.index);
-      });
+    final decorated =
+        [for (var i = 0; i < items.length; i++) (index: i, entry: items[i])]
+          ..sort((a, b) {
+            final byStart = a.entry.start.compareTo(b.entry.start);
+            if (byStart != 0) return byStart;
+            final byKind = a.entry.kindRank.compareTo(b.entry.kindRank);
+            if (byKind != 0) return byKind;
+            final byPriority = b.entry.priority.compareTo(a.entry.priority);
+            return byPriority != 0 ? byPriority : a.index.compareTo(b.index);
+          });
     for (var i = 0; i < decorated.length; i++) {
       items[i] = decorated[i].entry;
     }

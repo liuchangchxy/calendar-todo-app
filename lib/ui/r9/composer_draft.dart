@@ -324,10 +324,10 @@ class R9ComposerNotifier extends Notifier<R9ComposerDraft?> {
 
   /// Opens a fresh draft, or continues the existing one.
   ///
-  /// [seed.fresh] discards a live draft; otherwise reopening a composer keeps
-  /// every field the user already typed.
+  /// A populated draft is preserved even when a new entry requests a fresh one.
   void open(R9ComposerSeed seed) {
     final existing = state;
+    if (existing != null && seed.fresh && existing.hasContent) return;
     if (existing != null && !seed.fresh) {
       var next = existing.copyWith(origin: seed.origin);
       if (seed.title != null && next.title.isEmpty) {

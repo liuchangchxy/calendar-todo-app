@@ -166,10 +166,7 @@ class R9WorkspaceNotifier extends Notifier<R9Workspace> {
         next = next.copyWith(todoMode: R9TodoMode.values[mode]);
       }
       if (calendarId != null || tagId != null) {
-        next = next.copyWith(
-          calendarFilterId: calendarId,
-          tagFilterId: tagId,
-        );
+        next = next.copyWith(calendarFilterId: calendarId, tagFilterId: tagId);
       }
       if (planOpen != null) next = next.copyWith(planOpen: planOpen);
       state = next;
@@ -225,7 +222,8 @@ class R9WorkspaceNotifier extends Notifier<R9Workspace> {
     final start = state.railStart;
     // Keep the remembered week when the new day is still inside it; only
     // reshuffle when the browse date leaves the strip.
-    final keep = start != null &&
+    final keep =
+        start != null &&
         !day.isBefore(start) &&
         day.isBefore(r9AddDays(start, 7));
     state = state.copyWith(
@@ -331,12 +329,7 @@ class R9WorkspaceNotifier extends Notifier<R9Workspace> {
   }
 
   void openOverlay(R9Overlay overlay, {String? settingsSection}) {
-    state = state.copyWith(
-      overlay: overlay,
-      settingsSection: settingsSection,
-      todoDetailId: null,
-      eventDetailId: null,
-    );
+    state = state.copyWith(overlay: overlay, settingsSection: settingsSection);
   }
 
   void closeOverlay() {
@@ -435,23 +428,17 @@ class R9SearchNotifier extends Notifier<R9SearchState> {
 
   void reset() => state = R9SearchState(origin: state.origin);
 
-  void setQuery(String query) => state = state.copyWith(
-    query: query,
-    selected: -1,
-    pendingScroll: null,
-  );
+  void setQuery(String query) =>
+      state = state.copyWith(query: query, selected: -1, pendingScroll: null);
 
   void setSelected(int selected) => state = state.copyWith(selected: selected);
 
-  void remember({required double scroll}) => state = state.copyWith(
-    returnPending: true,
-    pendingScroll: scroll,
-  );
+  void remember({required double scroll}) =>
+      state = state.copyWith(returnPending: true, pendingScroll: scroll);
 
   void consumeReturn() => state = state.copyWith(returnPending: false);
 
-  void consumeScroll() =>
-      state = state.copyWith(pendingScroll: null);
+  void consumeScroll() => state = state.copyWith(pendingScroll: null);
 }
 
 final r9SearchProvider = NotifierProvider<R9SearchNotifier, R9SearchState>(

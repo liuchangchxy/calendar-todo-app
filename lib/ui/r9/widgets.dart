@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/local/database/app_database.dart';
 import '../../domain/models/calendar_event_adapter.dart';
+import '../../domain/providers/action_projection_provider.dart';
 import '../../domain/providers/task_allocations_provider.dart';
 import '../../domain/providers/todos_ui_prefs_provider.dart';
 import '../../l10n/r9_strings.dart';
@@ -11,6 +12,7 @@ import 'data.dart';
 import 'format.dart';
 import 'pages/composer.dart';
 import 'primitives.dart';
+import 'state.dart';
 import 'tokens.dart';
 
 enum R9RowMenuAction { open, arrange, delete }
@@ -147,28 +149,16 @@ class R9TodoRow extends ConsumerWidget {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // today.js `.pflag`: the desktop row marks high priority
-                      // with a small outlined red exclamation, not a text glyph.
-                      if (!compact && todo.priority == 3) ...[
-                        Container(
-                          width: 13,
-                          height: 13,
-                          margin: const EdgeInsets.only(top: 2, right: 4),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: ds.danger),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            '!',
-                            style: R9Type.micro.copyWith(
-                              fontSize: 9,
-                              height: 1,
-                              fontWeight: FontWeight.w700,
-                              color: ds.danger,
-                            ),
+                      if (todo.priority > 0) ...[
+                        Tooltip(
+                          message: r9PriorityLabel(todo.priority),
+                          child: Icon(
+                            R9Icons.priority,
+                            size: 15,
+                            color: r9PriorityTone(ds, todo.priority),
                           ),
                         ),
+                        const SizedBox(width: 4),
                       ],
                       Expanded(
                         child: Text(
@@ -241,11 +231,7 @@ class R9TodoRow extends ConsumerWidget {
         // mobile.js `mRow`: the square on the right is the arrange action; the
         // deadline itself now lives under the row's meta line.
         if (compact && onArrange != null)
-          R9IconButton(
-            icon: Icons.check_box_outlined,
-            iconSize: 17,
-            onPressed: onArrange,
-          ),
+          R9IconButton(icon: R9Icons.plan, iconSize: 17, onPressed: onArrange),
         if (!compact && (onArrange != null || onDelete != null))
           PopupMenuButton<R9RowMenuAction>(
             tooltip: r9s.more,
@@ -866,18 +852,21 @@ class R9ComposerBar extends ConsumerWidget {
                         ),
                       ),
                     )
-                  else
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: ds.line),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                      child: Text(
-                        'N',
-                        style: R9Type.micro.copyWith(
-                          fontSize: 9.5,
-                          color: ds.faint,
+                  else if (context.r9Desktop)
+                    Tooltip(
+                      message: r9s.newShortcut,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: ds.line),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: Text(
+                          'N',
+                          style: R9Type.micro.copyWith(
+                            fontSize: 9.5,
+                            color: ds.faint,
+                          ),
                         ),
                       ),
                     ),
@@ -925,6 +914,71 @@ class R9ComposerSlot extends ConsumerWidget {
               : R9ComposerKind.todo,
           origin: origin,
           date: fallbackDate,
+        ),
+      ),
+    );
+  }
+}
+
+/// A series whose rule cannot be parsed would otherwise vanish from the
+/// projections without a trace — its deadlines silently disappeared. One
+/// shared banner names the failure on every surface that projects instances,
+/// and its action opens the affected to-do so the rule can be repaired.
+class R9RecurrenceErrorBanner extends ConsumerWidget {
+  const R9RecurrenceErrorBanner({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ds = context.r9;
+    final hidden = ref.watch(r9HiddenCalendarsProvider);
+    final errors =
+        ref
+            .watch(actionProjectionProvider)
+            .valueOrNull
+            ?.recurrenceExpansionErrors ??
+        const <RecurringExpansionError>[];
+    final visible = errors
+        .where((error) => !hidden.contains(error.todo.calendarId))
+        .toList();
+    if (visible.isEmpty) return const SizedBox.shrink();
+    final todo = visible.first.todo;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(11, 8, 4, 8),
+        decoration: BoxDecoration(
+          color: ds.warnSoft,
+          border: Border.all(color: ds.warn.withValues(alpha: 0.35)),
+          borderRadius: BorderRadius.circular(R9Size.r4),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, size: 15, color: ds.warn),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                r9s.recurrenceLoadError,
+                style: R9Type.meta.copyWith(color: ds.ink2, height: 1.45),
+              ),
+            ),
+            const SizedBox(width: 4),
+            TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 30),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () =>
+                  ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
+              child: Text(
+                r9s.openDetail,
+                style: R9Type.meta.copyWith(
+                  color: ds.ink2,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

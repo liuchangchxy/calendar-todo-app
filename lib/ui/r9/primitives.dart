@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_colors.dart';
 import '../../l10n/r9_strings.dart';
 import 'tokens.dart';
 
@@ -305,9 +306,15 @@ class R9Chip extends StatelessWidget {
 enum R9ChipTone { warn, danger }
 
 class R9SegmentedOption<T> {
-  const R9SegmentedOption(this.value, this.label);
+  const R9SegmentedOption(this.value, this.label, {this.tone});
+
   final T value;
   final String label;
+
+  /// The accent a segment wears when it is selected. Priority uses it so the
+  /// level reads at a glance instead of being one more grey word: high is
+  /// red, medium amber, low quiet. Null keeps the neutral ink treatment.
+  final Color Function(DsColors colors)? tone;
 }
 
 class R9Segmented<T> extends StatelessWidget {
@@ -363,6 +370,7 @@ class R9Segmented<T> extends StatelessWidget {
                 child: _Segment(
                   label: option.label,
                   selected: option.value == value,
+                  tone: option.tone,
                   large: large,
                   mini: mini,
                   inline: inline,
@@ -374,6 +382,7 @@ class R9Segmented<T> extends StatelessWidget {
               _Segment(
                 label: option.label,
                 selected: option.value == value,
+                tone: option.tone,
                 large: large,
                 mini: mini,
                 inline: inline,
@@ -391,6 +400,7 @@ class _Segment extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.large,
+    this.tone,
     this.mini = false,
     this.inline = false,
     this.disabled = false,
@@ -400,6 +410,7 @@ class _Segment extends StatelessWidget {
   final String label;
   final bool selected;
   final bool large;
+  final Color Function(DsColors colors)? tone;
   final bool mini;
   final bool inline;
   final bool disabled;
@@ -408,6 +419,7 @@ class _Segment extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
+    final accent = tone?.call(ds);
     return GestureDetector(
       onTap: disabled ? null : onTap,
       child: AnimatedContainer(
@@ -423,15 +435,31 @@ class _Segment extends StatelessWidget {
           boxShadow: selected && !mini ? R9Shadows.one : null,
         ),
         alignment: Alignment.center,
-        child: Text(
-          label,
-          style: (mini ? R9Type.micro : R9Type.button).copyWith(
-            fontSize: mini || inline ? 11 : null,
-            color: disabled
-                ? ds.faint
-                : (selected ? ds.ink : ds.muted),
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (accent != null && selected) ...[
+              Container(
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: disabled ? ds.faint : accent,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: (mini ? R9Type.micro : R9Type.button).copyWith(
+                fontSize: mini || inline ? 11 : null,
+                color: disabled
+                    ? ds.faint
+                    : (selected ? (accent ?? ds.ink) : ds.muted),
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ],
         ),
       ),
     );

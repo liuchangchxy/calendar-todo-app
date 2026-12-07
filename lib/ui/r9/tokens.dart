@@ -245,7 +245,8 @@ extension R9Context on BuildContext {
 
   /// The prototype's `xwide` band (≥1440): the only width where the detail
   /// pane can sit beside the calendar while the planning rail stays open.
-  bool get r9XWideDesktop => MediaQuery.sizeOf(this).width >= R9Size.wideDesktop;
+  bool get r9XWideDesktop =>
+      MediaQuery.sizeOf(this).width >= R9Size.wideDesktop;
 
   bool get r9Dark => Theme.of(this).brightness == Brightness.dark;
 }
@@ -258,3 +259,41 @@ extension R9DsColors on DsColors {
   Color get ok => success;
   Color get accent => primary;
 }
+
+/// One glyph per product concept.
+///
+/// The same concept must wear the same symbol everywhere: a calendar for an
+/// event, a clock for a planned block, an alarm for a deadline. Using a
+/// checkbox for "plan" read as "complete", and a clock for "deadline" read as
+/// "time of day", so the detail pane, composer, calendar toolbar and rows all
+/// disagreed about what the user was looking at.
+abstract final class R9Icons {
+  /// 日程 — a calendar entry.
+  static const event = Icons.event_outlined;
+
+  /// 待办 — a to-do record itself.
+  static const todo = Icons.checklist;
+
+  /// 计划执行 — a time block reserved to work on a to-do.
+  static const plan = Icons.schedule;
+
+  /// 截止时间 — the instant a to-do must be done by.
+  static const deadline = Icons.alarm;
+
+  /// 提醒 — a notification before the deadline.
+  static const reminder = Icons.notifications_none;
+
+  /// 优先级 — importance, coloured by level.
+  static const priority = Icons.flag;
+
+  /// 重复 — a recurring series.
+  static const repeat = Icons.repeat;
+}
+
+/// The accent a priority level wears. High reads urgent, medium cautionary,
+/// low quiet, and none is neutral — one mapping shared by every surface.
+Color r9PriorityTone(DsColors colors, int level) => switch (level) {
+  3 => colors.danger,
+  2 => colors.warn,
+  _ => colors.ink3,
+};

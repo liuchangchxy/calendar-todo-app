@@ -9,12 +9,14 @@ import '../../../domain/providers/tags_provider.dart';
 import '../../../domain/providers/theme_provider.dart';
 import '../../../domain/providers/todos_provider.dart';
 import '../../../domain/providers/todos_ui_prefs_provider.dart';
+import '../../../domain/sync/sync_engine.dart';
+import '../../../l10n/r9_strings.dart';
 import '../../../l10n/r9_me_strings.dart';
 import '../../../l10n/r9_settings_strings.dart';
 import '../primitives.dart';
 import '../state.dart';
-import 'settings/settings_common.dart';
 import '../tokens.dart';
+import 'settings/settings_common.dart';
 
 /// The 我的 hub (me.js `meView`).
 ///
@@ -46,7 +48,7 @@ class R9MePage extends ConsumerWidget {
     final loggedIn = email != null;
     final initial = loggedIn && email.isNotEmpty
         ? email.substring(0, 1).toUpperCase()
-        : '?';
+        : null;
 
     final themeLabel = switch (mode) {
       ThemeMode.system => s.themeSystem,
@@ -54,10 +56,14 @@ class R9MePage extends ConsumerWidget {
       ThemeMode.dark => s.themeDark,
     };
     final syncLabel = !loggedIn
-        ? s.meSignInToSync
+        ? r9s.localOnly
+        : sync.phase == SyncPhase.pushing || sync.phase == SyncPhase.pulling
+        ? r9s.syncing
+        : sync.phase == SyncPhase.error || sync.lastError != null
+        ? r9s.syncFailed
         : sync.lastSyncAt == null
-        ? s.loggedInWaiting
-        : s.loggedInSynced;
+        ? r9s.syncWaiting
+        : r9s.synced;
 
     void openSection(R9SettingsSection section) => ref
         .read(r9WorkspaceProvider.notifier)
@@ -125,7 +131,7 @@ class R9MePage extends ConsumerWidget {
             onTap: () => openSection(R9SettingsSection.todo),
           ),
           _MeEntry(
-            icon: Icons.notifications_none,
+            icon: R9Icons.reminder,
             label: s.meEntryNotify,
             value: s.meNotifyLabel,
             onTap: () => openSection(R9SettingsSection.notifications),
@@ -170,7 +176,7 @@ class R9MePage extends ConsumerWidget {
           initial: initial,
           loggedIn: loggedIn,
           title: loggedIn ? s.meLocalAccount : s.meNotSignedIn,
-          subtitle: loggedIn ? (email) : syncLabel,
+          subtitle: loggedIn ? '$email · $syncLabel' : syncLabel,
           syncHealthy: loggedIn && sync.lastError == null,
           onTap: () => ref
               .read(r9WorkspaceProvider.notifier)
@@ -228,7 +234,7 @@ class _AccountCard extends StatelessWidget {
     required this.onTap,
   });
 
-  final String initial;
+  final String? initial;
   final bool loggedIn;
   final String title;
   final String subtitle;
@@ -254,13 +260,15 @@ class _AccountCard extends StatelessWidget {
                 border: Border.all(color: ds.line),
               ),
               alignment: Alignment.center,
-              child: Text(
-                initial,
-                style: R9Type.sectionTitle.copyWith(
-                  fontSize: 18,
-                  color: ds.ink2,
-                ),
-              ),
+              child: initial == null
+                  ? Icon(Icons.person_outline, size: 22, color: ds.ink2)
+                  : Text(
+                      initial!,
+                      style: R9Type.sectionTitle.copyWith(
+                        fontSize: 18,
+                        color: ds.ink2,
+                      ),
+                    ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -349,9 +357,7 @@ class _MeEntry extends StatelessWidget {
           children: [
             SizedBox(
               width: 24,
-              child: Center(
-                child: Icon(icon, size: 17, color: ds.muted),
-              ),
+              child: Center(child: Icon(icon, size: 17, color: ds.muted)),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -368,10 +374,7 @@ class _MeEntry extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.end,
-                  style: R9Type.meta.copyWith(
-                    fontSize: 11.5,
-                    color: ds.muted,
-                  ),
+                  style: R9Type.meta.copyWith(fontSize: 11.5, color: ds.muted),
                 ),
               ),
             ),

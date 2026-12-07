@@ -369,26 +369,26 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
                 label: l.startDate,
                 value:
                     '${l.monthDay(_displayStart)} ${l.weekday(_displayStart)}',
-                icon: Icons.event_outlined,
+                icon: R9Icons.event,
                 onTap: _pickTimeRange,
               ),
               _EditorField(
                 label: l.endDate,
                 value: '${l.monthDay(_displayEnd)} ${l.weekday(_displayEnd)}',
-                icon: Icons.event_outlined,
+                icon: R9Icons.event,
                 onTap: _pickTimeRange,
               ),
               if (!_allDay) ...[
                 _EditorField(
                   label: l.startTime,
                   value: l.clock(_start),
-                  icon: Icons.schedule,
+                  icon: R9Icons.event,
                   onTap: _pickTimeRange,
                 ),
                 _EditorField(
                   label: l.endTime,
                   value: l.clock(_end),
-                  icon: Icons.schedule,
+                  icon: R9Icons.event,
                   onTap: _pickTimeRange,
                 ),
               ],
@@ -405,7 +405,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
                     : l.repeatSummary(
                         _previewRule.isEmpty ? null : _previewRule,
                       ),
-                icon: Icons.repeat,
+                icon: R9Icons.repeat,
                 onTap: _repeatUnsupported ? null : _pickRepeat,
               ),
               _EditorField(
@@ -413,7 +413,7 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
                 value: _reminders.isEmpty
                     ? l.noReminders
                     : l.reminderCount(_reminders.length),
-                icon: Icons.notifications_none,
+                icon: R9Icons.reminder,
                 mutedValue: _reminders.isEmpty,
                 onTap: () => _pickReminders(anchor),
               ),

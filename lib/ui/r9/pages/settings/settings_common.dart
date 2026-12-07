@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../data/local/database/app_database.dart';
 import '../../../../domain/providers/database_provider.dart';
 import '../../../../l10n/r9_settings_strings.dart';
+import '../../feedback.dart';
 import '../../primitives.dart';
 import '../../tokens.dart';
 
@@ -44,11 +45,11 @@ extension R9SettingsSectionNav on R9SettingsSection {
   IconData get icon => switch (this) {
     R9SettingsSection.general => Icons.tune,
     R9SettingsSection.appearance => Icons.palette_outlined,
-    R9SettingsSection.todo => Icons.checklist,
+    R9SettingsSection.todo => R9Icons.todo,
     R9SettingsSection.calendar => Icons.calendar_today_outlined,
     R9SettingsSection.tags => Icons.sell_outlined,
     R9SettingsSection.data => Icons.inventory_2_outlined,
-    R9SettingsSection.notifications => Icons.notifications_none,
+    R9SettingsSection.notifications => R9Icons.reminder,
     R9SettingsSection.trash => Icons.delete_outline,
     R9SettingsSection.about => Icons.info_outline,
     R9SettingsSection.account => Icons.person_outline,
@@ -937,7 +938,7 @@ void r9Toast(BuildContext context, String message) {
   final ds = context.r9;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(
+    ..showR9SnackBar(
       SnackBar(
         backgroundColor: ds.ink,
         behavior: SnackBarBehavior.floating,

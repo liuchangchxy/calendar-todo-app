@@ -10,13 +10,16 @@ import '../../domain/providers/account_provider.dart';
 import '../../domain/providers/calendar_view_provider.dart';
 import '../../domain/providers/database_provider.dart';
 import '../../domain/providers/feature_flags_provider.dart';
+import '../../domain/providers/locale_provider.dart';
 import '../../domain/providers/sync_client_provider.dart';
 import '../../domain/providers/theme_provider.dart';
 import '../../domain/providers/todos_provider.dart';
+import '../../domain/sync/sync_engine.dart';
 import '../../infrastructure/platform/notification_service.dart';
 import '../../l10n/r9_locale.dart';
 import '../../l10n/r9_strings.dart';
 import 'composer_draft.dart';
+import 'feedback.dart';
 import 'format.dart';
 import 'pages/account_page.dart';
 import 'pages/ai_page.dart';
@@ -226,11 +229,7 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
   /// them for its whole lifetime.
   void _wireNativeEntryPoints() {
     final service = NotificationService();
-    service.onNotificationTapped = (
-      parentId,
-      parentType, {
-      occurrenceId,
-    }) {
+    service.onNotificationTapped = (parentId, parentType, {occurrenceId}) {
       if (!mounted) return;
       final workspace = ref.read(r9WorkspaceProvider.notifier);
       if (parentType == 'event') {
@@ -244,71 +243,74 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
         workspace.openTodo(parentId, occurrence: occurrenceId);
       }
     };
-    service.onNotificationAction = (
-      actionId,
-      parentId,
-      parentType,
-      reminderId, {
-      occurrenceId,
-    }) async {
-      if (!mounted) return;
-      if (actionId == NotificationActions.markComplete &&
-          parentType == 'todo') {
-        final db = ref.read(databaseProvider);
-        final todo = await (db.select(
-          db.todos,
-        )..where((row) => row.id.equals(parentId))).getSingleOrNull();
-        if (!mounted) return;
-        if (todo == null) return;
-        final recurring =
-            (todo.rrule != null && todo.rrule!.isNotEmpty) ||
-            (todo.recurrenceRule != null && todo.recurrenceRule!.isNotEmpty);
-        if (recurring && (occurrenceId == null || occurrenceId.isEmpty)) {
-          // An old notification or a series-level reminder has no instance
-          // identity; completing the series would be a guess.
-          ref.read(r9WorkspaceProvider.notifier)
-            ..setView(R9View.todo)
-            ..openTodo(parentId);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(r9s.chooseOccurrenceToComplete)),
-          );
-          return;
-        }
-        try {
-          await ref.read(toggleTodoProvider)(
-            id: parentId,
-            isCompleted: true,
-            occurrenceId: recurring ? occurrenceId : null,
-          );
-        } catch (error) {
-          debugPrint('shell: notification complete failed: $error');
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(r9s.completionFailed)),
+    service.onNotificationAction =
+        (actionId, parentId, parentType, reminderId, {occurrenceId}) async {
+          if (!mounted) return;
+          if (actionId == NotificationActions.markComplete &&
+              parentType == 'todo') {
+            final db = ref.read(databaseProvider);
+            final todo = await (db.select(
+              db.todos,
+            )..where((row) => row.id.equals(parentId))).getSingleOrNull();
+            if (!mounted) return;
+            if (todo == null) return;
+            final recurring =
+                (todo.rrule != null && todo.rrule!.isNotEmpty) ||
+                (todo.recurrenceRule != null &&
+                    todo.recurrenceRule!.isNotEmpty);
+            if (recurring && (occurrenceId == null || occurrenceId.isEmpty)) {
+              // An old notification or a series-level reminder has no instance
+              // identity; completing the series would be a guess.
+              ref.read(r9WorkspaceProvider.notifier)
+                ..setView(R9View.todo)
+                ..openTodo(parentId);
+              ScaffoldMessenger.of(context).showR9SnackBar(
+                SnackBar(content: Text(r9s.chooseOccurrenceToComplete)),
+              );
+              return;
+            }
+            try {
+              await ref.read(toggleTodoProvider)(
+                id: parentId,
+                isCompleted: true,
+                occurrenceId: recurring ? occurrenceId : null,
+              );
+            } catch (error) {
+              debugPrint('shell: notification complete failed: $error');
+              if (mounted) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showR9SnackBar(SnackBar(content: Text(r9s.completionFailed)));
+              }
+            }
+          } else if (actionId == NotificationActions.snooze) {
+            if (reminderId == null) return;
+            final newTime = DateTime.now().add(const Duration(hours: 1));
+            await NotificationService().snooze(
+              id: reminderId,
+              title: parentType == 'event' ? r9s.event : r9s.todo,
+              body: r9s.snoozedReminder,
+              scheduledTime: newTime,
+              payload: NotificationPayload(
+                parentType: parentType,
+                parentId: parentId,
+                reminderId: reminderId,
+                occurrenceId: occurrenceId,
+              ).encode(),
             );
           }
-        }
-      } else if (actionId == NotificationActions.snooze) {
-        if (reminderId == null) return;
-        final newTime = DateTime.now().add(const Duration(hours: 1));
-        await NotificationService().snooze(
-          id: reminderId,
-          title: parentType == 'event' ? r9s.event : r9s.todo,
-          body: r9s.snoozedReminder,
-          scheduledTime: newTime,
-          payload: NotificationPayload(
-            parentType: parentType,
-            parentId: parentId,
-            reminderId: reminderId,
-            occurrenceId: occurrenceId,
-          ).encode(),
-        );
-      }
-    };
+        };
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(localeProvider, (previous, next) {
+      if (previous != next) {
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.clearSnackBars();
+        messenger?.removeCurrentSnackBar();
+      }
+    });
     R9Locale.code = Localizations.localeOf(context).languageCode;
     final workspace = ref.watch(r9WorkspaceProvider);
     // The search page consumed the linked query when it was built this frame;
@@ -447,8 +449,19 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
     final loggedIn = account?.email != null;
     // Prototype rule: the dot is green only when logged in AND the last round
     // actually finished cleanly. A pending or failed round is not "synced".
-    final synced =
-        loggedIn && sync.lastSyncAt != null && sync.lastError == null;
+    final syncing =
+        sync.phase == SyncPhase.pushing || sync.phase == SyncPhase.pulling;
+    final failed = sync.phase == SyncPhase.error || sync.lastError != null;
+    final synced = loggedIn && !syncing && !failed && sync.lastSyncAt != null;
+    final syncLabel = !loggedIn
+        ? r9s.localOnly
+        : syncing
+        ? r9s.syncing
+        : failed
+        ? r9s.syncFailed
+        : synced
+        ? r9s.synced
+        : r9s.syncWaiting;
     // Only an auxiliary surface clears the workspace highlight. An open detail
     // pane is still the same workspace, so the nav keeps its selected state.
     final activeWorkspace = workspace.overlay == R9Overlay.none;
@@ -523,24 +536,42 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
           const SizedBox(width: 10),
           Text(r9Clock(now), style: R9Type.meta.copyWith(color: ds.ink2)),
           const SizedBox(width: 10),
-          Tooltip(
-            message: loggedIn
-                ? (synced ? r9s.synced : r9s.syncing)
-                : r9s.localOnly,
-            child: Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(
-                color: loggedIn ? (synced ? ds.success : ds.primary) : ds.faint,
-                shape: BoxShape.circle,
-              ),
+          InkWell(
+            onTap: () => ref
+                .read(r9WorkspaceProvider.notifier)
+                .openOverlay(R9Overlay.account),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: !loggedIn
+                        ? ds.faint
+                        : failed
+                        ? ds.danger
+                        : synced
+                        ? ds.success
+                        : ds.primary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  syncLabel,
+                  style: R9Type.meta.copyWith(
+                    color: failed ? ds.danger : ds.muted,
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(width: 12),
           _AvatarButton(
-            initial: loggedIn
-                ? (account!.email!.substring(0, 1).toUpperCase())
-                : '?',
+            initial: loggedIn && account!.email!.isNotEmpty
+                ? (account.email!.substring(0, 1).toUpperCase())
+                : null,
             active: workspace.overlay == R9Overlay.account,
             onTap: () => ref
                 .read(r9WorkspaceProvider.notifier)
@@ -586,7 +617,7 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
         children: [
           for (final entry in [
             (R9View.today, r9s.today, Icons.wb_sunny_outlined),
-            (R9View.todo, r9s.todo, Icons.checklist),
+            (R9View.todo, r9s.todo, R9Icons.todo),
             (R9View.calendar, r9s.calendar, Icons.calendar_today_outlined),
             (R9View.me, r9s.me, Icons.person_outline),
           ])
@@ -661,14 +692,13 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
     if (typing || composerOpen || auxSurface) {
       return KeyEventResult.ignored;
     }
-    // Shortcuts act only inside a real workspace. On mobile the visible tab is
-    // what counts, and a deep page (detail) or the Me hub has nowhere to create.
+    // Shortcuts act only inside a real workspace. A deep page (detail) and the
+    // Me hub have nowhere to create — on any platform. Me shows no composer,
+    // so N there would open a draft the user cannot see.
     if (workspace.hasDetail) return KeyEventResult.ignored;
-    if (!desktop && workspace.view == R9View.me) {
-      return KeyEventResult.ignored;
-    }
+    if (workspace.view == R9View.me) return KeyEventResult.ignored;
     final origin = workspace.view;
-    if (event.logicalKey == LogicalKeyboardKey.keyN) {
+    if (desktop && event.logicalKey == LogicalKeyboardKey.keyN) {
       // N creates what the visible workspace creates: an event on Calendar,
       // a to-do everywhere else.
       openR9Composer(
@@ -830,7 +860,7 @@ class _AvatarButton extends StatelessWidget {
     required this.onTap,
   });
 
-  final String initial;
+  final String? initial;
   final bool active;
   final VoidCallback onTap;
 
@@ -852,10 +882,12 @@ class _AvatarButton extends StatelessWidget {
               : null,
         ),
         alignment: Alignment.center,
-        child: Text(
-          initial,
-          style: R9Type.micro.copyWith(fontSize: 11, color: ds.muted),
-        ),
+        child: initial == null
+            ? Icon(Icons.person_outline, size: 17, color: ds.muted)
+            : Text(
+                initial!,
+                style: R9Type.micro.copyWith(fontSize: 11, color: ds.muted),
+              ),
       ),
     );
   }

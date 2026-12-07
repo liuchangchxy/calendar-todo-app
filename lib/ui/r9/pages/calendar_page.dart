@@ -16,6 +16,7 @@ import '../../../domain/records/todo_occurrence.dart';
 import '../../../l10n/r9_calendar_strings.dart';
 import '../composer_draft.dart';
 import '../data.dart';
+import '../feedback.dart';
 import '../format.dart';
 import '../primitives.dart';
 import '../state.dart';
@@ -79,6 +80,14 @@ class CalendarPage extends ConsumerWidget {
           ref.invalidate(actionTaskInstanceStatesProvider);
         },
       );
+    }
+    if ([
+      eventAsync,
+      allocationAsync,
+      todoAsync,
+      instanceStateAsync,
+    ].any((value) => value.isLoading && !value.hasValue)) {
+      return const Center(child: CircularProgressIndicator());
     }
     final eventRows = eventAsync.valueOrNull ?? const <Event>[];
     final allocationRows =
@@ -366,6 +375,7 @@ class CalendarPage extends ConsumerWidget {
     final body = Column(
       children: [
         header,
+        const R9RecurrenceErrorBanner(),
         Expanded(
           child: context.r9Desktop || mode == CalendarViewMode.month
               ? content
@@ -696,14 +706,14 @@ class CalendarPage extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
               action(
-                icon: Icons.event_outlined,
+                icon: R9Icons.event,
                 title: strings.newEvent,
                 subtitle: strings.newEventHint,
                 value: _SlotAction.event,
               ),
               Container(height: 1, color: ds.lineSoft),
               action(
-                icon: Icons.check_box_outlined,
+                icon: R9Icons.todo,
                 title: strings.newTodo,
                 subtitle: strings.newTodoHint,
                 value: _SlotAction.todo,
@@ -776,7 +786,7 @@ class CalendarPage extends ConsumerWidget {
     if (visible.isEmpty) {
       ScaffoldMessenger.maybeOf(
         context,
-      )?.showSnackBar(SnackBar(content: Text(strings.pickExistingEmpty)));
+      )?.showR9SnackBar(SnackBar(content: Text(strings.pickExistingEmpty)));
       return;
     }
     final picked = await showR9Sheet<Todo>(
@@ -883,7 +893,7 @@ class CalendarPage extends ConsumerWidget {
         occurrenceId: occurrenceId,
       );
       if (!context.mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      ScaffoldMessenger.maybeOf(context)?.showR9SnackBar(
         SnackBar(
           content: Text(
             strings.arranged(
@@ -899,7 +909,7 @@ class CalendarPage extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.maybeOf(
           context,
-        )?.showSnackBar(SnackBar(content: Text(strings.moveFailed)));
+        )?.showR9SnackBar(SnackBar(content: Text(strings.moveFailed)));
       }
     }
   }
@@ -912,6 +922,9 @@ class CalendarPage extends ConsumerWidget {
     required int minute,
     required R9CalendarStrings strings,
   }) async {
+    // Undo runs after the toast survives a page switch, so it reads from the
+    // container captured here instead of a widget-scoped ref.
+    final container = ProviderScope.containerOf(context, listen: false);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final targetStart = DateTime(
       day.year,
@@ -926,13 +939,13 @@ class CalendarPage extends ConsumerWidget {
           // Moving one occurrence of a series would shift the whole series,
           // which the writers cannot express; refuse instead of corrupting it.
           if (event.rrule != null && event.rrule!.isNotEmpty) {
-            messenger?.showSnackBar(
+            messenger?.showR9SnackBar(
               SnackBar(content: Text(strings.dragRecurringBlocked)),
             );
             return;
           }
           if (!r9SameDay(r9Day(fromDay), r9Day(event.start))) {
-            messenger?.showSnackBar(
+            messenger?.showR9SnackBar(
               SnackBar(content: Text(strings.dragEventTailBlocked)),
             );
             return;
@@ -953,7 +966,7 @@ class CalendarPage extends ConsumerWidget {
           final previousEnd = event.occurrenceStart != null
               ? event.seriesEnd
               : event.end;
-          await ref.read(updateEventProvider)(
+          await container.read(updateEventProvider)(
             event.drifId,
             EventsCompanion(
               startDt: Value(startDt),
@@ -963,7 +976,7 @@ class CalendarPage extends ConsumerWidget {
           );
           messenger
             ?..hideCurrentSnackBar()
-            ..showSnackBar(
+            ..showR9SnackBar(
               SnackBar(
                 content: Text(
                   strings.movedEventTo(
@@ -974,7 +987,7 @@ class CalendarPage extends ConsumerWidget {
                 action: SnackBarAction(
                   label: strings.undo,
                   onPressed: () => _undoEventMove(
-                    ref,
+                    container,
                     event.drifId,
                     movedToStart: startDt,
                     movedToEnd: endDt,
@@ -987,7 +1000,7 @@ class CalendarPage extends ConsumerWidget {
         case _AllocationDragData(:final item, :final fromDay):
           final startAt = item.allocation.startAt.toLocal();
           if (!r9SameDay(r9Day(fromDay), r9Day(startAt))) {
-            messenger?.showSnackBar(
+            messenger?.showR9SnackBar(
               SnackBar(content: Text(strings.dragTailBlocked)),
             );
             return;
@@ -1001,20 +1014,20 @@ class CalendarPage extends ConsumerWidget {
           final previousStart = item.allocation.startAt;
           final previousEnd = item.allocation.endAt;
           final nextEnd = targetStart.add(safeDuration);
-          await ref.read(rescheduleTaskAllocationProvider)(
+          await container.read(rescheduleTaskAllocationProvider)(
             id: item.allocation.id,
             startAt: targetStart,
             endAt: nextEnd,
           );
           messenger
             ?..hideCurrentSnackBar()
-            ..showSnackBar(
+            ..showR9SnackBar(
               SnackBar(
                 content: Text(strings.movedUndo),
                 action: SnackBarAction(
                   label: strings.undo,
                   onPressed: () => _undoAllocationMove(
-                    ref,
+                    container,
                     item.allocation.id,
                     movedToStart: targetStart,
                     movedToEnd: nextEnd,
@@ -1038,7 +1051,7 @@ class CalendarPage extends ConsumerWidget {
       }
     } catch (_) {
       if (context.mounted) {
-        messenger?.showSnackBar(SnackBar(content: Text(strings.moveFailed)));
+        messenger?.showR9SnackBar(SnackBar(content: Text(strings.moveFailed)));
       }
     }
   }
@@ -1070,7 +1083,7 @@ class CalendarPage extends ConsumerWidget {
       if (!context.mounted) return;
       messenger
         ?..hideCurrentSnackBar()
-        ..showSnackBar(
+        ..showR9SnackBar(
           SnackBar(
             content: Text(
               strings.arranged(
@@ -1084,7 +1097,7 @@ class CalendarPage extends ConsumerWidget {
     } catch (error) {
       debugPrint('r9 calendar: dropped plan failed: $error');
       if (context.mounted) {
-        messenger?.showSnackBar(SnackBar(content: Text(strings.moveFailed)));
+        messenger?.showR9SnackBar(SnackBar(content: Text(strings.moveFailed)));
       }
     }
   }
@@ -1100,6 +1113,7 @@ class CalendarPage extends ConsumerWidget {
     required int endMin,
     required R9CalendarStrings strings,
   }) async {
+    final container = ProviderScope.containerOf(context, listen: false);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final dayStart = r9Day(day);
     final newEnd = dayStart.add(Duration(minutes: endMin));
@@ -1107,19 +1121,19 @@ class CalendarPage extends ConsumerWidget {
       final event = segment.event;
       if (event != null) {
         if (!r9SameDay(event.start, dayStart)) {
-          messenger?.showSnackBar(
+          messenger?.showR9SnackBar(
             SnackBar(content: Text(strings.dragEventTailBlocked)),
           );
           return;
         }
         if (!newEnd.isAfter(event.start.add(const Duration(minutes: 15)))) {
-          messenger?.showSnackBar(
+          messenger?.showR9SnackBar(
             SnackBar(content: Text(strings.resizeTooShort)),
           );
           return;
         }
         final previousEnd = event.end;
-        await ref.read(updateEventProvider)(
+        await container.read(updateEventProvider)(
           event.drifId,
           EventsCompanion(
             endDt: Value(newEnd),
@@ -1128,13 +1142,13 @@ class CalendarPage extends ConsumerWidget {
         );
         messenger
           ?..hideCurrentSnackBar()
-          ..showSnackBar(
+          ..showR9SnackBar(
             SnackBar(
               content: Text(strings.resizedUndo),
               action: SnackBarAction(
                 label: strings.undo,
                 onPressed: () => _undoEventResize(
-                  ref,
+                  container,
                   event.drifId,
                   resizedTo: newEnd,
                   previousEnd: previousEnd,
@@ -1147,32 +1161,32 @@ class CalendarPage extends ConsumerWidget {
       final item = segment.allocation!;
       final startAt = item.allocation.startAt.toLocal();
       if (!r9SameDay(startAt, dayStart)) {
-        messenger?.showSnackBar(
+        messenger?.showR9SnackBar(
           SnackBar(content: Text(strings.dragTailBlocked)),
         );
         return;
       }
       if (!newEnd.isAfter(startAt.add(const Duration(minutes: 15)))) {
-        messenger?.showSnackBar(
+        messenger?.showR9SnackBar(
           SnackBar(content: Text(strings.resizeTooShort)),
         );
         return;
       }
       final previousEnd = item.allocation.endAt;
-      await ref.read(rescheduleTaskAllocationProvider)(
+      await container.read(rescheduleTaskAllocationProvider)(
         id: item.allocation.id,
         startAt: item.allocation.startAt,
         endAt: newEnd,
       );
       messenger
         ?..hideCurrentSnackBar()
-        ..showSnackBar(
+        ..showR9SnackBar(
           SnackBar(
             content: Text(strings.resizedUndo),
             action: SnackBarAction(
               label: strings.undo,
               onPressed: () => _undoAllocationResize(
-                ref,
+                container,
                 item.allocation.id,
                 startAt: item.allocation.startAt,
                 resizedTo: newEnd,
@@ -1184,23 +1198,23 @@ class CalendarPage extends ConsumerWidget {
     } catch (error) {
       debugPrint('r9 calendar: resize failed: $error');
       if (context.mounted) {
-        messenger?.showSnackBar(SnackBar(content: Text(strings.moveFailed)));
+        messenger?.showR9SnackBar(SnackBar(content: Text(strings.moveFailed)));
       }
     }
   }
 
   static Future<void> _undoEventResize(
-    WidgetRef ref,
+    ProviderContainer container,
     int eventId, {
     required DateTime resizedTo,
     required DateTime previousEnd,
   }) async {
-    final db = ref.read(databaseProvider);
+    final db = container.read(databaseProvider);
     final row = await (db.select(
       db.events,
     )..where((e) => e.id.equals(eventId))).getSingleOrNull();
     if (row == null || !_sameInstant(row.endDt, resizedTo)) return;
-    await ref.read(updateEventProvider)(
+    await container.read(updateEventProvider)(
       eventId,
       EventsCompanion(
         endDt: Value(previousEnd),
@@ -1210,18 +1224,18 @@ class CalendarPage extends ConsumerWidget {
   }
 
   static Future<void> _undoAllocationResize(
-    WidgetRef ref,
+    ProviderContainer container,
     int allocationId, {
     required DateTime startAt,
     required DateTime resizedTo,
     required DateTime previousEnd,
   }) async {
-    final db = ref.read(databaseProvider);
+    final db = container.read(databaseProvider);
     final row = await (db.select(
       db.taskAllocations,
     )..where((a) => a.id.equals(allocationId))).getSingleOrNull();
     if (row == null || !_sameInstant(row.endAt, resizedTo)) return;
-    await ref.read(rescheduleTaskAllocationProvider)(
+    await container.read(rescheduleTaskAllocationProvider)(
       id: allocationId,
       startAt: startAt,
       endAt: previousEnd,
@@ -1231,14 +1245,14 @@ class CalendarPage extends ConsumerWidget {
   /// Undo a drag only if the record still holds the interval this move wrote;
   /// a later move or resize is newer work and blocks it.
   static Future<void> _undoEventMove(
-    WidgetRef ref,
+    ProviderContainer container,
     int eventId, {
     required DateTime movedToStart,
     required DateTime movedToEnd,
     required DateTime previousStart,
     required DateTime previousEnd,
   }) async {
-    final db = ref.read(databaseProvider);
+    final db = container.read(databaseProvider);
     final row = await (db.select(
       db.events,
     )..where((e) => e.id.equals(eventId))).getSingleOrNull();
@@ -1247,7 +1261,7 @@ class CalendarPage extends ConsumerWidget {
         !_sameInstant(row.endDt, movedToEnd)) {
       return;
     }
-    await ref.read(updateEventProvider)(
+    await container.read(updateEventProvider)(
       eventId,
       EventsCompanion(
         startDt: Value(previousStart),
@@ -1258,14 +1272,14 @@ class CalendarPage extends ConsumerWidget {
   }
 
   static Future<void> _undoAllocationMove(
-    WidgetRef ref,
+    ProviderContainer container,
     int allocationId, {
     required DateTime movedToStart,
     required DateTime movedToEnd,
     required DateTime previousStart,
     required DateTime previousEnd,
   }) async {
-    final db = ref.read(databaseProvider);
+    final db = container.read(databaseProvider);
     final row = await (db.select(
       db.taskAllocations,
     )..where((a) => a.id.equals(allocationId))).getSingleOrNull();
@@ -1274,7 +1288,7 @@ class CalendarPage extends ConsumerWidget {
         !_sameInstant(row.endAt, movedToEnd)) {
       return;
     }
-    await ref.read(rescheduleTaskAllocationProvider)(
+    await container.read(rescheduleTaskAllocationProvider)(
       id: allocationId,
       startAt: previousStart,
       endAt: previousEnd,
@@ -1423,7 +1437,7 @@ class _CalendarHeader extends StatelessWidget {
             variant: planOpen
                 ? R9ButtonVariant.primary
                 : R9ButtonVariant.standard,
-            icon: Icons.check_box_outlined,
+            icon: R9Icons.plan,
             onPressed: onTogglePlan,
           );
     final add = R9IconButton(
@@ -1488,7 +1502,7 @@ class _CalendarHeader extends StatelessWidget {
                       ),
                     ),
                     R9IconButton(
-                      icon: Icons.schedule,
+                      icon: Icons.today_outlined,
                       size: 44,
                       iconSize: 17,
                       tooltip: strings.today,
@@ -1528,7 +1542,10 @@ class _CalendarHeader extends StatelessWidget {
                               CalendarViewMode.week,
                               strings.week,
                             ),
-                            R9SegmentedOption(CalendarViewMode.day, strings.day),
+                            R9SegmentedOption(
+                              CalendarViewMode.day,
+                              strings.day,
+                            ),
                           ],
                         ),
                       ),
@@ -1555,10 +1572,7 @@ class _CalendarHeader extends StatelessWidget {
           // calendar.js `cal-nav` order: ‹ · title · › · 今天.
           previous,
           const SizedBox(width: 2),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: title,
-          ),
+          SizedBox(width: 220, child: title),
           const SizedBox(width: 2),
           next,
           const SizedBox(width: 4),
@@ -1567,7 +1581,21 @@ class _CalendarHeader extends StatelessWidget {
           segmented,
           const SizedBox(width: 8),
           filter,
-          if (planToggle != null) ...[const SizedBox(width: 8), planToggle],
+          const SizedBox(width: 8),
+          Visibility(
+            visible: planToggle != null,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child:
+                planToggle ??
+                R9Button(
+                  label: '${strings.planning} $unscheduledCount',
+                  small: true,
+                  icon: R9Icons.plan,
+                  onPressed: onTogglePlan,
+                ),
+          ),
           add,
         ],
       ),
@@ -2288,15 +2316,15 @@ class _MonthCell extends StatelessWidget {
     }
     for (final event in digest.timedEvents) {
       final start = event.start.isBefore(day) ? day : event.start;
-      // calendar.js `.mcel.ev` prints the title only: the cell is too narrow for
-      // a clock, and the agenda beside it carries the time.
+      // Every timed entry on a cell — event or plan — prints the same clock,
+      // so the month grid never implies that one kind of block has no time.
       out.add(
         _MonthEntry(
           kind: _MonthEntryKind.event,
           title: event.title,
           color: _eventColor(event, calendars, context),
           startMin: r9Minutes(start),
-          time: '',
+          time: strings.clock(start),
           hasClock: true,
           overdue: false,
           onTap: () => onOpenEvent(event),
@@ -3805,9 +3833,7 @@ class _AgendaPanel extends StatelessWidget {
                           style: R9Type.sectionTitle.copyWith(
                             fontSize: 16,
                             color: ds.ink,
-                            fontFeatures: const [
-                              FontFeature.tabularFigures(),
-                            ],
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
@@ -4291,7 +4317,7 @@ class _MobilePlanningBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
-                Icon(Icons.check_box_outlined, size: 13, color: ds.muted),
+                Icon(R9Icons.plan, size: 13, color: ds.muted),
                 const SizedBox(width: 8),
                 Text(
                   pickOne ? strings.planningPickOne : strings.planningOpenBar,
