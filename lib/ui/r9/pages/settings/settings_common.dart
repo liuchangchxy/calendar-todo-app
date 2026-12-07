@@ -87,10 +87,14 @@ class R9SettingsScroll extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gutter = context.r9Desktop ? 30.0 : 20.0;
+    final desktop = context.r9Desktop;
+    // `.set-body` is `padding:24px 30px 28px`; the phone's `.set-inner-m` is
+    // `14px 16px 24px`. The account page shares this wrapper and uses the same
+    // measures instead of a tighter custom gutter.
+    final gutter = desktop ? 30.0 : 16.0;
     return Scrollbar(
       child: ListView(
-        padding: EdgeInsets.fromLTRB(gutter, 6, gutter, 36),
+        padding: EdgeInsets.fromLTRB(gutter, desktop ? 18 : 14, gutter, 36),
         children: [
           Align(
             alignment: Alignment.topLeft,

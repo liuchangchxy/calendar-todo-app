@@ -71,6 +71,9 @@ class R9DetailPane extends ConsumerWidget {
   }
 }
 
+/// `base.css .dp-head` — or, on the phone, the detail page's own
+/// `.m-sub-top` band: a 44px back arrow, the kind centred, and a 40px spacer
+/// (mobile.js `mobileSubPage` builds that band outside `detail.js`).
 class _DetailHeader extends StatelessWidget {
   const _DetailHeader({
     required this.label,
@@ -79,6 +82,7 @@ class _DetailHeader extends StatelessWidget {
     required this.onEdit,
     required this.editTooltip,
     this.showEdit = true,
+    this.kindLabel,
   });
 
   final String label;
@@ -88,30 +92,86 @@ class _DetailHeader extends StatelessWidget {
   final String editTooltip;
   final bool showEdit;
 
+  /// The `.dp-head` kind when it differs from the band title (a recurring
+  /// occurrence is titled "待办 · 本次" but its head still just says 待办).
+  final String? kindLabel;
+
+  Widget _kind(BuildContext context) {
+    final ds = context.r9;
+    return Text(
+      kindLabel ?? label,
+      style: R9Type.groupLabel.copyWith(
+        fontSize: 10.5,
+        letterSpacing: 0.7,
+        color: ds.muted,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
+    if (mobile) {
+      // mobile.js `mobileSubPage` draws its own `.m-sub-top` band above the
+      // detail, and `detail.js`'s `.dp-head` (kind row) stays under it.
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            height: 52,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: ds.line)),
+            ),
+            child: Row(
+              children: [
+                R9IconButton(
+                  icon: Icons.arrow_back,
+                  iconSize: 19,
+                  onPressed: onClose,
+                ),
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: R9Type.rowTitle.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: ds.ink,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 40),
+              ],
+            ),
+          ),
+          Container(
+            constraints: const BoxConstraints(minHeight: 52),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: ds.lineSoft)),
+            ),
+            alignment: Alignment.centerLeft,
+            child: _kind(context),
+          ),
+        ],
+      );
+    }
     return Container(
-      height: 54,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      // base.css `.dp-head`: `min-height:52px; padding:12px 16px` — the kind
+      // sits at the leading edge and the 30px close button at the far right.
+      constraints: const BoxConstraints(minHeight: 52),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: ds.line)),
+        border: Border(bottom: BorderSide(color: ds.lineSoft)),
       ),
       child: Row(
         children: [
-          if (mobile)
-            R9IconButton(
-              icon: Icons.arrow_back,
-              iconSize: 18,
-              onPressed: onClose,
-            )
-          else
-            R9IconButton(icon: Icons.close, iconSize: 16, onPressed: onClose),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: R9Type.meta.copyWith(fontSize: 12, color: ds.muted),
-          ),
+          _kind(context),
           const Spacer(),
           if (showEdit)
             R9IconButton(
@@ -120,6 +180,7 @@ class _DetailHeader extends StatelessWidget {
               tooltip: editTooltip,
               onPressed: onEdit,
             ),
+          R9IconButton(icon: Icons.close, iconSize: 15, onPressed: onClose),
         ],
       ),
     );
@@ -268,6 +329,7 @@ class _TodoDetailBody extends ConsumerWidget {
           label: occurrenceId != null
               ? '${l.todo} · ${l.thisOccurrence}'
               : l.todo,
+          kindLabel: l.todo,
           mobile: mobile,
           onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
           onEdit: () {},
@@ -276,7 +338,14 @@ class _TodoDetailBody extends ConsumerWidget {
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 26),
+            // base.css `.dp-body {padding:4px 20px 20px}`; the phone's
+            // `.m-scroll>.dp-body` starts at 0 and keeps the 16px gutters.
+            padding: EdgeInsets.fromLTRB(
+              mobile ? 16 : 20,
+              mobile ? 0 : 4,
+              mobile ? 16 : 20,
+              20,
+            ),
             children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1415,6 +1484,7 @@ class _EventDetailBody extends ConsumerWidget {
       children: [
         _DetailHeader(
           label: isOccurrence ? '${l.event} · ${l.thisOccurrence}' : l.event,
+          kindLabel: l.event,
           mobile: mobile,
           onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
           onEdit: () {},
@@ -1423,7 +1493,14 @@ class _EventDetailBody extends ConsumerWidget {
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 26),
+            // base.css `.dp-body {padding:4px 20px 20px}`; the phone's
+            // `.m-scroll>.dp-body` starts at 0 and keeps the 16px gutters.
+            padding: EdgeInsets.fromLTRB(
+              mobile ? 16 : 20,
+              mobile ? 0 : 4,
+              mobile ? 16 : 20,
+              20,
+            ),
             children: [
               Row(
                 children: [

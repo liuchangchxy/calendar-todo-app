@@ -63,9 +63,8 @@ void main() {
     expect(find.byType(R9SettingsPage), findsOneWidget);
     expect(find.text('MY CALENDARS'), findsOneWidget);
 
-    // Back to the settings list, then back to the hub.
-    await tester.tap(find.byIcon(Icons.arrow_back).first);
-    await tester.pumpAndSettle();
+    // The section's own back arrow returns straight to the hub — on the phone
+    // the prototype has no settings index page in between.
     await tester.tap(find.byIcon(Icons.arrow_back).first);
     await tester.pumpAndSettle();
     expect(find.text('ACCOUNT & SERVICES'), findsOneWidget);

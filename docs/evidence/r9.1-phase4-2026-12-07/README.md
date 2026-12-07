@@ -47,7 +47,7 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
 | `*-mobile-today` | 手机 Today |
 | `*-mobile-todo-{all,inbox,due}` | 手机待办三种模式 |
 | `*-mobile-calendar-{month,week,day}` | 手机日历三种视图 |
-| `*-mobile-{me,settings,settings-appearance}` | 手机我的与设置 |
+| `*-mobile-{me,settings,settings-appearance}` | 手机我的、设置·通用、设置·外观：手机没有设置索引页，`open=settings` 直接落到通用分区，页头写分区名 |
 | `*-mobile-detail-todo` | 手机待办详情 |
 | `*-mobile-composer` | 手机 Composer Sheet |
 | `prototype-desktop-settings` | 原型设置·通用（App 侧对应 `app-desktop-settings-general`） |
@@ -98,13 +98,26 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
   - AI 页：`一句话` + 生成提案/配置收在 `.ai-box` 卡里，两个按钮等宽 36px；
     `提案记录` 是 `.section-h` 的 11px 字距标题（右上计数），说明文字在其下，
     与 `me.js aiInner()` 一致。
-  - 手机子页头：设置 / 账号 / AI 都按 `.m-sub-top`（52px，44px 返回键、
-    居中标题、右侧 40px 占位）排版；桌面仍按 `.aux-top` 左对齐。
+  - 手机设置没有索引页：`settings.js settingsMobile()` 里没有「设置」列表，
+    「我的」里每个入口直接进各自分区，页头 `.m-sub-top` 写的是该分区名
+    （`通用` / `外观` ……）；返回键一步回到「我的」。桌面设置按 `settingsView`
+    没有自己的页头带，左侧 `设置` 栏 + `返回工作区` 收尾。
+  - 手机子页头：设置 / 账号 / AI 都按 `.m-sub-top`（52px、44px 返回键、
+    居中标题、右侧 40px 占位）排版；账号与 AI 的桌面页头按 `.aux-top`（50px、
+    12.5px 灰字标题贴在返回键旁），不再悬一条与顶栏重复的 54px 带。
+  - 详情页页头：桌面按 `.dp-head`（`min-height:52px`、左「待办/日程」小字、
+    右端 30px 关闭键）；手机在详情上方叠 `.m-sub-top`（返回键 + 居中「待办」）
+    再接 `.dp-head` 的 kind 行，与 `mobile.js mobileSubPage` + `detail.js` 的
+    组合一致。AI 页不再在页头放「本地规则解析」注记——原型 `aux-top` 只有标题，
+    来源说明由正文首段承担。
+  - 设置正文的边距取 `.set-body`（桌面 24/30/28）与 `.set-inner-m`（手机
+    14/16/24）；账号页共用同一容器，因此两侧留白一致。
   - 通用页：六行总览是 `.ovw-row` 解剖——76px 键列、左对齐值、右端箭头；
     「AI 配置与审核」的 `打开` 按钮贴右端，不再被居中；数据概览后不再追加
     备份说明（那是「数据」分区自己的 `.ok-note`）。
 - **手机**：Today 的 Now 卡、三组折叠列表、截止徽标；待办三种模式；日历月点阵、
-  周条 + 当日时间轴 + 「打开待安排」；我的目录与设置列表。
+  周条 + 当日时间轴 + 「打开待安排」；我的目录；设置从「我的」直接进分区
+  （通用 / 外观），没有索引页。
 - **详情页**：标题下为对象自己的日期（`12 月 7 日`），时间/整理两段字段行与原型
   一致——截止显示绝对日期 `12 月 7 日 17:00`，计划执行为 `1 段`，提醒为
   `1 条 · 今天 16:45`；日历与优先级各自有行，标题区不再重复成徽标。分区顺序按

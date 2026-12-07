@@ -30,8 +30,8 @@ void main() {
   }
 
   Future<void> backToWorkspace(WidgetTester tester) async {
-    await tester.tap(find.byIcon(Icons.arrow_back).first);
-    await tester.pumpAndSettle();
+    // The phone opens one section directly (settings.js `settingsMobile()` has
+    // no index page), so the back arrow returns to 我的 in one step.
     await tester.tap(find.byIcon(Icons.arrow_back).first);
     await tester.pumpAndSettle();
   }

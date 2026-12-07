@@ -25,14 +25,17 @@ class R9AccountPage extends ConsumerWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textAlign: desktop ? TextAlign.start : TextAlign.center,
-      style: R9Type.rowTitle.copyWith(
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
-        color: ds.ink,
-      ),
+      style: desktop
+          // me.js accountView `.aux-top span`: 12.5px muted beside the back.
+          ? R9Type.meta.copyWith(fontSize: 12.5, color: ds.muted)
+          : R9Type.rowTitle.copyWith(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: ds.ink,
+            ),
     );
     final back = R9IconButton(
-      icon: desktop ? Icons.close : Icons.arrow_back,
+      icon: Icons.arrow_back,
       iconSize: 18,
       onPressed: () => ref.read(r9WorkspaceProvider.notifier).closeOverlay(),
     );
@@ -41,7 +44,7 @@ class R9AccountPage extends ConsumerWidget {
         Container(
           // me.js accountView: desktop `.aux-top` is 50px with the title next
           // to the back arrow; phone `.m-sub-top` is 52px with a centred title.
-          height: desktop ? 54 : 52,
+          height: desktop ? 50 : 52,
           padding: EdgeInsets.symmetric(horizontal: desktop ? 18 : 8),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: ds.line)),
@@ -50,7 +53,7 @@ class R9AccountPage extends ConsumerWidget {
               ? Row(
                   children: [
                     back,
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 10),
                     Expanded(child: title),
                   ],
                 )

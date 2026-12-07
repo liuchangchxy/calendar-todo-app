@@ -32,7 +32,6 @@ extension R9AiStrings on R9Strings {
       zh ? '这条消息没有发送成功。' : 'This message did not go through.';
   String get aiChatRetry => zh ? '重试' : 'Retry';
   String get aiChatThinking => zh ? '正在回复…' : 'Replying…';
-  String get aiProviderRemote => zh ? '远端模型' : 'Remote model';
   String get aiHistoryNote => zh
       ? '提案记录只保存在本机，最多保留最近 8 条。'
       : 'Proposal history is stored on this device, keeping the latest 8 entries.';
@@ -47,7 +46,6 @@ extension R9AiStrings on R9Strings {
   String get aiConfig => zh ? '配置' : 'Configure';
   String get aiConfigTitle => zh ? '模型配置' : 'Model settings';
   String get aiProvider => zh ? '提供方' : 'Provider';
-  String get aiProviderLocal => zh ? '本地规则解析' : 'Local rule parser';
   String get aiBaseUrl => zh ? 'Base URL' : 'Base URL';
   String get aiApiKey => zh ? 'API Key' : 'API Key';
   String get aiApiKeyHint => zh

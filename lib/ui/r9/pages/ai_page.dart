@@ -199,7 +199,7 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
     final aiEnabled = flags?.isEnabled(FeatureFlag.aiAssistant) ?? false;
     return Column(
       children: [
-        _header(context, config, aiEnabled),
+        _header(context),
         _modeBar(context),
         Expanded(
           child: _mode == _AiMode.proposal
@@ -214,22 +214,23 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
     );
   }
 
-  Widget _header(BuildContext context, AiConfig? config, bool aiEnabled) {
+  Widget _header(BuildContext context) {
     final ds = context.r9;
     final desktop = context.r9Desktop;
-    final providerLabel = config == null
-        ? r9s.aiProviderLocal
-        : '${r9s.aiProviderRemote} · ${config.model}';
     final title = Text(
       r9s.aiLocalTitle,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textAlign: desktop ? TextAlign.start : TextAlign.center,
-      style: R9Type.rowTitle.copyWith(
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
-        color: ds.ink,
-      ),
+      style: desktop
+          // me.js aiView `.aux-top span`: 12.5px muted beside the back arrow.
+          ? R9Type.meta.copyWith(fontSize: 12.5, color: ds.muted)
+          // `.m-sub-top b`: 15px 600, centred.
+          : R9Type.rowTitle.copyWith(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: ds.ink,
+            ),
     );
     final clear = _mode == _AiMode.chat && ref.watch(aiChatProvider).isNotEmpty
         ? R9IconButton(
@@ -240,10 +241,9 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
           )
         : null;
     return Container(
-      // me.js aiView: desktop `.aux-top` (54px) with the title beside the back
-      // arrow; phone `.m-sub-top` (52px) centres the title and keeps the
-      // provider label as a small right-hand note.
-      height: desktop ? 54 : 52,
+      // me.js aiView: desktop `.aux-top` is 50px with the title beside the back
+      // arrow; phone `.m-sub-top` is 52px and centres it.
+      height: desktop ? 50 : 52,
       padding: EdgeInsets.symmetric(horizontal: desktop ? 18 : 8),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: ds.line)),
@@ -251,25 +251,19 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
       child: Row(
         children: [
           R9IconButton(
-            icon: desktop ? Icons.close : Icons.arrow_back,
+            icon: Icons.arrow_back,
             iconSize: 18,
             onPressed: () =>
                 ref.read(r9WorkspaceProvider.notifier).closeOverlay(),
           ),
           if (desktop) ...[
-            const SizedBox(width: 6),
+            const SizedBox(width: 10),
             Expanded(child: title),
             if (clear != null) clear,
-            const SizedBox(width: 6),
-            Text(providerLabel, style: R9Type.micro.copyWith(color: ds.muted)),
           ] else ...[
             Expanded(child: Center(child: title)),
             if (clear != null) clear,
-            const SizedBox(width: 4),
-            Text(
-              providerLabel,
-              style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.muted),
-            ),
+            const SizedBox(width: 40),
           ],
         ],
       ),

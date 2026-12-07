@@ -17,14 +17,17 @@ import 'settings/tag_settings.dart';
 import 'settings/todo_settings.dart';
 import 'settings/trash_settings.dart';
 
-/// R9.1 settings: the prototype's nine-section left column on desktop, a
-/// drill-down list on mobile. Account & Sync and the AI assistant are their
-/// own sub-pages, reached from General, so the nine stay nine.
+/// R9.1 settings: the prototype's nine-section left column on desktop. On the
+/// phone the prototype has no settings index at all — every entry in 我的
+/// opens one section's own sub-page (`settings.js settingsMobile()`), so the
+/// page shows the active section directly, titled with its name.
+/// Account & Sync and the AI assistant are their own sub-pages, reached from
+/// General, so the nine stay nine.
 class R9SettingsPage extends ConsumerStatefulWidget {
   const R9SettingsPage({super.key, this.initialSection});
 
-  /// Entry points outside Settings (e.g. Me → About DaySpark) can open the
-  /// overlay directly on a section instead of General.
+  /// Entry points outside Settings (e.g. Me → Calendar, or a deep link) open
+  /// the overlay directly on a section instead of General.
   final R9SettingsSection? initialSection;
 
   @override
@@ -34,59 +37,31 @@ class R9SettingsPage extends ConsumerStatefulWidget {
 class _R9SettingsPageState extends ConsumerState<R9SettingsPage> {
   late R9SettingsSection _section =
       widget.initialSection ?? R9SettingsSection.general;
-  bool _mobileDetail = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // A deep-linked section should show its body immediately on mobile.
-    if (widget.initialSection != null &&
-        widget.initialSection != R9SettingsSection.general &&
-        !context.r9Desktop) {
-      _mobileDetail = true;
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
     final desktop = context.r9Desktop;
+    // settings.js `settingsView`: the desktop page is the nav column plus the
+    // body, with no band of its own — the app's top bar already sits above it,
+    // and 返回工作区 closes it from the nav foot. Only the phone has a
+    // `.m-sub-top` band, titled with the section's own name.
+    if (desktop) return _desktopBody(context);
     return Column(
       children: [
-        _header(context, desktop),
-        Expanded(
-          child: desktop
-              ? _desktopBody(context)
-              : (_mobileDetail ? _mobileBody(context) : _mobileList(context)),
-        ),
+        _header(context),
+        Expanded(child: _mobileBody(context)),
       ],
     );
   }
 
-  Widget _header(BuildContext context, bool desktop) {
+  Widget _header(BuildContext context) {
     final ds = context.r9;
     final s = context.r9s;
-    final title = !desktop && _mobileDetail
-        ? _section.label(s)
-        : s.settingsTitle;
-    final back = R9IconButton(
-      icon: desktop ? Icons.close : Icons.arrow_back,
-      iconSize: 18,
-      tooltip: desktop ? s.close : (_mobileDetail ? s.back : s.backToWorkspace),
-      onPressed: () {
-        if (desktop) {
-          ref.read(r9WorkspaceProvider.notifier).closeOverlay();
-        } else if (_mobileDetail) {
-          setState(() => _mobileDetail = false);
-        } else {
-          ref.read(r9WorkspaceProvider.notifier).closeOverlay();
-        }
-      },
-    );
     final titleText = Text(
-      title,
+      _section.label(s),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      textAlign: desktop ? TextAlign.start : TextAlign.center,
+      textAlign: TextAlign.center,
       style: R9Type.rowTitle.copyWith(
         fontSize: 15,
         fontWeight: FontWeight.w600,
@@ -94,29 +69,26 @@ class _R9SettingsPageState extends ConsumerState<R9SettingsPage> {
       ),
     );
     return Container(
-      height: desktop ? R9Size.topBarHeight : 52,
-      padding: EdgeInsets.symmetric(horizontal: desktop ? 18 : 8),
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: ds.line)),
       ),
       // base.css `.m-sub-top`: the phone sub-page title is centred between a
-      // 44px back button and a 40px spacer. The desktop band keeps the original
-      // back-then-title alignment.
-      child: desktop
-          ? Row(
-              children: [
-                back,
-                const SizedBox(width: 6),
-                Expanded(child: titleText),
-              ],
-            )
-          : Row(
-              children: [
-                back,
-                Expanded(child: Center(child: titleText)),
-                const SizedBox(width: 40),
-              ],
-            ),
+      // 44px back button and a 40px spacer (mobile.js settingsMobile).
+      child: Row(
+        children: [
+          R9IconButton(
+            icon: Icons.arrow_back,
+            iconSize: 18,
+            tooltip: s.back,
+            onPressed: () =>
+                ref.read(r9WorkspaceProvider.notifier).closeOverlay(),
+          ),
+          Expanded(child: Center(child: titleText)),
+          const SizedBox(width: 40),
+        ],
+      ),
     );
   }
 
@@ -207,46 +179,6 @@ class _R9SettingsPageState extends ConsumerState<R9SettingsPage> {
     );
   }
 
-  Widget _mobileList(BuildContext context) {
-    final ds = context.r9;
-    final s = context.r9s;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-      children: [
-        R9SettingsCard(
-          children: [
-            for (final section in R9SettingsSection.values)
-              if (section.inPrimaryNav)
-                _MobileEntry(
-                  icon: section.icon,
-                  label: section.label(s),
-                  divider: section != R9SettingsSection.about,
-                  onTap: () => setState(() {
-                    _section = section;
-                    _mobileDetail = true;
-                  }),
-                ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        R9SettingsNote(s.generalIntro),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: R9Button(
-            label: s.backToWorkspace,
-            icon: Icons.arrow_back,
-            variant: R9ButtonVariant.ghost,
-            onPressed: () =>
-                ref.read(r9WorkspaceProvider.notifier).closeOverlay(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text('DaySpark R9.1', style: R9Type.micro.copyWith(color: ds.faint)),
-      ],
-    );
-  }
-
   Widget _mobileBody(BuildContext context) {
     return Column(
       children: [
@@ -284,10 +216,7 @@ class _R9SettingsPageState extends ConsumerState<R9SettingsPage> {
   }
 
   void _jump(R9SettingsSection section) {
-    setState(() {
-      _section = section;
-      if (!context.r9Desktop) _mobileDetail = true;
-    });
+    setState(() => _section = section);
   }
 }
 
@@ -349,46 +278,3 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-class _MobileEntry extends StatelessWidget {
-  const _MobileEntry({
-    required this.icon,
-    required this.label,
-    required this.divider,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool divider;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.r9;
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 50),
-        padding: const EdgeInsets.symmetric(horizontal: 13),
-        decoration: BoxDecoration(
-          border: divider
-              ? Border(bottom: BorderSide(color: ds.lineSoft))
-              : null,
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 17, color: ds.muted),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                label,
-                style: R9Type.fieldValue.copyWith(fontSize: 14, color: ds.ink),
-              ),
-            ),
-            Icon(Icons.chevron_right, size: 15, color: ds.faint),
-          ],
-        ),
-      ),
-    );
-  }
-}
