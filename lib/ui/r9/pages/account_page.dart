@@ -19,33 +19,48 @@ class R9AccountPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ds = context.r9;
     final s = R9SettingsStrings(Localizations.localeOf(context));
+    final desktop = context.r9Desktop;
+    final title = Text(
+      s.accountAndSync,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: desktop ? TextAlign.start : TextAlign.center,
+      style: R9Type.rowTitle.copyWith(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: ds.ink,
+      ),
+    );
+    final back = R9IconButton(
+      icon: desktop ? Icons.close : Icons.arrow_back,
+      iconSize: 18,
+      onPressed: () => ref.read(r9WorkspaceProvider.notifier).closeOverlay(),
+    );
     return Column(
       children: [
         Container(
-          height: 54,
-          padding: EdgeInsets.symmetric(horizontal: context.r9Desktop ? 18 : 8),
+          // me.js accountView: desktop `.aux-top` is 50px with the title next
+          // to the back arrow; phone `.m-sub-top` is 52px with a centred title.
+          height: desktop ? 54 : 52,
+          padding: EdgeInsets.symmetric(horizontal: desktop ? 18 : 8),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: ds.line)),
           ),
-          child: Row(
-            children: [
-              R9IconButton(
-                icon: context.r9Desktop ? Icons.close : Icons.arrow_back,
-                iconSize: 18,
-                onPressed: () =>
-                    ref.read(r9WorkspaceProvider.notifier).closeOverlay(),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                s.accountAndSync,
-                style: R9Type.rowTitle.copyWith(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: ds.ink,
+          child: desktop
+              ? Row(
+                  children: [
+                    back,
+                    const SizedBox(width: 6),
+                    Expanded(child: title),
+                  ],
+                )
+              : Row(
+                  children: [
+                    back,
+                    Expanded(child: Center(child: title)),
+                    const SizedBox(width: 40),
+                  ],
                 ),
-              ),
-            ],
-          ),
         ),
         Expanded(
           child: Align(

@@ -216,42 +216,61 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
 
   Widget _header(BuildContext context, AiConfig? config, bool aiEnabled) {
     final ds = context.r9;
+    final desktop = context.r9Desktop;
     final providerLabel = config == null
         ? r9s.aiProviderLocal
         : '${r9s.aiProviderRemote} · ${config.model}';
+    final title = Text(
+      r9s.aiLocalTitle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: desktop ? TextAlign.start : TextAlign.center,
+      style: R9Type.rowTitle.copyWith(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: ds.ink,
+      ),
+    );
+    final clear = _mode == _AiMode.chat && ref.watch(aiChatProvider).isNotEmpty
+        ? R9IconButton(
+            icon: Icons.delete_outline,
+            iconSize: 17,
+            tooltip: r9s.aiChatClear,
+            onPressed: _chatBusy ? null : _clearChat,
+          )
+        : null;
     return Container(
-      height: 54,
-      padding: EdgeInsets.symmetric(horizontal: context.r9Desktop ? 18 : 8),
+      // me.js aiView: desktop `.aux-top` (54px) with the title beside the back
+      // arrow; phone `.m-sub-top` (52px) centres the title and keeps the
+      // provider label as a small right-hand note.
+      height: desktop ? 54 : 52,
+      padding: EdgeInsets.symmetric(horizontal: desktop ? 18 : 8),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: ds.line)),
       ),
       child: Row(
         children: [
           R9IconButton(
-            icon: context.r9Desktop ? Icons.close : Icons.arrow_back,
+            icon: desktop ? Icons.close : Icons.arrow_back,
             iconSize: 18,
             onPressed: () =>
                 ref.read(r9WorkspaceProvider.notifier).closeOverlay(),
           ),
-          const SizedBox(width: 6),
-          Text(
-            r9s.aiLocalTitle,
-            style: R9Type.rowTitle.copyWith(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: ds.ink,
+          if (desktop) ...[
+            const SizedBox(width: 6),
+            Expanded(child: title),
+            if (clear != null) clear,
+            const SizedBox(width: 6),
+            Text(providerLabel, style: R9Type.micro.copyWith(color: ds.muted)),
+          ] else ...[
+            Expanded(child: Center(child: title)),
+            if (clear != null) clear,
+            const SizedBox(width: 4),
+            Text(
+              providerLabel,
+              style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.muted),
             ),
-          ),
-          const Spacer(),
-          if (_mode == _AiMode.chat && ref.watch(aiChatProvider).isNotEmpty)
-            R9IconButton(
-              icon: Icons.delete_outline,
-              iconSize: 17,
-              tooltip: r9s.aiChatClear,
-              onPressed: _chatBusy ? null : _clearChat,
-            ),
-          const SizedBox(width: 6),
-          Text(providerLabel, style: R9Type.micro.copyWith(color: ds.muted)),
+          ],
         ],
       ),
     );

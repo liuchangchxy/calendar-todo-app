@@ -68,41 +68,55 @@ class _R9SettingsPageState extends ConsumerState<R9SettingsPage> {
     final title = !desktop && _mobileDetail
         ? _section.label(s)
         : s.settingsTitle;
+    final back = R9IconButton(
+      icon: desktop ? Icons.close : Icons.arrow_back,
+      iconSize: 18,
+      tooltip: desktop ? s.close : (_mobileDetail ? s.back : s.backToWorkspace),
+      onPressed: () {
+        if (desktop) {
+          ref.read(r9WorkspaceProvider.notifier).closeOverlay();
+        } else if (_mobileDetail) {
+          setState(() => _mobileDetail = false);
+        } else {
+          ref.read(r9WorkspaceProvider.notifier).closeOverlay();
+        }
+      },
+    );
+    final titleText = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: desktop ? TextAlign.start : TextAlign.center,
+      style: R9Type.rowTitle.copyWith(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: ds.ink,
+      ),
+    );
     return Container(
-      height: R9Size.topBarHeight,
+      height: desktop ? R9Size.topBarHeight : 52,
       padding: EdgeInsets.symmetric(horizontal: desktop ? 18 : 8),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: ds.line)),
       ),
-      child: Row(
-        children: [
-          R9IconButton(
-            icon: desktop ? Icons.close : Icons.arrow_back,
-            iconSize: 18,
-            tooltip: desktop
-                ? s.close
-                : (_mobileDetail ? s.back : s.backToWorkspace),
-            onPressed: () {
-              if (desktop) {
-                ref.read(r9WorkspaceProvider.notifier).closeOverlay();
-              } else if (_mobileDetail) {
-                setState(() => _mobileDetail = false);
-              } else {
-                ref.read(r9WorkspaceProvider.notifier).closeOverlay();
-              }
-            },
-          ),
-          const SizedBox(width: 6),
-          Text(
-            title,
-            style: R9Type.rowTitle.copyWith(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: ds.ink,
+      // base.css `.m-sub-top`: the phone sub-page title is centred between a
+      // 44px back button and a 40px spacer. The desktop band keeps the original
+      // back-then-title alignment.
+      child: desktop
+          ? Row(
+              children: [
+                back,
+                const SizedBox(width: 6),
+                Expanded(child: titleText),
+              ],
+            )
+          : Row(
+              children: [
+                back,
+                Expanded(child: Center(child: titleText)),
+                const SizedBox(width: 40),
+              ],
             ),
-          ),
-        ],
-      ),
     );
   }
 
