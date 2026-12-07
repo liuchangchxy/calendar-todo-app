@@ -66,14 +66,10 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       // field otherwise paints the whole title as a selection block. The
       // browser applies its own selection after focus, so collapse it again on
       // the next frame rather than with a timer.
-      _title.selection = TextSelection.collapsed(
-        offset: _title.text.length,
-      );
+      _title.selection = TextSelection.collapsed(offset: _title.text.length);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_titleFocus.hasFocus) return;
-        _title.selection = TextSelection.collapsed(
-          offset: _title.text.length,
-        );
+        _title.selection = TextSelection.collapsed(offset: _title.text.length);
       });
     });
   }
@@ -192,11 +188,15 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
 
   Widget _head(BuildContext context, R9ComposerDraft draft) {
     return Padding(
+      // `.m-cdraft .cd-top{padding:2px 16px 6px}` on the phone. Desktop
+      // `composer.js` leaves `.cd-top` flush (its 8px track radius then rubs the
+      // card's 10px corner); we keep the same 12px gutter as `.cd-input` so the
+      // track sits inside the radius.
       padding: EdgeInsets.fromLTRB(
         widget.mobile ? 16 : 12,
-        widget.mobile ? 10 : 9,
+        widget.mobile ? 2 : 8,
         widget.mobile ? 8 : 6,
-        2,
+        widget.mobile ? 6 : 2,
       ),
       child: Row(
         children: [
@@ -210,20 +210,24 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
           ),
           const Spacer(),
           R9IconButton(
-            icon: draft.more ? Icons.keyboard_arrow_up : Icons.more_horiz,
-            iconSize: 15,
+            // composer.js `draftHTML`: `dots` collapsed, a chevron expanded.
+            // The prototype draws a *down* chevron for both this and 收起创建器,
+            // which reads as two identical controls; pointing this one up keeps
+            // "collapse" distinct from "minimize".
+            icon: draft.more ? Icons.expand_less : Icons.more_horiz,
+            iconSize: draft.more ? 13 : 14,
             tooltip: draft.more ? r9s.fewerFields : r9s.moreFields,
             onPressed: () => _notifier.update((d) => d.copyWith(more: !d.more)),
           ),
           R9IconButton(
-            icon: Icons.keyboard_arrow_down,
-            iconSize: 16,
+            icon: Icons.expand_more,
+            iconSize: 13,
             tooltip: r9s.minimizeComposer,
             onPressed: _minimize,
           ),
           R9IconButton(
             icon: Icons.close,
-            iconSize: 14,
+            iconSize: 13,
             tooltip: r9s.discardDraftAction,
             onPressed: () => _confirmDiscard(context),
           ),
@@ -235,11 +239,12 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
   Widget _titleField(BuildContext context, R9ComposerDraft draft) {
     final ds = context.r9;
     return Padding(
+      // `.cd-input{padding:0 12px 9px}` / `.m-cdraft .cd-input{padding:0 16px 10px}`.
       padding: EdgeInsets.fromLTRB(
         widget.mobile ? 16 : 12,
-        2,
+        0,
         widget.mobile ? 16 : 12,
-        6,
+        widget.mobile ? 10 : 9,
       ),
       child: TextField(
         controller: _title,
@@ -372,10 +377,8 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
   }
 
   Widget _chips(BuildContext context, R9ComposerDraft draft) {
-    final ds = context.r9;
     final tags = ref.watch(r9TagsProvider);
     final tagById = {for (final tag in tags) tag.id: tag};
-    final calendars = ref.watch(r9CalendarsProvider);
     final chips = <Widget>[
       for (final id in draft.tags)
         if (tagById[id] != null)
@@ -429,11 +432,11 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
           ],
           child: R9Chip(
             // composer.js `draftChips`: the chip always names the current level —
-            // `无优先级` / `低` / `中` / `高` — not a generic “优先级”.
+            // `无优先级` / `低` / `中` / `高` — and draws the `alert` triangle.
             label: draft.priority == 0
                 ? r9s.noPriority
                 : r9PriorityLabel(draft.priority),
-            icon: Icons.flag_outlined,
+            icon: Icons.warning_amber_rounded,
             selected: draft.priority > 0,
           ),
         ),
@@ -534,62 +537,15 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       );
     }
 
-    // Calendar chip sits first when a calendar exists, so the object's home is
-    // always visible without opening "more". Until the user picks one, the chip
-    // names the same default calendar the write will use.
-    if (calendars.isNotEmpty) {
-      final effectiveCalendarId =
-          draft.calendarId ?? _defaultCalendarId(calendars);
-      chips.insert(
-        0,
-        PopupMenuButton<int>(
-          tooltip: r9s.chooseCalendar,
-          onSelected: (id) => _notifier.update(
-            (d) => d.copyWith(calendarId: id, manualCalendar: true),
-          ),
-          itemBuilder: (context) => [
-            for (final calendar in calendars.values)
-              PopupMenuItem(
-                value: calendar.id,
-                height: 38,
-                child: Row(
-                  children: [
-                    R9Dot(
-                      color: r9CalendarColor(calendars, calendar.id, context),
-                      size: 7,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(calendar.name),
-                    if (calendar.isDefault) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        r9s.defaultBadge,
-                        style: R9Type.micro.copyWith(color: ds.faint),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-          ],
-          child: R9Chip(
-            label: r9CalendarName(calendars, effectiveCalendarId),
-            leading: R9Dot(
-              color: r9CalendarColor(calendars, effectiveCalendarId, context),
-              size: 6,
-            ),
-          ),
-        ),
-      );
-    }
-
     return Padding(
+      // `.cd-chips{padding:0 12px 10px}` / mobile 16px gutters, `.chip` gap 5.
       padding: EdgeInsets.fromLTRB(
         widget.mobile ? 16 : 12,
-        4,
+        0,
         widget.mobile ? 16 : 12,
-        8,
+        10,
       ),
-      child: Wrap(spacing: 6, runSpacing: 6, children: chips),
+      child: Wrap(spacing: 5, runSpacing: 5, children: chips),
     );
   }
 
@@ -600,38 +556,93 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       margin: const EdgeInsets.only(top: 2),
       padding: EdgeInsets.fromLTRB(
         widget.mobile ? 16 : 12,
-        8,
+        widget.mobile ? 10 : 8,
         widget.mobile ? 16 : 12,
-        6,
+        widget.mobile ? 2 : 4,
       ),
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: ds.lineSoft)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        // `.cd-more{display:flex;flex-direction:column;gap:9px}`.
+        spacing: 9,
         children: [
           _moreRow(
             context,
             icon: Icons.folder_outlined,
             label: r9s.calendar,
-            child: Text(
-              calendars.isEmpty
-                  ? r9CalendarName(calendars, draft.calendarId)
-                  : r9CalendarName(
-                      calendars,
-                      draft.calendarId ?? _defaultCalendarId(calendars),
+            // composer.js `moreRows`: `日历 · [swatch name 默认 chevron]`. The
+            // value is a link, so it carries the accent ink; the calendar lives
+            // only here — the chip row never draws one.
+            child: Builder(
+              builder: (context) {
+                final effectiveId = calendars.isEmpty
+                    ? draft.calendarId
+                    : draft.calendarId ?? _defaultCalendarId(calendars);
+                final defaultId = calendars.isEmpty
+                    ? null
+                    : _defaultCalendarId(calendars);
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: ds.surface,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: ds.line),
+                      ),
+                      child: R9Dot(
+                        color: r9CalendarColor(calendars, effectiveId, context),
+                        size: 6,
+                      ),
                     ),
-              style: R9Type.fieldValue.copyWith(color: ds.ink2),
+                    const SizedBox(width: 6),
+                    Text(
+                      r9CalendarName(calendars, effectiveId),
+                      style: R9Type.micro.copyWith(
+                        fontSize: 12,
+                        color: ds.primary,
+                      ),
+                    ),
+                    if (effectiveId == defaultId) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        decoration: BoxDecoration(
+                          color: ds.primarySoft,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: Text(
+                          r9s.defaultBadge,
+                          style: R9Type.micro.copyWith(
+                            fontSize: 9.5,
+                            color: ds.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 6),
+                    Icon(Icons.chevron_right, size: 11, color: ds.primary),
+                  ],
+                );
+              },
             ),
             onTap: () => _pickCalendar(context, draft),
           ),
           if (draft.isTodo)
             _moreRow(
               context,
-              icon: Icons.flag_outlined,
+              // `moreRows` draws the triangle `alert` glyph, not the flag.
+              icon: Icons.warning_amber_rounded,
               label: r9s.priority,
+              // `.seg-mini`: 24px segments at 11px, no thumb shadow.
               child: R9Segmented<int>(
                 value: draft.priority,
+                mini: true,
                 onChanged: (value) =>
                     _notifier.update((d) => d.copyWith(priority: value)),
                 options: [
@@ -643,13 +654,20 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
               ),
             ),
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            // `.mrow.col` only adds 2px above its key; the 9px column gap
+            // already separates it from the priority row.
+            padding: const EdgeInsets.only(top: 2),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(Icons.notes, size: 12, color: ds.faint),
+                    // `moreRows` uses the framed `note` glyph.
+                    Icon(
+                      Icons.sticky_note_2_outlined,
+                      size: 12,
+                      color: ds.faint,
+                    ),
                     const SizedBox(width: 6),
                     Text(
                       r9s.notes,
@@ -658,24 +676,43 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                TextField(
-                  controller: _notes,
-                  maxLines: 3,
-                  minLines: 2,
-                  style: R9Type.body.copyWith(color: ds.ink2),
-                  decoration: InputDecoration(
-                    isCollapsed: true,
-                    hintText: r9s.composerNotesHint,
-                    hintStyle: R9Type.body.copyWith(color: ds.faint),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
+                // `.mrow.col textarea`: a bordered writing surface, not a bare field.
+                Container(
+                  decoration: BoxDecoration(
+                    color: ds.surface,
+                    borderRadius: BorderRadius.circular(R9Size.r3),
+                    border: Border.all(color: ds.lineSoft),
                   ),
-                  onChanged: (value) {
-                    _syncedNotes = value;
-                    _notifier.update((d) => d.copyWith(notes: value));
-                  },
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 1,
+                  ),
+                  child: TextField(
+                    controller: _notes,
+                    maxLines: 3,
+                    minLines: 2,
+                    style: R9Type.fieldLabel.copyWith(
+                      fontSize: 12.5,
+                      color: ds.ink,
+                    ),
+                    decoration: InputDecoration(
+                      isCollapsed: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                      hintText: r9s.composerNotesHint,
+                      hintStyle: R9Type.fieldLabel.copyWith(
+                        fontSize: 12.5,
+                        color: ds.faint,
+                      ),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                    ),
+                    onChanged: (value) {
+                      _syncedNotes = value;
+                      _notifier.update((d) => d.copyWith(notes: value));
+                    },
+                  ),
                 ),
               ],
             ),
@@ -693,14 +730,31 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     VoidCallback? onTap,
   }) {
     final ds = context.r9;
-    final row = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+    // `.mrow`: min-height 34, 8px gap, an 11px muted key in a 64px column.
+    final row = Container(
+      constraints: const BoxConstraints(minHeight: 34),
+      padding: const EdgeInsets.only(top: 2),
       child: Row(
         children: [
-          Icon(icon, size: 12, color: ds.faint),
-          const SizedBox(width: 6),
-          Text(label, style: R9Type.micro.copyWith(color: ds.muted)),
-          const Spacer(),
+          SizedBox(
+            width: 64,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 12, color: ds.muted),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: R9Type.micro.copyWith(fontSize: 11, color: ds.muted),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
           child,
         ],
       ),
@@ -714,7 +768,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     return Container(
       padding: EdgeInsets.fromLTRB(
         widget.mobile ? 16 : 12,
-        9,
+        widget.mobile ? 10 : 9,
         widget.mobile ? 16 : 12,
         widget.mobile ? 10 + MediaQuery.paddingOf(context).bottom : 9,
       ),
@@ -734,9 +788,13 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
             ),
           ),
           const SizedBox(width: 8),
+          // `.cd-foot .btn.sm`: 28px tall, 9px side padding. The phone sheet
+          // lifts the two actions to 40px (`.m-cdraft .cd-foot .btn`).
           R9Button(
             label: r9s.cancel,
             variant: R9ButtonVariant.ghost,
+            small: !widget.mobile,
+            tall: widget.mobile,
             onPressed: _minimize,
           ),
           const SizedBox(width: 8),
@@ -745,6 +803,8 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
                 ? r9s.adding
                 : (draft.isTodo ? r9s.createTodoAction : r9s.createEventAction),
             variant: R9ButtonVariant.primary,
+            small: !widget.mobile,
+            tall: widget.mobile,
             onPressed: _submitting ? null : _submit,
           ),
         ],

@@ -82,6 +82,7 @@ class R9Button extends StatelessWidget {
     this.icon,
     this.stretch = false,
     this.large = false,
+    this.tall = false,
   });
 
   final String label;
@@ -96,6 +97,11 @@ class R9Button extends StatelessWidget {
 
   /// `.form-acts .btn` is 36px tall, a step above the 32px standalone button.
   final bool large;
+
+  /// `.m-cdraft .cd-foot .btn`: the phone sheet lifts its actions to 40px.
+  final bool tall;
+
+  double get _height => tall ? 40 : (small ? 28 : (large ? 36 : 32));
 
   @override
   Widget build(BuildContext context) {
@@ -112,9 +118,18 @@ class R9Button extends StatelessWidget {
       R9ButtonVariant.danger => (ds.dangerSoft, ds.danger, ds.dangerSoft),
     };
     final disabled = onPressed == null;
-    final height = small ? 28.0 : (large ? 36.0 : 32.0);
+    // `.btn.sm{font-size:11.5px}`; the phone sheet keeps the 12px label on its
+    // taller 40px action.
+    final labelStyle =
+        (variant == R9ButtonVariant.primary || variant == R9ButtonVariant.accent
+                ? R9Type.buttonStrong
+                : R9Type.button)
+            .copyWith(
+              fontSize: small ? 11.5 : null,
+              color: disabled ? fg.withValues(alpha: 0.6) : fg,
+            );
     return SizedBox(
-      height: height,
+      height: _height,
       width: stretch ? double.infinity : null,
       child: Material(
         color: disabled ? bg.withValues(alpha: 0.45) : bg,
@@ -141,17 +156,7 @@ class R9Button extends StatelessWidget {
                   Icon(icon, size: small ? 12 : 13, color: fg),
                   const SizedBox(width: 5),
                 ],
-                Text(
-                  label,
-                  style:
-                      (variant == R9ButtonVariant.primary ||
-                                  variant == R9ButtonVariant.accent
-                              ? R9Type.buttonStrong
-                              : R9Type.button)
-                          .copyWith(
-                            color: disabled ? fg.withValues(alpha: 0.6) : fg,
-                          ),
-                ),
+                Text(label, style: labelStyle),
               ],
             ),
           ),
@@ -244,6 +249,7 @@ class R9Segmented<T> extends StatelessWidget {
     required this.onChanged,
     this.large = false,
     this.expanded = false,
+    this.mini = false,
   });
 
   final List<R9SegmentedOption<T>> options;
@@ -255,14 +261,18 @@ class R9Segmented<T> extends StatelessWidget {
   /// tab rows (`.m-filters .m-tabs`, `.m-calbar .m-tabs`) do this.
   final bool expanded;
 
+  /// `base.css .seg-mini`: the composer's "more" row. 24px segments at 11px,
+  /// 4px radius, 2px track padding, and no shadow on the thumb.
+  final bool mini;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
     return Container(
-      padding: const EdgeInsets.all(3),
+      padding: EdgeInsets.all(mini ? 2 : 3),
       decoration: BoxDecoration(
         color: ds.surface3,
-        borderRadius: BorderRadius.circular(R9Size.r5),
+        borderRadius: BorderRadius.circular(mini ? R9Size.r3 : R9Size.r5),
       ),
       child: Row(
         mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
@@ -274,6 +284,7 @@ class R9Segmented<T> extends StatelessWidget {
                   label: option.label,
                   selected: option.value == value,
                   large: large,
+                  mini: mini,
                   onTap: () => onChanged(option.value),
                 ),
               )
@@ -282,6 +293,7 @@ class R9Segmented<T> extends StatelessWidget {
                 label: option.label,
                 selected: option.value == value,
                 large: large,
+                mini: mini,
                 onTap: () => onChanged(option.value),
               ),
         ],
@@ -295,12 +307,14 @@ class _Segment extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.large,
+    this.mini = false,
     required this.onTap,
   });
 
   final String label;
   final bool selected;
   final bool large;
+  final bool mini;
   final VoidCallback onTap;
 
   @override
@@ -311,17 +325,18 @@ class _Segment extends StatelessWidget {
       child: AnimatedContainer(
         duration: R9Motion.fast,
         curve: R9Motion.enter,
-        height: large ? 31 : 27,
-        padding: EdgeInsets.symmetric(horizontal: large ? 13 : 11),
+        height: mini ? 24 : (large ? 31 : 27),
+        padding: EdgeInsets.symmetric(horizontal: mini ? 8 : (large ? 13 : 11)),
         decoration: BoxDecoration(
           color: selected ? ds.surface : Colors.transparent,
-          borderRadius: BorderRadius.circular(R9Size.r3),
-          boxShadow: selected ? R9Shadows.one : null,
+          borderRadius: BorderRadius.circular(mini ? 4 : R9Size.r3),
+          boxShadow: selected && !mini ? R9Shadows.one : null,
         ),
         alignment: Alignment.center,
         child: Text(
           label,
-          style: R9Type.button.copyWith(
+          style: (mini ? R9Type.micro : R9Type.button).copyWith(
+            fontSize: mini ? 11 : null,
             color: selected ? ds.ink : ds.muted,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
           ),
@@ -459,10 +474,7 @@ class R9Field extends StatelessWidget {
                 width: 76,
                 child: Text(
                   label,
-                  style: R9Type.micro.copyWith(
-                    fontSize: 11.5,
-                    color: ds.muted,
-                  ),
+                  style: R9Type.micro.copyWith(fontSize: 11.5, color: ds.muted),
                 ),
               ),
               Expanded(

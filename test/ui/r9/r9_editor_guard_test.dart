@@ -113,7 +113,14 @@ void main() {
     await tester.tap(find.text('记一件事……'));
     await tester.pumpAndSettle();
 
+    // composer.js `draftChips` never draws a calendar chip; the calendar lives
+    // in the more panel (`moreRows`: swatch · name · 默认 · chevron). Opening
+    // it before a pick must name the same default calendar the write will use.
+    await tester.tap(find.byTooltip('展开更多字段'));
+    await tester.pumpAndSettle();
+
     expect(find.text('Personal'), findsWidgets);
+    expect(find.text('默认'), findsOneWidget);
   });
   r9TestWidgets('a multi-day all-day event keeps its end day', (tester) async {
     final day1 = DateTime(2026, 12, 10);

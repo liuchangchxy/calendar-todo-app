@@ -28,9 +28,10 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
 ## 文件
 
 `app-*` 为 Flutter 真实产品截图，`prototype-*` 为冻结原型截图，同后缀即同一屏。
-详情两屏（`*-desktop-detail-todo`、`*-mobile-detail-todo`）、Composer 两屏与
+详情两屏（`*-desktop-detail-todo`、`*-mobile-detail-todo`）、Composer 两组与
 账号 / AI 的原型侧是按原型自身状态机（`S.detail` / `S.mobStack` /
-`DS.openComposer` / `S.aux`）打开同一对象后补拍的。
+`DS.openComposer` / `S.aux`）打开同一对象后补拍的；`*-composer-more` 的原型侧
+是真实点开「展开更多字段」后的状态。
 
 | 组 | 覆盖 |
 | --- | --- |
@@ -39,7 +40,8 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
 | `*-desktop-calendar-{week,month,day}` | 日历：周（含待安排栏）/ 月（含右侧摘要）/ 日 |
 | `*-desktop-settings-*` | 设置：通用 / 外观 / 待办 / 日历 / 标签 / 数据 / 通知 / 回收站 / 关于 |
 | `*-desktop-search` | 搜索遮罩（查询「论文」） |
-| `*-desktop-composer-todo` | 统一 Composer（待办） |
+| `*-desktop-composer-todo` | 统一 Composer（待办，就近字段收起） |
+| `*-desktop-composer-more` | Composer 展开「更多字段」：日历 / 优先级 / 备注三行 |
 | `*-desktop-detail-{todo,event}` | 详情：待办（计划执行、标签、优先级）、日程（重复系列） |
 | `*-desktop-{account,ai}` | 账号与同步 / AI 遮罩 |
 | `*-mobile-{account,ai}` | 手机账号与同步 / AI |
@@ -49,7 +51,8 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
 | `*-mobile-calendar-{month,week,day}` | 手机日历三种视图 |
 | `*-mobile-{me,settings,settings-appearance}` | 手机我的、设置·通用、设置·外观：手机没有设置索引页，`open=settings` 直接落到通用分区，页头写分区名 |
 | `*-mobile-detail-todo` | 手机待办详情 |
-| `*-mobile-composer` | 手机 Composer Sheet |
+| `*-mobile-composer` | 手机 Composer Sheet（就近字段收起） |
+| `*-mobile-composer-more` | 手机 Composer 展开「更多字段」 |
 | `prototype-desktop-settings` | 原型设置·通用（App 侧对应 `app-desktop-settings-general`） |
 | `*-{desktop,mobile}-*-dark` | 深色主题：Today（桌面/手机）、周视图、搜索遮罩（与原型同条件并排） |
 | `app-*-en` | 英文界面：Today / 待办 / 日历周 / 设置·通用 / 待办详情（桌面），Today / 待办 / 我的（手机） |
@@ -58,6 +61,14 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
 
 以下都基于本目录截图逐项比对（像素位置取自两侧 PNG，DPR 归一后为 CSS px）。
 
+- **Composer 字段布局**：`composer.js draftChips()` 的芯片行从不画日历；日历只
+  出现在「更多字段」面板（`moreRows()`），解剖为 `日历 · [环状色点 名称 默认
+  chevron]`，值是强调色链接。展开面板的另外两行是 `优先级`（`seg-mini`：24px
+  分段、11px 字、无投影）与 `备注`（`.mrow.col textarea`：带边框书写面、
+  12.5px、占位符在框内）。两侧展开态见 `*-composer-more`。
+- **Composer 动作行**：桌面按 `.cd-foot .btn.sm`（28px、11.5px 字、9px 内边距）；
+  手机按 `.m-cdraft .cd-foot .btn`（40px，主按钮 `min-width:84px`）。提示文字
+  `.cd-foot .hint` 为 10.5px 灰字。
 - **Today 时间轴顺序**：同一分钟按「日程 → 计划执行 → 截止」排序，且同级保持
   数据插入顺序（JS `sort` 稳定）。17:00 的两条截止行为「写论文第三章（p3）」在
   「提交报告（p2）」之上。Dart 的 `List.sort` 不稳定，因此用带原始下标的装饰排序
