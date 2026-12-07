@@ -28,8 +28,9 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
 ## 文件
 
 `app-*` 为 Flutter 真实产品截图，`prototype-*` 为冻结原型截图，同后缀即同一屏。
-详情两屏（`*-desktop-detail-todo`、`*-mobile-detail-todo`）的原型侧是按原型
-自身状态机（`S.detail` / `S.mobStack`）打开同一张待办后补拍的。
+详情两屏（`*-desktop-detail-todo`、`*-mobile-detail-todo`）、Composer 两屏与
+账号 / AI 的原型侧是按原型自身状态机（`S.detail` / `S.mobStack` /
+`DS.openComposer` / `S.aux`）打开同一对象后补拍的。
 
 | 组 | 覆盖 |
 | --- | --- |
@@ -49,6 +50,7 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
 | `*-mobile-{me,settings,settings-appearance}` | 手机我的与设置 |
 | `*-mobile-detail-todo` | 手机待办详情 |
 | `*-mobile-composer` | 手机 Composer Sheet |
+| `prototype-desktop-settings` | 原型设置·通用（App 侧对应 `app-desktop-settings-general`） |
 | `*-{desktop,mobile}-*-dark` | 深色主题：Today（桌面/手机）、周视图、搜索遮罩（与原型同条件并排） |
 | `app-*-en` | 英文界面：Today / 待办 / 日历周 / 设置·通用 / 待办详情（桌面），Today / 待办 / 我的（手机） |
 

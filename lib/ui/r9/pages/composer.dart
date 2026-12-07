@@ -428,8 +428,10 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
             PopupMenuItem(value: 3, height: 38, child: Text(r9s.high)),
           ],
           child: R9Chip(
+            // composer.js `draftChips`: the chip always names the current level —
+            // `无优先级` / `低` / `中` / `高` — not a generic “优先级”.
             label: draft.priority == 0
-                ? r9s.priority
+                ? r9s.noPriority
                 : r9PriorityLabel(draft.priority),
             icon: Icons.flag_outlined,
             selected: draft.priority > 0,
