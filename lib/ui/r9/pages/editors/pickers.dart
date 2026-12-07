@@ -280,8 +280,9 @@ Map<String, String>? _ruleParts(String? rrule) {
   for (final component in raw.split(';')) {
     final index = component.indexOf('=');
     if (index <= 0) continue;
-    result[component.substring(0, index).toUpperCase()] =
-        component.substring(index + 1).toUpperCase();
+    result[component.substring(0, index).toUpperCase()] = component
+        .substring(index + 1)
+        .toUpperCase();
   }
   return result;
 }
@@ -387,8 +388,7 @@ class _RepeatDialogState extends State<_RepeatDialog> {
     super.dispose();
   }
 
-  bool get _locked =>
-      widget.lockUnsupported && widget.initial.isUnsupported;
+  bool get _locked => widget.lockUnsupported && widget.initial.isUnsupported;
 
   @override
   Widget build(BuildContext context) {
@@ -496,16 +496,13 @@ class _RepeatDialogState extends State<_RepeatDialog> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        switch (_frequency) {
-                          R9RepeatFrequency.daily => l.repeatUnitDay,
-                          R9RepeatFrequency.weekly => l.repeatUnitWeek,
-                          R9RepeatFrequency.monthly => l.repeatUnitMonth,
-                          R9RepeatFrequency.yearly => l.repeatUnitYear,
-                          R9RepeatFrequency.none => '',
-                        },
-                        style: R9Type.fieldLabel.copyWith(color: ds.muted),
-                      ),
+                      Text(switch (_frequency) {
+                        R9RepeatFrequency.daily => l.repeatUnitDay,
+                        R9RepeatFrequency.weekly => l.repeatUnitWeek,
+                        R9RepeatFrequency.monthly => l.repeatUnitMonth,
+                        R9RepeatFrequency.yearly => l.repeatUnitYear,
+                        R9RepeatFrequency.none => '',
+                      }, style: R9Type.fieldLabel.copyWith(color: ds.muted)),
                     ],
                   ),
                   if (_frequency == R9RepeatFrequency.weekly) ...[
@@ -562,10 +559,7 @@ class _RepeatDialogState extends State<_RepeatDialog> {
                         R9RepeatEndMode.never,
                         l.repeatEndNever,
                       ),
-                      R9SegmentedOption(
-                        R9RepeatEndMode.onDate,
-                        l.repeatEndOn,
-                      ),
+                      R9SegmentedOption(R9RepeatEndMode.onDate, l.repeatEndOn),
                       R9SegmentedOption(
                         R9RepeatEndMode.afterCount,
                         l.repeatEndAfter,
@@ -632,10 +626,7 @@ class _RepeatDialogState extends State<_RepeatDialog> {
                 ],
                 if (_error != null) ...[
                   const SizedBox(height: 10),
-                  Text(
-                    _error!,
-                    style: R9Type.meta.copyWith(color: ds.danger),
-                  ),
+                  Text(_error!, style: R9Type.meta.copyWith(color: ds.danger)),
                 ],
               ],
             ),
@@ -657,9 +648,7 @@ class _RepeatDialogState extends State<_RepeatDialog> {
       return;
     }
     if (_frequency == R9RepeatFrequency.none) {
-      Navigator.of(context).pop(
-        const R9RepeatEditResult(R9RepeatDraft()),
-      );
+      Navigator.of(context).pop(const R9RepeatEditResult(R9RepeatDraft()));
       return;
     }
     final interval = int.tryParse(_intervalController.text.trim());
@@ -743,10 +732,7 @@ String _reminderLabel(
       return l.reminderBeforeMinutes(delta.inMinutes);
     }
   }
-  return l.reminderAt(
-    l.relative(trigger, today),
-    l.clock(trigger),
-  );
+  return l.reminderAt(l.relative(trigger, today), l.clock(trigger));
 }
 
 Future<List<R9ReminderDraft>?> showR9ReminderEditor(
@@ -758,11 +744,7 @@ Future<List<R9ReminderDraft>?> showR9ReminderEditor(
   return _showR9Dialog<List<R9ReminderDraft>>(
     context,
     maxWidth: 460,
-    builder: (_) => _ReminderDialog(
-      initial: initial,
-      anchor: anchor,
-      l: l,
-    ),
+    builder: (_) => _ReminderDialog(initial: initial, anchor: anchor, l: l),
   );
 }
 
@@ -872,10 +854,22 @@ class _ReminderDialogState extends State<_ReminderDialog> {
                     runSpacing: 6,
                     children: [
                       _preset(l.reminderOnTime, Duration.zero),
-                      _preset(l.reminderBeforeMinutes(5), const Duration(minutes: 5)),
-                      _preset(l.reminderBeforeMinutes(15), const Duration(minutes: 15)),
-                      _preset(l.reminderBeforeMinutes(30), const Duration(minutes: 30)),
-                      _preset(l.reminderBeforeHours(1), const Duration(hours: 1)),
+                      _preset(
+                        l.reminderBeforeMinutes(5),
+                        const Duration(minutes: 5),
+                      ),
+                      _preset(
+                        l.reminderBeforeMinutes(15),
+                        const Duration(minutes: 15),
+                      ),
+                      _preset(
+                        l.reminderBeforeMinutes(30),
+                        const Duration(minutes: 30),
+                      ),
+                      _preset(
+                        l.reminderBeforeHours(1),
+                        const Duration(hours: 1),
+                      ),
                       _preset(l.reminderBeforeDays(1), const Duration(days: 1)),
                     ],
                   ),
@@ -938,9 +932,7 @@ class _ReminderDialogState extends State<_ReminderDialog> {
                       label: l.add,
                       small: true,
                       onPressed: () => setState(
-                        () => _items.add(
-                          R9ReminderDraft(triggerTime: _custom),
-                        ),
+                        () => _items.add(R9ReminderDraft(triggerTime: _custom)),
                       ),
                     ),
                   ],
@@ -994,10 +986,7 @@ class _ReminderDialogState extends State<_ReminderDialog> {
     setState(() {
       final index = _items.indexOf(item);
       if (index >= 0) {
-        _items[index] = R9ReminderDraft(
-          id: item.id,
-          triggerTime: next,
-        );
+        _items[index] = R9ReminderDraft(id: item.id, triggerTime: next);
       }
     });
   }
@@ -1090,8 +1079,12 @@ class _TagDialogState extends ConsumerState<_TagDialog> {
                       for (final tag in selectedTags)
                         R9Chip(
                           label: tag.name,
-                          leading: R9Dot(color: r9ColorFromHex(tag.color), size: 6),
-                          onRemove: () => setState(() => _selected.remove(tag.id)),
+                          leading: R9Dot(
+                            color: r9ColorFromHex(tag.color),
+                            size: 6,
+                          ),
+                          onRemove: () =>
+                              setState(() => _selected.remove(tag.id)),
                         ),
                     ],
                   ),
@@ -1127,14 +1120,19 @@ class _TagDialogState extends ConsumerState<_TagDialog> {
                     for (final tag in available)
                       R9Chip(
                         label: tag.name,
-                        leading: R9Dot(color: r9ColorFromHex(tag.color), size: 6),
+                        leading: R9Dot(
+                          color: r9ColorFromHex(tag.color),
+                          size: 6,
+                        ),
                         onTap: () => setState(() => _selected.add(tag.id)),
                       ),
                     if (query.isNotEmpty && !exact)
                       R9Chip(
                         label: l.createTagNamed(_query.text.trim()),
                         icon: Icons.add,
-                        onTap: _creating ? null : () => _create(_query.text.trim()),
+                        onTap: _creating
+                            ? null
+                            : () => _create(_query.text.trim()),
                       ),
                   ],
                 ),
@@ -1200,7 +1198,9 @@ Future<int?> showR9CalendarPicker(
                     padding: const EdgeInsets.all(16),
                     child: Text(
                       l.noCalendar,
-                      style: R9Type.body.copyWith(color: dialogContext.r9.muted),
+                      style: R9Type.body.copyWith(
+                        color: dialogContext.r9.muted,
+                      ),
                     ),
                   )
                 else
@@ -1293,10 +1293,7 @@ Future<R9AttachmentDraft?> r9PickAttachmentDraft() async {
   final file = result.files.first;
   return R9AttachmentDraft(
     fileName: file.name,
-    mimeType: attachmentMimeType(
-      stored: file.extension,
-      fileName: file.name,
-    ),
+    mimeType: attachmentMimeType(stored: file.extension, fileName: file.name),
     fileSize: file.size,
     bytes: file.bytes,
     sourcePath: file.path,
@@ -1307,7 +1304,8 @@ Future<void> r9OpenAttachmentDraft(
   BuildContext context,
   WidgetRef ref,
   R9AttachmentDraft draft,
-) async {  final stored = draft.stored;
+) async {
+  final stored = draft.stored;
   if (stored != null) {
     await openR9Attachment(context, ref, stored);
     return;
@@ -1368,7 +1366,11 @@ Widget _attachmentRows(
                   color: ds.surface3,
                   borderRadius: BorderRadius.circular(R9Size.r3),
                 ),
-                child: Icon(Icons.insert_drive_file_outlined, size: 14, color: ds.muted),
+                child: Icon(
+                  Icons.insert_drive_file_outlined,
+                  size: 14,
+                  color: ds.muted,
+                ),
               ),
               const SizedBox(width: 9),
               Expanded(
@@ -1430,11 +1432,13 @@ Future<ProjectedTaskInstance?> showR9OccurrencePicker(
       if (context.mounted) _showSnack(context, l.unsupportedLegacyRecurrence);
       return null;
     }
+    final db = ref.read(databaseProvider);
+    final anchor = DateTime.now();
     final items = await loadOccurrencePage(
-      ref.read(databaseProvider),
+      db,
       fresh,
       historyPage: 1,
-      anchorDate: DateTime.now(),
+      anchorDate: anchor,
     );
     if (!context.mounted) return null;
     if (items.isEmpty) {
@@ -1444,7 +1448,16 @@ Future<ProjectedTaskInstance?> showR9OccurrencePicker(
     return await _showR9Dialog<ProjectedTaskInstance>(
       context,
       maxWidth: 420,
-      builder: (_) => _OccurrenceDialog(items: items, l: l),
+      builder: (_) => _OccurrenceDialog(
+        initialItems: items,
+        l: l,
+        loadEarlier: (page) => loadOccurrencePage(
+          db,
+          fresh,
+          historyPage: page,
+          anchorDate: anchor,
+        ),
+      ),
     );
   } catch (error) {
     debugPrint('r9 editor: occurrence load failed: $error');
@@ -1453,11 +1466,48 @@ Future<ProjectedTaskInstance?> showR9OccurrencePicker(
   }
 }
 
-class _OccurrenceDialog extends StatelessWidget {
-  const _OccurrenceDialog({required this.items, required this.l});
+class _OccurrenceDialog extends StatefulWidget {
+  const _OccurrenceDialog({
+    required this.initialItems,
+    required this.loadEarlier,
+    required this.l,
+  });
 
-  final List<ProjectedTaskInstance> items;
+  final List<ProjectedTaskInstance> initialItems;
+  final Future<List<ProjectedTaskInstance>> Function(int page) loadEarlier;
   final R9EditorStrings l;
+
+  @override
+  State<_OccurrenceDialog> createState() => _OccurrenceDialogState();
+}
+
+class _OccurrenceDialogState extends State<_OccurrenceDialog> {
+  late final List<ProjectedTaskInstance> _items = [...widget.initialItems];
+  int _page = 1;
+  bool _loading = false;
+  bool _exhausted = false;
+
+  R9EditorStrings get l => widget.l;
+
+  Future<void> _loadEarlierPage() async {
+    if (_loading || _exhausted) return;
+    setState(() => _loading = true);
+    try {
+      final next = await widget.loadEarlier(_page + 1);
+      if (!mounted) return;
+      final known = {for (final item in _items) item.occurrenceId};
+      setState(() {
+        _items.insertAll(0, next.where((item) => known.add(item.occurrenceId)));
+        _page += 1;
+        _exhausted = next.isEmpty;
+      });
+    } catch (error) {
+      debugPrint('r9 picker: earlier occurrences failed: $error');
+      if (mounted) setState(() => _exhausted = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1481,7 +1531,7 @@ class _OccurrenceDialog extends StatelessWidget {
                   style: R9Type.meta.copyWith(color: ds.muted),
                 ),
                 const SizedBox(height: 8),
-                for (final item in items)
+                for (final item in _items)
                   InkWell(
                     borderRadius: BorderRadius.circular(R9Size.r4),
                     onTap: () => Navigator.of(context).pop(item),
@@ -1489,9 +1539,7 @@ class _OccurrenceDialog extends StatelessWidget {
                       constraints: const BoxConstraints(minHeight: 46),
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: ds.lineSoft),
-                        ),
+                        border: Border(bottom: BorderSide(color: ds.lineSoft)),
                       ),
                       child: Row(
                         children: [
@@ -1502,14 +1550,35 @@ class _OccurrenceDialog extends StatelessWidget {
                             ),
                           ),
                           if (item.isCompleted)
-                            Icon(
-                              Icons.check,
-                              size: 15,
-                              color: ds.primary,
-                            ),
+                            Icon(Icons.check, size: 15, color: ds.primary),
                         ],
                       ),
                     ),
+                  ),
+                const SizedBox(height: 6),
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Center(
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  )
+                else if (!_exhausted)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: R9TextAction(
+                      label: l.loadEarlierOccurrences,
+                      onPressed: _loadEarlierPage,
+                    ),
+                  )
+                else
+                  Text(
+                    l.noEarlierOccurrences,
+                    style: R9Type.micro.copyWith(color: ds.faint),
                   ),
               ],
             ),

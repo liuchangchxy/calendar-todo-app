@@ -14,11 +14,11 @@ import '../../domain/providers/locale_provider.dart';
 import '../../domain/providers/sync_client_provider.dart';
 import '../../domain/providers/theme_provider.dart';
 import '../../domain/providers/todos_provider.dart';
-import '../../domain/sync/sync_engine.dart';
 import '../../infrastructure/platform/notification_service.dart';
 import '../../l10n/r9_locale.dart';
 import '../../l10n/r9_strings.dart';
 import 'composer_draft.dart';
+import 'data.dart';
 import 'feedback.dart';
 import 'format.dart';
 import 'pages/account_page.dart';
@@ -446,22 +446,40 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
     final flags = ref.watch(featureFlagsProvider).valueOrNull;
     final account = ref.watch(accountAuthProvider).valueOrNull;
     final sync = ref.watch(syncStatusProvider);
+    final pendingSync = ref.watch(r9PendingSyncCountProvider).valueOrNull ?? 0;
     final loggedIn = account?.email != null;
     // Prototype rule: the dot is green only when logged in AND the last round
-    // actually finished cleanly. A pending or failed round is not "synced".
-    final syncing =
-        sync.phase == SyncPhase.pushing || sync.phase == SyncPhase.pulling;
-    final failed = sync.phase == SyncPhase.error || sync.lastError != null;
-    final synced = loggedIn && !syncing && !failed && sync.lastSyncAt != null;
-    final syncLabel = !loggedIn
-        ? r9s.localOnly
-        : syncing
-        ? r9s.syncing
-        : failed
-        ? r9s.syncFailed
-        : synced
-        ? r9s.synced
-        : r9s.syncWaiting;
+    // actually finished cleanly *and* nothing is still queued. One shared
+    // state keeps the top bar, Me and Account from describing the same
+    // situation differently.
+    final syncState = r9SyncStateOf(
+      loggedIn: loggedIn,
+      status: sync,
+      pending: pendingSync,
+    );
+    final syncLabel = switch (syncState) {
+      R9SyncState.localOnly => r9s.localOnly,
+      R9SyncState.syncing => r9s.syncing,
+      R9SyncState.synced => r9s.synced,
+      R9SyncState.waiting => r9s.syncWaiting,
+      R9SyncState.offline => r9s.syncOffline,
+      R9SyncState.authRequired => r9s.syncAuthRequired,
+      R9SyncState.rejected => r9s.syncRejected,
+      R9SyncState.failed => r9s.syncFailed,
+    };
+    final syncTone = switch (syncState) {
+      R9SyncState.localOnly => ds.faint,
+      R9SyncState.synced => ds.success,
+      R9SyncState.offline => ds.warn,
+      R9SyncState.authRequired ||
+      R9SyncState.rejected ||
+      R9SyncState.failed => ds.danger,
+      R9SyncState.syncing || R9SyncState.waiting => ds.primary,
+    };
+    final syncNeedsAttention =
+        syncState == R9SyncState.authRequired ||
+        syncState == R9SyncState.rejected ||
+        syncState == R9SyncState.failed;
     // Only an auxiliary surface clears the workspace highlight. An open detail
     // pane is still the same workspace, so the nav keeps its selected state.
     final activeWorkspace = workspace.overlay == R9Overlay.none;
@@ -547,13 +565,7 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
                   width: 7,
                   height: 7,
                   decoration: BoxDecoration(
-                    color: !loggedIn
-                        ? ds.faint
-                        : failed
-                        ? ds.danger
-                        : synced
-                        ? ds.success
-                        : ds.primary,
+                    color: syncTone,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -561,7 +573,7 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
                 Text(
                   syncLabel,
                   style: R9Type.meta.copyWith(
-                    color: failed ? ds.danger : ds.muted,
+                    color: syncNeedsAttention ? ds.danger : ds.muted,
                   ),
                 ),
               ],

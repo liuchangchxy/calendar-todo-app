@@ -694,53 +694,108 @@ class R9ProposalApplier {
     final createEvent = _ref.read(createEventProvider);
     final createAllocation = _ref.read(createTaskAllocationProvider);
     final createReminder = _ref.read(createReminderProvider);
+    final db = _ref.read(databaseProvider);
+    R9ProposalRecord? record;
 
-    for (final item in items) {
-      if (item.skip) {
-        item.status = R9ProposalStatus.skipped;
-        continue;
-      }
-      final calendarId = item.calendarId;
-      if (calendarId == null) {
-        item.status = R9ProposalStatus.failed;
-        failures.add(s.aiNoCalendar);
-        continue;
-      }
-      switch (item.kind) {
-        case R9ProposalKind.todo:
-          final due = item.due;
-          final id = await createTodo(
-            calendarId: calendarId,
-            summary: item.title.trim().isEmpty
-                ? s.aiUnnamed
-                : item.title.trim(),
-            priority: 0,
-            status: 'NEEDS-ACTION',
-            dueDate: due == null
-                ? null
-                : dueValueForAi(due, withTime: item.dueHasTime),
-            dueHasTime: due == null ? null : item.dueHasTime,
-          );
-          item.status = R9ProposalStatus.applied;
-          changes.add(
-            R9UndoEntry(
-              kind: R9ProposalKind.todo,
-              recordId: id,
-              fingerprint: R9RowFingerprint.todo(await _readTodo(id)),
-            ),
-          );
-          final remind = item.remindMinutes;
-          if (remind != null) {
-            // R43/S44: a relative reminder needs a real timed anchor; a
-            // date-only due has no moment, so it is reported, not invented.
-            if (due != null && item.dueHasTime) {
+    // The whole batch is one transaction. This is what makes an unexpected
+    // mid-batch failure safe: nothing lands, so there is no half-written
+    // proposal with no undo record. Per-item validation failures still leave
+    // the valid items applied (the product's partial-success semantics).
+    await RecordScope.run(db, (tx) async {
+      for (final item in items) {
+        if (item.skip) {
+          item.status = R9ProposalStatus.skipped;
+          continue;
+        }
+        final calendarId = item.calendarId;
+        if (calendarId == null) {
+          item.status = R9ProposalStatus.failed;
+          failures.add(s.aiNoCalendar);
+          continue;
+        }
+        switch (item.kind) {
+          case R9ProposalKind.todo:
+            final due = item.due;
+            final id = await createTodo(
+              calendarId: calendarId,
+              summary: item.title.trim().isEmpty
+                  ? s.aiUnnamed
+                  : item.title.trim(),
+              priority: 0,
+              status: 'NEEDS-ACTION',
+              dueDate: due == null
+                  ? null
+                  : dueValueForAi(due, withTime: item.dueHasTime),
+              dueHasTime: due == null ? null : item.dueHasTime,
+            );
+            item.status = R9ProposalStatus.applied;
+            changes.add(
+              R9UndoEntry(
+                kind: R9ProposalKind.todo,
+                recordId: id,
+                fingerprint: R9RowFingerprint.todo(await _readTodo(id)),
+              ),
+            );
+            final remind = item.remindMinutes;
+            if (remind != null) {
+              // R43/S44: a relative reminder needs a real timed anchor; a
+              // date-only due has no moment, so it is reported, not invented.
+              if (due != null && item.dueHasTime) {
+                final reminderId = await createReminder(
+                  parentType: 'todo',
+                  parentId: id,
+                  triggerTime: due.subtract(Duration(minutes: remind)),
+                );
+                // The reminder is part of what this proposal wrote, so Undo
+                // removes it with the parent instead of leaving an orphan.
+                changes.add(
+                  R9UndoEntry(
+                    kind: R9ProposalKind.reminder,
+                    recordId: reminderId,
+                    fingerprint: R9RowFingerprint.reminder(
+                      await _readReminder(reminderId),
+                    ),
+                  ),
+                );
+              } else {
+                failures.add(s.aiReminderNeedsTime(item.title));
+              }
+            }
+          case R9ProposalKind.event:
+            final start = item.eventStart;
+            final end = item.eventEnd;
+            if (start == null || end == null || !end.isAfter(start)) {
+              item.status = R9ProposalStatus.failed;
+              failures.add(s.aiEventInvalid);
+              continue;
+            }
+            final id = await createEvent(
+              calendarId: calendarId,
+              summary: item.title.trim().isEmpty
+                  ? s.aiUnnamed
+                  : item.title.trim(),
+              startDt: start,
+              endDt: end,
+              isAllDay: item.eventAllDay,
+              location: item.location.trim().isEmpty
+                  ? null
+                  : item.location.trim(),
+            );
+            item.status = R9ProposalStatus.applied;
+            changes.add(
+              R9UndoEntry(
+                kind: R9ProposalKind.event,
+                recordId: id,
+                fingerprint: R9RowFingerprint.event(await _readEvent(id)),
+              ),
+            );
+            final remind = item.remindMinutes;
+            if (remind != null) {
               final reminderId = await createReminder(
-                parentType: 'todo',
+                parentType: 'event',
                 parentId: id,
-                triggerTime: due.subtract(Duration(minutes: remind)),
+                triggerTime: start.subtract(Duration(minutes: remind)),
               );
-              // The reminder is part of what this proposal wrote, so Undo
-              // removes it with the parent instead of leaving an orphan.
               changes.add(
                 R9UndoEntry(
                   kind: R9ProposalKind.reminder,
@@ -750,159 +805,114 @@ class R9ProposalApplier {
                   ),
                 ),
               );
-            } else {
-              failures.add(s.aiReminderNeedsTime(item.title));
             }
-          }
-        case R9ProposalKind.event:
-          final start = item.eventStart;
-          final end = item.eventEnd;
-          if (start == null || end == null || !end.isAfter(start)) {
-            item.status = R9ProposalStatus.failed;
-            failures.add(s.aiEventInvalid);
-            continue;
-          }
-          final id = await createEvent(
-            calendarId: calendarId,
-            summary: item.title.trim().isEmpty
-                ? s.aiUnnamed
-                : item.title.trim(),
-            startDt: start,
-            endDt: end,
-            isAllDay: item.eventAllDay,
-            location: item.location.trim().isEmpty
-                ? null
-                : item.location.trim(),
-          );
-          item.status = R9ProposalStatus.applied;
-          changes.add(
-            R9UndoEntry(
-              kind: R9ProposalKind.event,
-              recordId: id,
-              fingerprint: R9RowFingerprint.event(await _readEvent(id)),
-            ),
-          );
-          final remind = item.remindMinutes;
-          if (remind != null) {
-            final reminderId = await createReminder(
-              parentType: 'event',
-              parentId: id,
-              triggerTime: start.subtract(Duration(minutes: remind)),
+          case R9ProposalKind.allocation:
+            final todoId = item.todoId;
+            final start = item.allocStart;
+            final end = item.allocEnd;
+            if (todoId == null || start == null || end == null) {
+              item.status = R9ProposalStatus.failed;
+              failures.add(s.aiAllocationInvalid);
+              continue;
+            }
+            final todo = await _readTodo(todoId);
+            if (todo == null) {
+              item.status = R9ProposalStatus.failed;
+              failures.add(s.aiTargetGone(item.title));
+              continue;
+            }
+            if (r9TodoDone(todo) || r9TodoCancelled(todo)) {
+              item.status = R9ProposalStatus.failed;
+              failures.add(s.aiTargetDone(todo.summary));
+              continue;
+            }
+            String? occurrenceId;
+            if (r9TodoRecurring(todo)) {
+              if (item.occurrenceDate == null) {
+                item.status = R9ProposalStatus.failed;
+                failures.add(s.aiOccurrenceRequired(todo.summary));
+                continue;
+              }
+              final occurrence = r9OccurrenceOn(todo, item.occurrenceDate!);
+              if (occurrence == null) {
+                item.status = R9ProposalStatus.failed;
+                failures.add(s.aiOccurrenceInvalid(todo.summary));
+                continue;
+              }
+              occurrenceId = occurrence.occurrenceId;
+            }
+            final id = await createAllocation(
+              todoId: todoId,
+              startAt: start,
+              endAt: end,
+              occurrenceId: occurrenceId,
             );
+            item.status = R9ProposalStatus.applied;
             changes.add(
               R9UndoEntry(
-                kind: R9ProposalKind.reminder,
-                recordId: reminderId,
-                fingerprint: R9RowFingerprint.reminder(
-                  await _readReminder(reminderId),
+                kind: R9ProposalKind.allocation,
+                recordId: id,
+                fingerprint: R9RowFingerprint.allocation(
+                  await _readAllocation(id),
                 ),
               ),
             );
-          }
-        case R9ProposalKind.allocation:
-          final todoId = item.todoId;
-          final start = item.allocStart;
-          final end = item.allocEnd;
-          if (todoId == null || start == null || end == null) {
-            item.status = R9ProposalStatus.failed;
-            failures.add(s.aiAllocationInvalid);
-            continue;
-          }
-          final todo = await _readTodo(todoId);
-          if (todo == null) {
-            item.status = R9ProposalStatus.failed;
-            failures.add(s.aiTargetGone(item.title));
-            continue;
-          }
-          if (r9TodoDone(todo) || r9TodoCancelled(todo)) {
-            item.status = R9ProposalStatus.failed;
-            failures.add(s.aiTargetDone(todo.summary));
-            continue;
-          }
-          String? occurrenceId;
-          if (r9TodoRecurring(todo)) {
-            if (item.occurrenceDate == null) {
+          case R9ProposalKind.reminder:
+            final todoId = item.todoId;
+            final remind = item.remindMinutes;
+            if (todoId == null || remind == null) {
               item.status = R9ProposalStatus.failed;
-              failures.add(s.aiOccurrenceRequired(todo.summary));
+              failures.add(s.aiReminderInvalid);
               continue;
             }
-            final occurrence = r9OccurrenceOn(todo, item.occurrenceDate!);
-            if (occurrence == null) {
+            final todo = await _readTodo(todoId);
+            final due = todo?.dueDate;
+            if (todo == null || due == null) {
               item.status = R9ProposalStatus.failed;
-              failures.add(s.aiOccurrenceInvalid(todo.summary));
+              failures.add(s.aiReminderNoDue(todo?.summary ?? item.title));
               continue;
             }
-            occurrenceId = occurrence.occurrenceId;
-          }
-          final id = await createAllocation(
-            todoId: todoId,
-            startAt: start,
-            endAt: end,
-            occurrenceId: occurrenceId,
-          );
-          item.status = R9ProposalStatus.applied;
-          changes.add(
-            R9UndoEntry(
-              kind: R9ProposalKind.allocation,
-              recordId: id,
-              fingerprint: R9RowFingerprint.allocation(
-                await _readAllocation(id),
+            if (!r9TodoHasTime(todo)) {
+              item.status = R9ProposalStatus.failed;
+              failures.add(s.aiReminderDateOnly(todo.summary));
+              continue;
+            }
+            final id = await createReminder(
+              parentType: 'todo',
+              parentId: todoId,
+              triggerTime: due.subtract(Duration(minutes: remind)),
+            );
+            item.status = R9ProposalStatus.applied;
+            changes.add(
+              R9UndoEntry(
+                kind: R9ProposalKind.reminder,
+                recordId: id,
+                fingerprint: R9RowFingerprint.reminder(await _readReminder(id)),
               ),
-            ),
-          );
-        case R9ProposalKind.reminder:
-          final todoId = item.todoId;
-          final remind = item.remindMinutes;
-          if (todoId == null || remind == null) {
+            );
+          case R9ProposalKind.warn:
             item.status = R9ProposalStatus.failed;
-            failures.add(s.aiReminderInvalid);
-            continue;
-          }
-          final todo = await _readTodo(todoId);
-          final due = todo?.dueDate;
-          if (todo == null || due == null) {
-            item.status = R9ProposalStatus.failed;
-            failures.add(s.aiReminderNoDue(todo?.summary ?? item.title));
-            continue;
-          }
-          if (!r9TodoHasTime(todo)) {
-            item.status = R9ProposalStatus.failed;
-            failures.add(s.aiReminderDateOnly(todo.summary));
-            continue;
-          }
-          final id = await createReminder(
-            parentType: 'todo',
-            parentId: todoId,
-            triggerTime: due.subtract(Duration(minutes: remind)),
-          );
-          item.status = R9ProposalStatus.applied;
-          changes.add(
-            R9UndoEntry(
-              kind: R9ProposalKind.reminder,
-              recordId: id,
-              fingerprint: R9RowFingerprint.reminder(await _readReminder(id)),
-            ),
-          );
-        case R9ProposalKind.warn:
-          item.status = R9ProposalStatus.failed;
-          failures.add(item.text);
+            failures.add(item.text);
+        }
       }
-    }
 
-    final record = R9ProposalRecord(
-      id: 'ai-${DateTime.now().microsecondsSinceEpoch}',
-      query: sentence,
-      items: items.map((i) => i.copy()).toList(),
-      at: DateTime.now(),
-      applied: changes.isNotEmpty,
-      undoSnapshot: changes,
-      identity: identity,
-    );
-    if (changes.isNotEmpty) {
-      _ref.read(r9AiProposalsProvider.notifier).add(record);
+      final appliedRecord = R9ProposalRecord(
+        id: 'ai-${DateTime.now().microsecondsSinceEpoch}',
+        query: sentence,
+        items: items.map((i) => i.copy()).toList(),
+        at: DateTime.now(),
+        applied: changes.isNotEmpty,
+        undoSnapshot: changes,
+        identity: identity,
+      );
+      record = appliedRecord;
+    });
+    final appliedRecord = record;
+    if (appliedRecord != null && changes.isNotEmpty) {
+      _ref.read(r9AiProposalsProvider.notifier).add(appliedRecord);
     }
     return R9ProposalApplyResult(
-      record: record,
+      record: appliedRecord!,
       applied: changes.length,
       failed: failures.length,
     );

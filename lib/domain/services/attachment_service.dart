@@ -43,7 +43,10 @@ class AttachmentStage {
 /// blob. Neither is a database write, so both are cleaned up after the
 /// transaction that removed the row has committed.
 class AttachmentResidue {
-  const AttachmentResidue({required this.filePath, required this.serverFileRef});
+  const AttachmentResidue({
+    required this.filePath,
+    required this.serverFileRef,
+  });
 
   final String filePath;
   final String? serverFileRef;
@@ -224,7 +227,13 @@ class AttachmentService {
 
   Future<void> discardResidue(AttachmentResidue? residue) async {
     if (residue == null) return;
-    await files.delete(residue.filePath);
+    // Cleanup ran after a committed write. A file that cannot be deleted (or
+    // was already gone) must not travel back up as a failed save.
+    try {
+      await files.delete(residue.filePath);
+    } catch (e) {
+      debugPrint('attachment: could not discard file ${residue.filePath}: $e');
+    }
     final ref = residue.serverFileRef;
     if (ref == null || ref.isEmpty) return;
     try {
@@ -312,10 +321,7 @@ class AttachmentService {
   /// not fail the user's delete), and an orphaned blob is the accepted
   /// residue — the server has no per-user blob index to sweep it from yet.
   Future<void> delete(int id) async {
-    final residue = await RecordScope.run(
-      db,
-      (tx) => deleteRow(tx, id),
-    );
+    final residue = await RecordScope.run(db, (tx) => deleteRow(tx, id));
     await discardResidue(residue);
   }
 

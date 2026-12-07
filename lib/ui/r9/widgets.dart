@@ -153,7 +153,7 @@ class R9TodoRow extends ConsumerWidget {
                         Tooltip(
                           message: r9PriorityLabel(todo.priority),
                           child: Icon(
-                            R9Icons.priority,
+                            r9PriorityIcon(todo.priority),
                             size: 15,
                             color: r9PriorityTone(ds, todo.priority),
                           ),

@@ -52,7 +52,10 @@ class TodoPage extends ConsumerWidget {
       ref.watch(allActiveTaskAllocationsProvider),
     ];
     final loadError = requiredData.where((value) => value.hasError).firstOrNull;
-    if (loadError != null) {
+    // A failed refresh over an already-rendered list is a warning, not an
+    // empty database. Only a first load with no value replaces the page.
+    final noUsableData = requiredData.every((value) => !value.hasValue);
+    if (loadError != null && noUsableData) {
       return Center(
         child: R9EmptyState(
           title: r9s.dataLoadError,
@@ -167,6 +170,40 @@ class TodoPage extends ConsumerWidget {
         // A series with an unreadable rule used to disappear from every list
         // without explanation; name it here and open the series to repair it.
         const R9RecurrenceErrorBanner(),
+        if (loadError != null)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            margin: const EdgeInsets.only(bottom: 6),
+            decoration: BoxDecoration(
+              color: context.r9.warnSoft,
+              borderRadius: BorderRadius.circular(R9Size.r3),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    r9s.localDataError(loadError.error!),
+                    style: R9Type.micro.copyWith(
+                      fontSize: 11.5,
+                      color: context.r9.warn,
+                    ),
+                  ),
+                ),
+                R9Button(
+                  label: r9s.retry,
+                  small: true,
+                  variant: R9ButtonVariant.ghost,
+                  onPressed: () {
+                    ref.invalidate(pendingTodosProvider);
+                    ref.invalidate(completedTodosProvider);
+                    ref.invalidate(unplannedTodosProvider);
+                    ref.invalidate(actionTaskInstanceStatesProvider);
+                    ref.invalidate(allActiveTaskAllocationsProvider);
+                  },
+                ),
+              ],
+            ),
+          ),
         // Prototype order: head (tabs + count + actions) → rail → filter →
         // list. The rail owns the browse date, so it sits under the tabs.
         if (context.r9Desktop)
@@ -186,7 +223,15 @@ class TodoPage extends ConsumerWidget {
         if (context.r9Desktop
             ? workspace.todoMode != R9TodoMode.unscheduled
             : false)
-          _rail(context, ref, today, workspace, calendars, stateMap),
+          _rail(
+            context,
+            ref,
+            today,
+            workspace,
+            calendars,
+            stateMap,
+            todos: uniqueActive,
+          ),
         if (workspace.calendarFilterId != null || workspace.tagFilterId != null)
           _filterLine(context, ref, workspace, calendars),
         body,
@@ -220,7 +265,15 @@ class TodoPage extends ConsumerWidget {
           if (workspace.todoMode == R9TodoMode.due)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: _rail(context, ref, today, workspace, calendars, stateMap),
+              child: _rail(
+                context,
+                ref,
+                today,
+                workspace,
+                calendars,
+                stateMap,
+                todos: uniqueActive,
+              ),
             ),
           Expanded(
             child: Align(
@@ -373,18 +426,17 @@ class TodoPage extends ConsumerWidget {
     DateTime today,
     R9Workspace workspace,
     Map<int, Calendar> calendars,
-    Map<String, TaskInstanceState> stateMap,
-  ) {
+    Map<String, TaskInstanceState> stateMap, {
+    required List<Todo> todos,
+  }) {
     final ds = context.r9;
     final length = context.r9Desktop ? 7 : 5;
     final start = workspace.railStart ?? r9AddDays(workspace.browseDate, -1);
     final days = List.generate(length, (index) => r9AddDays(start, index));
-    final pending = ref.watch(pendingTodosProvider).valueOrNull ?? const [];
-    final hidden = ref.watch(r9HiddenCalendarsProvider);
     int countFor(DateTime day) {
       var count = 0;
-      for (final todo in pending) {
-        if (hidden.contains(todo.calendarId) || todo.parentId != null) continue;
+      for (final todo in todos) {
+        if (todo.parentId != null) continue;
         if (r9TodoDone(todo) || r9TodoCancelled(todo)) continue;
         if (r9TodoRecurring(todo)) {
           final occurrence = r9OccurrenceOn(todo, day);
@@ -1453,6 +1505,7 @@ class TodoPage extends ConsumerWidget {
                 id: todo.id,
                 isCompleted: done,
                 occurrenceId: occurrenceId,
+                undo: true,
               );
               // A successful Undo removes the in-place row.
               if (done) {

@@ -1002,6 +1002,95 @@ class R9SettingsAsyncBody<T> extends StatelessWidget {
   }
 }
 
+/// Distinguishes "loading", "really empty" and "failed" for a group of
+/// settings data sources, without hiding a value that is merely refreshing.
+///
+/// A first load with no value shows a spinner or an error with retry. A
+/// failure on top of an already-rendered value keeps the stale value visible
+/// but adds an explicit banner, so a refresh failure is never disguised as
+/// current data.
+class R9SettingsDataState extends StatelessWidget {
+  const R9SettingsDataState({
+    super.key,
+    required this.sources,
+    required this.onRetry,
+    required this.child,
+  });
+
+  final List<AsyncValue<Object?>> sources;
+  final VoidCallback onRetry;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final failed = sources.where((source) => source.hasError).toList();
+    final loading = sources.any(
+      (source) => source.isLoading && !source.hasValue,
+    );
+    final noValue = sources.every((source) => !source.hasValue);
+    if (loading && failed.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 18),
+        child: Center(
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    if (failed.isNotEmpty && noValue) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                context.r9s.error,
+                style: R9Type.body.copyWith(color: ds.danger),
+              ),
+            ),
+            R9Button(
+              label: context.r9s.retry,
+              variant: R9ButtonVariant.ghost,
+              small: true,
+              onPressed: onRetry,
+            ),
+          ],
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (failed.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    context.r9s.error,
+                    style: R9Type.meta.copyWith(color: ds.danger),
+                  ),
+                ),
+                R9Button(
+                  label: context.r9s.retry,
+                  variant: R9ButtonVariant.ghost,
+                  small: true,
+                  onPressed: onRetry,
+                ),
+              ],
+            ),
+          ),
+        child,
+      ],
+    );
+  }
+}
+
 /// Every live (non-trashed) todo, including subtasks. Used for the overview
 /// counts and per-calendar content counts.
 final r9SettingsLiveTodosProvider = StreamProvider<List<Todo>>((ref) {

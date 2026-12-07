@@ -15,6 +15,7 @@ final class TaskInstanceWriter {
     required int todoId,
     required String occurrenceId,
     required bool completed,
+    bool restoreReleasedAllocations = false,
   }) async {
     final todo = await (db.select(
       db.todos,
@@ -81,7 +82,9 @@ final class TaskInstanceWriter {
       );
     }
     await _invalidateAllocations(db, tx, todoId, occurrenceId, completedAt);
-    if (!completed && previousCompletedAt != null) {
+    if (!completed &&
+        restoreReleasedAllocations &&
+        previousCompletedAt != null) {
       await _restoreReleasedAllocations(
         db,
         tx,
@@ -175,9 +178,8 @@ final class TaskInstanceWriter {
     tx.taskInstanceStateChanged(state.id);
   }
 
-  /// §8.4: undoing a completion reopens exactly the plan that completion
-  /// released, and only inside the same five-second window the ordinary Todo
-  /// uses. Matching the occurrence and the completion instant (not "every
+  /// §8.4: an explicit Undo reopens exactly the plan that completion
+  /// released. Matching the occurrence and the completion instant (not "every
   /// invalidated block of this Todo") keeps a sibling instance's released
   /// plan from coming back.
   static Future<void> _restoreReleasedAllocations(
@@ -189,9 +191,6 @@ final class TaskInstanceWriter {
     DateTime now,
   ) async {
     final completedUtc = completedAt.toUtc();
-    if (!now.toUtc().isBefore(completedUtc.add(_completionUndoWindow))) {
-      return;
-    }
     final allocations =
         await (db.select(db.taskAllocations)..where(
               (row) =>
@@ -225,8 +224,6 @@ final class TaskInstanceWriter {
       tx.taskAllocationChanged(allocation.id);
     }
   }
-
-  static const Duration _completionUndoWindow = Duration(seconds: 5);
 
   static Future<void> _invalidateAllocations(
     AppDatabase db,

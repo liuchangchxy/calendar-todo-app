@@ -41,6 +41,17 @@ class R9GeneralSettings extends ConsumerWidget {
         ref.watch(deletedEventsProvider).valueOrNull ?? const [];
     final defaultCalendar = r9DefaultCalendar(calendars);
     final aiOn = flags?.isEnabled(FeatureFlag.aiAssistant) ?? false;
+    // Counts below must say "failed" or "loading" rather than draw zeros that
+    // look like real emptiness.
+    final dataSources = <AsyncValue<Object?>>[
+      ref.watch(hideCompletedProvider),
+      ref.watch(calendarsProvider),
+      ref.watch(tagsProvider),
+      ref.watch(r9SettingsLiveTodosProvider),
+      ref.watch(r9SettingsLiveEventsProvider),
+      ref.watch(deletedTodosProvider),
+      ref.watch(deletedEventsProvider),
+    ];
 
     final themeLabel = switch (mode) {
       ThemeMode.system => s.themeSystem,
@@ -136,14 +147,28 @@ class R9GeneralSettings extends ConsumerWidget {
         ),
         R9SettingsNote(s.aiOffNote),
         R9SectionHead(label: s.dataOverview),
-        R9SettingsStatStrip(
-          stats: [
-            (s.statTodos, todos.where((todo) => todo.parentId == null).length),
-            (s.statEvents, events.length),
-            (s.statCalendars, calendars.length),
-            (s.statTags, tags.length),
-            (s.statTrash, deletedTodos.length + deletedEvents.length),
-          ],
+        R9SettingsDataState(
+          sources: dataSources,
+          onRetry: () {
+            ref.invalidate(calendarsProvider);
+            ref.invalidate(tagsProvider);
+            ref.invalidate(r9SettingsLiveTodosProvider);
+            ref.invalidate(r9SettingsLiveEventsProvider);
+            ref.invalidate(deletedTodosProvider);
+            ref.invalidate(deletedEventsProvider);
+          },
+          child: R9SettingsStatStrip(
+            stats: [
+              (
+                s.statTodos,
+                todos.where((todo) => todo.parentId == null).length,
+              ),
+              (s.statEvents, events.length),
+              (s.statCalendars, calendars.length),
+              (s.statTags, tags.length),
+              (s.statTrash, deletedTodos.length + deletedEvents.length),
+            ],
+          ),
         ),
         // settings.js general() ends at the stat strip — the backup caveat
         // belongs to the Data section, which already owns it.

@@ -20,6 +20,7 @@ import 'package:dayspark/domain/records/record_change.dart';
 import 'package:dayspark/domain/records/reminder_reconciler.dart';
 import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark/domain/records/writers/reminder_writer.dart';
+import 'package:dayspark/domain/records/writers/task_instance_writer.dart';
 import 'package:dayspark/domain/records/writers/todo_writer.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
 import 'package:dayspark_contracts/dayspark_contracts.dart';
@@ -1202,5 +1203,114 @@ void main() {
     final scheduled = schedules.lastWhere((r) => r.id == reminderId);
     expect(scheduled.triggerTime, DateTime(2026, 6, 8, 8));
     expect(occurrenceIds.last, 'v1:DT:2026-06-08T09:00:00@UTC');
+  });
+
+  test('completing one instance moves a series reminder to the next', () async {
+    final spec = RecurrenceSpec.parse(
+      anchor: RecurrenceAnchor(
+        source: RecurrenceAnchorSource.due,
+        value: LocalDate(2026, 6, 8),
+      ),
+      timeZone: 'UTC',
+      rrule: 'FREQ=WEEKLY;BYDAY=MO',
+    );
+    final todoId = await RecordScope.run(
+      db,
+      (tx) => TodoWriter.create(
+        db,
+        tx,
+        TodosCompanion.insert(
+          calendarId: calId,
+          summary: 'Weekly series',
+          dueDate: Value(DateTime(2026, 6, 8, 9)),
+          rrule: Value(spec.rule.canonical),
+        ),
+        recurrenceSpec: spec,
+      ),
+    );
+    await RecordScope.run(
+      db,
+      (tx) => ReminderWriter.add(
+        db,
+        tx,
+        parentType: 'todo',
+        parentId: todoId,
+        triggerTime: DateTime(2026, 6, 8, 8),
+      ),
+    );
+    await reconciler.reconcileAll();
+    expect(schedules.last.triggerTime, DateTime(2026, 6, 8, 8));
+
+    await RecordScope.run(
+      db,
+      (tx) => TaskInstanceWriter.setCompletion(
+        db,
+        tx,
+        todoId: todoId,
+        occurrenceId: 'v2:DATE:2026-06-08',
+        completed: true,
+      ),
+    );
+    final state = await db.select(db.taskInstanceStates).getSingle();
+    await reconciler.handle([TaskInstanceStateChanged(state.id)]);
+
+    expect(
+      schedules.last.triggerTime,
+      DateTime(2026, 6, 15, 8),
+      reason: 'the completed instance must not keep the old reminder',
+    );
+    expect(occurrenceIds.last, 'v2:DATE:2026-06-15');
+  });
+
+  test('skipping one instance moves a series reminder past it', () async {
+    final spec = RecurrenceSpec.parse(
+      anchor: RecurrenceAnchor(
+        source: RecurrenceAnchorSource.due,
+        value: LocalDate(2026, 6, 8),
+      ),
+      timeZone: 'UTC',
+      rrule: 'FREQ=WEEKLY;BYDAY=MO',
+    );
+    final todoId = await RecordScope.run(
+      db,
+      (tx) => TodoWriter.create(
+        db,
+        tx,
+        TodosCompanion.insert(
+          calendarId: calId,
+          summary: 'Weekly series',
+          dueDate: Value(DateTime(2026, 6, 8, 9)),
+          rrule: Value(spec.rule.canonical),
+        ),
+        recurrenceSpec: spec,
+      ),
+    );
+    await RecordScope.run(
+      db,
+      (tx) => ReminderWriter.add(
+        db,
+        tx,
+        parentType: 'todo',
+        parentId: todoId,
+        triggerTime: DateTime(2026, 6, 8, 8),
+      ),
+    );
+    await reconciler.reconcileAll();
+
+    await RecordScope.run(
+      db,
+      (tx) => TaskInstanceWriter.setSkipped(
+        db,
+        tx,
+        todoId: todoId,
+        occurrenceId: 'v2:DATE:2026-06-08',
+        skipped: true,
+      ),
+    );
+    final state = await db.select(db.taskInstanceStates).getSingle();
+    await reconciler.handle([TaskInstanceStateChanged(state.id)]);
+
+    expect(schedules.last.triggerTime, DateTime(2026, 6, 15, 8));
+    expect(occurrenceIds.last, 'v2:DATE:2026-06-15');
   });
 }

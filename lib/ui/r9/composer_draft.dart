@@ -36,6 +36,7 @@ class R9ComposerSeed {
     this.calendarId,
     this.fromSearch = false,
     this.fresh = false,
+    this.replace = false,
   });
 
   final R9ComposerKind kind;
@@ -57,6 +58,34 @@ class R9ComposerSeed {
 
   /// True when the caller means "start over", as opposed to merely reopening.
   final bool fresh;
+
+  /// True only after the user explicitly confirmed "放弃并新建". A fresh entry
+  /// on its own still keeps a live draft; this is the one intent that replaces
+  /// it. Without this flag the confirmation was a no-op and Search reopened
+  /// the old draft the user had just agreed to abandon.
+  final bool replace;
+
+  /// The same request, carrying the user's confirmed replacement intent.
+  R9ComposerSeed confirmReplace() => R9ComposerSeed(
+    kind: kind,
+    origin: origin,
+    date: date,
+    start: start,
+    end: end,
+    allDay: allDay,
+    title: title,
+    notes: notes,
+    location: location,
+    priority: priority,
+    planStart: planStart,
+    planEnd: planEnd,
+    due: due,
+    dueHasTime: dueHasTime,
+    calendarId: calendarId,
+    fromSearch: fromSearch,
+    fresh: fresh,
+    replace: true,
+  );
 }
 
 /// One suggested field the natural-language parse offered.
@@ -275,31 +304,42 @@ class R9ComposerNotifier extends Notifier<R9ComposerDraft?> {
   @override
   R9ComposerDraft? build() => null;
 
-  R9ComposerDraft _seed(R9ComposerSeed seed) {
-    final now = DateTime.now();
+  R9ComposerDraft _seed(R9ComposerSeed seed, {DateTime? now}) {
+    now ??= DateTime.now();
     final today = r9Day(now);
     final date = r9Day(seed.date ?? today);
     final minutes = now.hour * 60 + now.minute;
-    final rounded = ((minutes + 29) ~/ 30) * 30 % (24 * 60);
+    // Round up to the next half hour by advancing a real wall-clock instant.
+    // `((minutes + 29) ~/ 30) * 30 % (24*60)` wrapped 23:45 back to 00:00 of
+    // the *same* day — a start in the past and an event that looked like it
+    // was created yesterday. Adding the minutes to today's midnight carries
+    // the overflow into tomorrow, which is the honest "next half hour".
+    final rounded = ((minutes + 29) ~/ 30) * 30;
+    final nextHalfHour = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).add(Duration(minutes: rounded));
     // SPEC §6.1: a composer opened on today proposes the next half hour; on
     // another date it proposes a plain 09:00–10:00 block instead of dragging
     // the current wall clock onto that day.
     final start =
         seed.start ??
         (r9SameDay(date, today)
-            ? DateTime(
-                date.year,
-                date.month,
-                date.day,
-                rounded ~/ 60,
-                rounded % 60,
-              )
+            ? nextHalfHour
             : DateTime(date.year, date.month, date.day, 9));
     final end =
         seed.end ??
         (seed.allDay
             ? r9AddDays(r9Day(start), 1)
             : start.add(const Duration(hours: 1)));
+    // A deep link's all-day `end` names the last *visible* day; the draft and
+    // the database store the exclusive midnight after it. Normalise at this
+    // boundary, where the external shape is known, so the event-time picker's
+    // already-exclusive end is never shifted a second time.
+    final normalizedEnd = seed.allDay && seed.end != null
+        ? r9AddDays(r9Day(seed.end!), 1)
+        : end;
     return R9ComposerDraft(
       kind: seed.kind,
       origin: seed.origin,
@@ -314,7 +354,7 @@ class R9ComposerNotifier extends Notifier<R9ComposerDraft?> {
       planStart: seed.planStart,
       planEnd: seed.planEnd,
       eventStart: start,
-      eventEnd: end,
+      eventEnd: normalizedEnd,
       eventAllDay: seed.allDay,
       fromSearch: seed.fromSearch,
       manualDue: seed.due != null,
@@ -324,9 +364,15 @@ class R9ComposerNotifier extends Notifier<R9ComposerDraft?> {
 
   /// Opens a fresh draft, or continues the existing one.
   ///
-  /// A populated draft is preserved even when a new entry requests a fresh one.
-  void open(R9ComposerSeed seed) {
+  /// Three intents are distinct: reopening continues, a fresh entry requests a
+  /// new object but never silently throws a live draft away, and [replace]
+  /// is the caller acting on the user's explicit "discard and start over".
+  void open(R9ComposerSeed seed, {DateTime? now}) {
     final existing = state;
+    if (existing != null && seed.replace) {
+      state = _seed(seed, now: now);
+      return;
+    }
     if (existing != null && seed.fresh && existing.hasContent) return;
     if (existing != null && !seed.fresh) {
       var next = existing.copyWith(origin: seed.origin);
@@ -352,7 +398,7 @@ class R9ComposerNotifier extends Notifier<R9ComposerDraft?> {
       state = next;
       return;
     }
-    state = _seed(seed);
+    state = _seed(seed, now: now);
   }
 
   void close() => state = null;

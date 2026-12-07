@@ -41,139 +41,165 @@ class TodayPage extends ConsumerWidget {
     final allTodos = ref.watch(allTodosProvider).valueOrNull ?? const <Todo>[];
     final pinnedTodo = {for (final todo in allTodos) todo.id: todo};
 
-    return projection.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, stack) => Center(
+    // A refresh failure over an already-rendered day is not the same as an
+    // empty day: keep the last good projection and say the refresh failed.
+    final cached = projection.valueOrNull;
+    if (cached == null) {
+      if (projection.isLoading) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return Center(
         child: R9EmptyState(
           title: r9s.todayLoadError,
-          body: r9s.localDataError(error),
+          body: r9s.localDataError(projection.error ?? StateError('unknown')),
           action: R9Button(
             label: r9s.retry,
             onPressed: () => ref.invalidate(actionProjectionProvider),
           ),
         ),
-      ),
-      data: (data) {
-        final dueCandidates = data.dueTodayTodos
-            .where((todo) => !hidden.contains(todo.calendarId))
-            .toList();
-        final due = <Todo>[];
-        final overdue = data.overdueTodos
-            .where((todo) => !hidden.contains(todo.calendarId))
-            .toList();
-        // The projection only partitions by civil date. A timed deadline that
-        // has already passed today belongs to 逾期, exactly as the Todo
-        // surface judges it; leaving it in 今天截止 until midnight made the
-        // two surfaces disagree about the same record.
-        final passedToday = <Todo>[];
-        for (final todo in dueCandidates) {
-          if (r9TodoOverdue(todo, today)) {
-            passedToday.add(todo);
-          } else {
-            due.add(todo);
-          }
-        }
-        passedToday.sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
-        overdue.addAll(passedToday);
-        final missed = data.missedTaskInstances
-            .where((item) => !hidden.contains(item.todo.calendarId))
-            .toList();
-        // today.js prints "已遗漏 N" — the series' total missed occurrences,
-        // not just the one row shown — so the count is per todo.
-        final missedTotals = <int, int>{};
-        for (final item in data.missedTaskInstances) {
-          missedTotals.update(
-            item.todoId,
-            (value) => value + 1,
-            ifAbsent: () => 1,
-          );
-        }
-        // A pin is one todo + one occurrence. Keying only by todo id hid a
-        // sibling instance from Done whenever another occurrence was pinned.
-        final pinnedKeys = {
-          for (final record in recent)
-            '${record.todoId}|${record.occurrence ?? ''}',
-        };
-        final done =
-            [
-              ...data.completedTodayTodos,
-              ...data.completedTodayTaskInstances,
-            ].where((item) {
-              final todo = item is Todo
-                  ? item
-                  : (item as ProjectedTaskInstance).todo;
-              if (hidden.contains(todo.calendarId)) return false;
-              final key = item is Todo
-                  ? '${item.id}|'
-                  : '${(item as ProjectedTaskInstance).todoId}|'
-                        '${item.occurrenceId}';
-              // A row still pinned in its old group must not appear twice.
-              return !pinnedKeys.contains(key);
-            }).toList();
-        final events = data.events
-            .where((event) => !hidden.contains(event.calendarId))
-            .toList();
-        final allocations = data.allocations
-            .where((item) => !hidden.contains(item.todo.calendarId))
-            .toList();
-        // A row's plan can sit on any date, not only today (a to-do due today
-        // may have been planned for tomorrow), so the meta line reads from the
-        // whole active plan set — exactly like the prototype's `t.allocs`.
-        final allAllocations =
-            ref.watch(allActiveTaskAllocationsProvider).valueOrNull ??
-            const <TaskAllocationCalendarItem>[];
-        final allocationMap = <int, List<TaskAllocationCalendarItem>>{};
-        for (final item in allAllocations) {
-          if (hidden.contains(item.todo.calendarId)) continue;
-          allocationMap.putIfAbsent(item.todo.id, () => []).add(item);
-        }
+      );
+    }
+    final data = cached;
+    final dueCandidates = data.dueTodayTodos
+        .where((todo) => !hidden.contains(todo.calendarId))
+        .toList();
+    final due = <Todo>[];
+    final overdue = data.overdueTodos
+        .where((todo) => !hidden.contains(todo.calendarId))
+        .toList();
+    // The projection only partitions by civil date. A timed deadline that
+    // has already passed today belongs to 逾期, exactly as the Todo
+    // surface judges it; leaving it in 今天截止 until midnight made the
+    // two surfaces disagree about the same record.
+    final passedToday = <Todo>[];
+    for (final todo in dueCandidates) {
+      if (r9TodoOverdue(todo, today)) {
+        passedToday.add(todo);
+      } else {
+        due.add(todo);
+      }
+    }
+    passedToday.sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
+    overdue.addAll(passedToday);
+    final missed = data.missedTaskInstances
+        .where((item) => !hidden.contains(item.todo.calendarId))
+        .toList();
+    // today.js prints "已遗漏 N" — the series' total missed occurrences,
+    // not just the one row shown — so the count is per todo.
+    final missedTotals = <int, int>{};
+    for (final item in data.missedTaskInstances) {
+      missedTotals.update(item.todoId, (value) => value + 1, ifAbsent: () => 1);
+    }
+    // A pin is one todo + one occurrence. Keying only by todo id hid a
+    // sibling instance from Done whenever another occurrence was pinned.
+    final pinnedKeys = {
+      for (final record in recent)
+        '${record.todoId}|${record.occurrence ?? ''}',
+    };
+    final done =
+        [
+          ...data.completedTodayTodos,
+          ...data.completedTodayTaskInstances,
+        ].where((item) {
+          final todo = item is Todo
+              ? item
+              : (item as ProjectedTaskInstance).todo;
+          if (hidden.contains(todo.calendarId)) return false;
+          final key = item is Todo
+              ? '${item.id}|'
+              : '${(item as ProjectedTaskInstance).todoId}|'
+                    '${item.occurrenceId}';
+          // A row still pinned in its old group must not appear twice.
+          return !pinnedKeys.contains(key);
+        }).toList();
+    final events = data.events
+        .where((event) => !hidden.contains(event.calendarId))
+        .toList();
+    final allocations = data.allocations
+        .where((item) => !hidden.contains(item.todo.calendarId))
+        .toList();
+    // A row's plan can sit on any date, not only today (a to-do due today
+    // may have been planned for tomorrow), so the meta line reads from the
+    // whole active plan set — exactly like the prototype's `t.allocs`.
+    final allAllocations =
+        ref.watch(allActiveTaskAllocationsProvider).valueOrNull ??
+        const <TaskAllocationCalendarItem>[];
+    final allocationMap = <int, List<TaskAllocationCalendarItem>>{};
+    for (final item in allAllocations) {
+      if (hidden.contains(item.todo.calendarId)) continue;
+      allocationMap.putIfAbsent(item.todo.id, () => []).add(item);
+    }
 
-        final body = context.r9Desktop
-            ? _desktop(
-                context,
-                ref,
-                today: today,
-                workspace: workspace,
-                due: due,
-                overdue: overdue,
-                missed: missed,
-                missedTotals: missedTotals,
-                done: done,
-                events: events,
-                allocations: allocations,
-                allocationMap: allocationMap,
-                instances: data.todayTaskInstances
-                    .where((item) => !hidden.contains(item.todo.calendarId))
-                    .toList(),
-                calendars: calendars,
-                recent: recent,
-                pinnedTodo: pinnedTodo,
-              )
-            : _mobile(
-                context,
-                ref,
-                today: today,
-                workspace: workspace,
-                due: due,
-                overdue: overdue,
-                missed: missed,
-                missedTotals: missedTotals,
-                done: done,
-                events: events,
-                allocations: allocations,
-                allocationMap: allocationMap,
-                calendars: calendars,
-                recent: recent,
-                pinnedTodo: pinnedTodo,
-              );
-        return Column(
-          children: [
-            const R9RecurrenceErrorBanner(),
-            Expanded(child: body),
-            _composer(context, ref),
-          ],
-        );
-      },
+    final body = context.r9Desktop
+        ? _desktop(
+            context,
+            ref,
+            today: today,
+            workspace: workspace,
+            due: due,
+            overdue: overdue,
+            missed: missed,
+            missedTotals: missedTotals,
+            done: done,
+            events: events,
+            allocations: allocations,
+            allocationMap: allocationMap,
+            instances: data.todayTaskInstances
+                .where((item) => !hidden.contains(item.todo.calendarId))
+                .toList(),
+            calendars: calendars,
+            recent: recent,
+            pinnedTodo: pinnedTodo,
+          )
+        : _mobile(
+            context,
+            ref,
+            today: today,
+            workspace: workspace,
+            due: due,
+            overdue: overdue,
+            missed: missed,
+            missedTotals: missedTotals,
+            done: done,
+            events: events,
+            allocations: allocations,
+            allocationMap: allocationMap,
+            calendars: calendars,
+            recent: recent,
+            pinnedTodo: pinnedTodo,
+          );
+    return Column(
+      children: [
+        if (projection.hasError)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            color: context.r9.warnSoft,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    r9s.localDataError(
+                      projection.error ?? StateError('unknown'),
+                    ),
+                    style: R9Type.micro.copyWith(
+                      fontSize: 11.5,
+                      color: context.r9.warn,
+                    ),
+                  ),
+                ),
+                R9Button(
+                  label: r9s.retry,
+                  small: true,
+                  variant: R9ButtonVariant.ghost,
+                  onPressed: () => ref.invalidate(actionProjectionProvider),
+                ),
+              ],
+            ),
+          ),
+        const R9RecurrenceErrorBanner(),
+        Expanded(child: body),
+        _composer(context, ref),
+      ],
     );
   }
 
@@ -1140,8 +1166,12 @@ class TodayPage extends ConsumerWidget {
 
   Widget _unplannedDoor(BuildContext context, WidgetRef ref) {
     final ds = context.r9;
-    final projection = ref.watch(actionProjectionProvider).valueOrNull;
-    final count = projection?.unplannedCount ?? 0;
+    final hidden = ref.watch(r9HiddenCalendarsProvider);
+    // Count what this view can actually open: a hidden calendar is not a
+    // doorway the user can walk through from Today.
+    final count = (ref.watch(unplannedTodosProvider).valueOrNull ?? const [])
+        .where((todo) => !hidden.contains(todo.calendarId))
+        .length;
     final mobile = !context.r9Desktop;
     return InkWell(
       onTap: () {
@@ -1490,6 +1520,7 @@ class TodayPage extends ConsumerWidget {
                 id: todo.id,
                 isCompleted: done,
                 occurrenceId: occurrenceId,
+                undo: true,
               );
               unpin();
             },

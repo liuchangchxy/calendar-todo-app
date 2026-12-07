@@ -744,17 +744,19 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
       _showSnack(context, l.recurrenceNeedsDate);
       return;
     }
-    final calendars = await ref.read(calendarsProvider.future);
-    if (!mounted) return;
-    if (!calendars.any((calendar) => calendar.id == _calendarId)) {
-      _showSnack(context, l.noCalendar);
-      return;
-    }
+    // Guard before the first await: the calendar read is asynchronous, and two
+    // quick taps used to both pass the check and create two writes.
     setState(() => _saving = true);
     final stagedFiles = <String?>[];
     final uploaded = <({int id, List<int>? bytes})>[];
     final removedAttachments = <AttachmentResidue?>[];
     try {
+      final calendars = await ref.read(calendarsProvider.future);
+      if (!mounted) return;
+      if (!calendars.any((calendar) => calendar.id == _calendarId)) {
+        _showSnack(context, l.noCalendar);
+        return;
+      }
       final initialCompleted = _todo.status == 'COMPLETED';
       final targetCompleted = _status == 'COMPLETED';
       final completing = targetCompleted != initialCompleted;
@@ -771,7 +773,6 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
           todo: _todo,
         );
         if (selected == null || !mounted) {
-          setState(() => _saving = false);
           return;
         }
         completionOccurrence = selected.occurrenceId;
@@ -782,7 +783,6 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
           ? null
           : _buildSpec(l, preserveRule: !repeatChanged);
       if (!_unknownLegacy && _hasRule && recurrenceSpec == null) {
-        setState(() => _saving = false);
         return;
       }
       final due = _unknownLegacy
@@ -836,19 +836,26 @@ class _TodoEditorSheetState extends ConsumerState<_TodoEditorSheet> {
         );
       });
       await ref.read(uploadAttachmentsProvider)(uploaded);
-      final discardResidue = ref.read(discardAttachmentResidueProvider);
-      for (final residue in removedAttachments) {
-        await discardResidue(residue);
-      }
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
     } catch (error) {
       await ref.read(discardStagedFilesProvider)(stagedFiles);
       debugPrint('r9 todo editor: save failed: $error');
       if (mounted) _showSnack(context, l.saveFailed);
+      return;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+    // Committed. A failed local cleanup is not a failed save: reporting it as
+    // one made the user retry an edit that had already landed.
+    final discardResidue = ref.read(discardAttachmentResidueProvider);
+    for (final residue in removedAttachments) {
+      try {
+        await discardResidue(residue);
+      } catch (error) {
+        debugPrint('r9 todo editor: attachment cleanup failed: $error');
+      }
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
   }
 
   Future<void> _saveTags() async {

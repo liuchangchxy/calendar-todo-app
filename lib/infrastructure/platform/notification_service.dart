@@ -61,6 +61,19 @@ class NotificationPayload {
   }
 }
 
+/// What the OS — not this page — says about notification permission.
+///
+/// `notGranted` covers both "never asked" and "denied": the platform APIs
+/// expose the current answer, not the history, and claiming to know which one
+/// it is would be a guess. `systemManaged` is for platforms that deliver
+/// notifications without an app-facing permission switch.
+enum R9NotificationPermission {
+  granted,
+  notGranted,
+  systemManaged,
+  unsupported,
+}
+
 /// Schedules local notifications for event/todo reminders.
 class NotificationService {
   static final NotificationService _instance = NotificationService._();
@@ -292,6 +305,57 @@ class NotificationService {
           >()
           ?.requestPermissions(alert: true, badge: true, sound: true);
     }
+  }
+
+  /// The real, current authorization answer from the platform.
+  ///
+  /// The settings page used to remember "this page called requestPermission()"
+  /// and print that as if it were the system state. A user who denied the
+  /// prompt, or enabled notifications in System Settings without visiting the
+  /// app, saw a stale label. Ask the OS each time instead.
+  Future<R9NotificationPermission> notificationPermission() async {
+    if (!_initialized) await init();
+    if (isAndroid) {
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      final enabled = await android?.areNotificationsEnabled();
+      return enabled == null
+          ? R9NotificationPermission.unsupported
+          : enabled
+          ? R9NotificationPermission.granted
+          : R9NotificationPermission.notGranted;
+    }
+    if (isIOS) {
+      final options = await _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >()
+          ?.checkPermissions();
+      return options == null
+          ? R9NotificationPermission.unsupported
+          : options.isEnabled
+          ? R9NotificationPermission.granted
+          : R9NotificationPermission.notGranted;
+    }
+    if (isMacOS) {
+      final options = await _plugin
+          .resolvePlatformSpecificImplementation<
+            MacOSFlutterLocalNotificationsPlugin
+          >()
+          ?.checkPermissions();
+      return options == null
+          ? R9NotificationPermission.unsupported
+          : options.isEnabled
+          ? R9NotificationPermission.granted
+          : R9NotificationPermission.notGranted;
+    }
+    // Windows/Linux deliver notifications without an app-facing permission
+    // switch; Web has no local-notification capability in this build.
+    return kIsWeb
+        ? R9NotificationPermission.unsupported
+        : R9NotificationPermission.systemManaged;
   }
 
   /// Opens the system screen that grants the exact-alarm permission.

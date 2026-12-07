@@ -257,6 +257,7 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
     );
 
     final draft = ref.read(r9ComposerProvider);
+    var effectiveSeed = seed;
     if (draft != null && draft.hasContent && !draft.isEditing) {
       // S36: creating from Search is an explicit new object; a live draft of
       // another kind goes through the same keep/discard confirmation as every
@@ -270,9 +271,12 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
           ..remember(scroll: scroll);
         return;
       }
+      // The user chose "放弃旧稿并新建": the old draft must actually be
+      // replaced, not silently kept by `open()`'s fresh-entry guard.
+      effectiveSeed = seed.confirmReplace();
     }
 
-    openR9Composer(ref, seed);
+    openR9Composer(ref, effectiveSeed);
     // `openR9Composer` closes the overlay, which resets Search. Restore the
     // session so closing the draft (or a detail it opens) comes back here.
     ref.read(r9SearchProvider.notifier)

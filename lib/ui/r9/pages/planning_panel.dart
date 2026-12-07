@@ -6,6 +6,7 @@ import '../../../domain/providers/action_projection_provider.dart';
 import '../../../domain/providers/todos_provider.dart';
 import '../../../domain/records/todo_occurrence.dart';
 import '../../../l10n/r9_calendar_strings.dart';
+import '../../../l10n/r9_strings.dart';
 import '../data.dart';
 import '../format.dart';
 import '../primitives.dart';
@@ -86,7 +87,8 @@ class _R9PlanningPanelState extends ConsumerState<R9PlanningPanel> {
     final ds = context.r9;
     final s = widget.strings;
     final calendars = ref.watch(r9CalendarsProvider);
-    final all = ref.watch(unplannedTodosProvider).valueOrNull ?? const <Todo>[];
+    final unplannedAsync = ref.watch(unplannedTodosProvider);
+    final all = unplannedAsync.valueOrNull ?? const <Todo>[];
     final hidden = ref.watch(r9HiddenCalendarsProvider);
 
     final visible = all
@@ -107,17 +109,13 @@ class _R9PlanningPanelState extends ConsumerState<R9PlanningPanel> {
     final projection = ref.watch(actionProjectionProvider).valueOrNull;
     final todayInstances = <int, ProjectedTaskInstance>{
       for (final instance
-          in projection?.todayTaskInstances ??
-              const <ProjectedTaskInstance>[])
+          in projection?.todayTaskInstances ?? const <ProjectedTaskInstance>[])
         instance.todo.id: instance,
     };
     for (final todo in visible) {
-      groups[_planGroupOf(
+      groups[_planGroupOf(todo, widget.today, s, todayInstances[todo.id])]!.add(
         todo,
-        widget.today,
-        s,
-        todayInstances[todo.id],
-      )]!.add(todo);
+      );
     }
     for (final entry in groups.entries) {
       // calendar.js sorts each group by priority alone (`b.priority - a.priority`).
@@ -157,10 +155,7 @@ class _R9PlanningPanelState extends ConsumerState<R9PlanningPanel> {
                 const Spacer(),
                 Text(
                   '${visible.length}',
-                  style: R9Type.meta.copyWith(
-                    fontSize: 11,
-                    color: ds.muted,
-                  ),
+                  style: R9Type.meta.copyWith(fontSize: 11, color: ds.muted),
                 ),
                 const SizedBox(width: 4),
                 R9IconButton(
@@ -208,7 +203,40 @@ class _R9PlanningPanelState extends ConsumerState<R9PlanningPanel> {
             ),
           ),
           Expanded(
-            child: visible.isEmpty
+            child: unplannedAsync.hasError && !unplannedAsync.hasValue
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 18, 14, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          r9s.localDataError(unplannedAsync.error!),
+                          style: R9Type.meta.copyWith(
+                            fontSize: 11.5,
+                            height: 1.6,
+                            color: ds.danger,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        R9Button(
+                          label: r9s.retry,
+                          small: true,
+                          variant: R9ButtonVariant.ghost,
+                          onPressed: () =>
+                              ref.invalidate(unplannedTodosProvider),
+                        ),
+                      ],
+                    ),
+                  )
+                : unplannedAsync.isLoading && !unplannedAsync.hasValue
+                ? const Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : visible.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.fromLTRB(14, 18, 14, 0),
                     child: Text(
@@ -358,16 +386,34 @@ class _PlanRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${todo.priority == 3 ? '! ' : ''}${todo.summary}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: R9Type.meta.copyWith(
-                        fontSize: 12.5,
-                        height: 1.35,
-                        fontWeight: FontWeight.w500,
-                        color: ds.ink,
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (todo.priority > 0) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Icon(
+                              r9PriorityIcon(todo.priority),
+                              size: 12,
+                              color: r9PriorityTone(ds, todo.priority),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Expanded(
+                          child: Text(
+                            todo.summary,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: R9Type.meta.copyWith(
+                              fontSize: 12.5,
+                              height: 1.35,
+                              fontWeight: FontWeight.w500,
+                              color: ds.ink,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Row(
@@ -485,7 +531,8 @@ Future<void> showR9PlanningSheet(
   return showR9Sheet<void>(
     context,
     desktopDialog: true,
-    builder: (sheetContext) => _PlanningSheetBody(today: today, strings: strings),
+    builder: (sheetContext) =>
+        _PlanningSheetBody(today: today, strings: strings),
   );
 }
 
@@ -514,14 +561,15 @@ class _PlanningSheetBodyState extends ConsumerState<_PlanningSheetBody> {
     final s = widget.strings;
     final calendars = ref.watch(r9CalendarsProvider);
     final hidden = ref.watch(r9HiddenCalendarsProvider);
-    final all = (ref.watch(unplannedTodosProvider).valueOrNull ?? const <Todo>[])
-        .where((todo) => !hidden.contains(todo.calendarId))
-        .where((todo) {
-          final q = _query.text.trim().toLowerCase();
-          return q.isEmpty || todo.summary.toLowerCase().contains(q);
-        })
-        .toList()
-      ..sort((a, b) => b.priority.compareTo(a.priority));
+    final all =
+        (ref.watch(unplannedTodosProvider).valueOrNull ?? const <Todo>[])
+            .where((todo) => !hidden.contains(todo.calendarId))
+            .where((todo) {
+              final q = _query.text.trim().toLowerCase();
+              return q.isEmpty || todo.summary.toLowerCase().contains(q);
+            })
+            .toList()
+          ..sort((a, b) => b.priority.compareTo(a.priority));
 
     final groups = <String, List<Todo>>{
       s.planningGroupOverdue: [],
@@ -533,23 +581,17 @@ class _PlanningSheetBodyState extends ConsumerState<_PlanningSheetBody> {
     final projection = ref.watch(actionProjectionProvider).valueOrNull;
     final todayInstances = <int, ProjectedTaskInstance>{
       for (final instance
-          in projection?.todayTaskInstances ??
-              const <ProjectedTaskInstance>[])
+          in projection?.todayTaskInstances ?? const <ProjectedTaskInstance>[])
         instance.todo.id: instance,
     };
     for (final todo in all) {
-      groups[_planGroupOf(
+      groups[_planGroupOf(todo, widget.today, s, todayInstances[todo.id])]!.add(
         todo,
-        widget.today,
-        s,
-        todayInstances[todo.id],
-      )]!.add(todo);
+      );
     }
 
     return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.viewInsetsOf(context).bottom,
-      ),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -613,10 +655,7 @@ class _PlanningSheetBodyState extends ConsumerState<_PlanningSheetBody> {
                       _query.text.trim().isEmpty
                           ? s.planningEmptyAll
                           : s.planningEmptyQuery(_query.text.trim()),
-                      style: R9Type.meta.copyWith(
-                        height: 1.6,
-                        color: ds.muted,
-                      ),
+                      style: R9Type.meta.copyWith(height: 1.6, color: ds.muted),
                     ),
                   )
                 : ListView(
@@ -685,7 +724,10 @@ class _PlanningSheetBodyState extends ConsumerState<_PlanningSheetBody> {
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
-                                      r9CalendarName(calendars, todo.calendarId),
+                                      r9CalendarName(
+                                        calendars,
+                                        todo.calendarId,
+                                      ),
                                       style: R9Type.meta.copyWith(
                                         fontSize: 11,
                                         color: ds.muted,

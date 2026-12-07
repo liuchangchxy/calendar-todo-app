@@ -15,6 +15,13 @@ final r9CanScheduleExactProvider = FutureProvider.autoDispose<bool>(
   (ref) => NotificationService().canScheduleExactAlarms(),
 );
 
+/// The real system authorization, re-read on resume so a change made in
+/// System Settings is reflected when the user comes back.
+final r9NotificationPermissionProvider =
+    FutureProvider.autoDispose<R9NotificationPermission>(
+      (ref) => NotificationService().notificationPermission(),
+    );
+
 /// Settings · 通知. Only the capability the platform actually exposes: the
 /// system-alarm switch on Android/iOS, the permission prompt on Apple
 /// platforms, and the exact-alarm gate on Android.
@@ -26,20 +33,36 @@ class R9NotificationSettings extends ConsumerStatefulWidget {
       _R9NotificationSettingsState();
 }
 
-class _R9NotificationSettingsState
-    extends ConsumerState<R9NotificationSettings> {
+class _R9NotificationSettingsState extends ConsumerState<R9NotificationSettings>
+    with WidgetsBindingObserver {
   bool? _alarm;
-  bool _permissionRequested = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Future.microtask(() async {
       final enabled = await AlarmService.isEnabled();
       if (mounted && _alarm == null) {
         setState(() => _alarm = enabled);
       }
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The user may have changed the permission in System Settings while the
+    // app was in the background; the page must not keep showing the old answer.
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(r9NotificationPermissionProvider);
+      ref.invalidate(r9CanScheduleExactProvider);
+    }
   }
 
   @override
@@ -53,12 +76,14 @@ class _R9NotificationSettingsState
         !kIsWeb &&
         (platform == TargetPlatform.iOS || platform == TargetPlatform.macOS);
     final showsExactAlarm = !kIsWeb && platform == TargetPlatform.android;
-    final supported = !kIsWeb;
-    final permissionLabel = !supported
-        ? s.permissionUnsupported
-        : showsApplePermission
-        ? (_permissionRequested ? s.permissionRequested : s.permissionNotAsked)
-        : s.permissionSystemManaged;
+    final permission = ref.watch(r9NotificationPermissionProvider).valueOrNull;
+    final permissionLabel = switch (permission) {
+      R9NotificationPermission.granted => s.permissionGranted,
+      R9NotificationPermission.notGranted => s.permissionNotGranted,
+      R9NotificationPermission.systemManaged => s.permissionSystemManaged,
+      R9NotificationPermission.unsupported => s.permissionUnsupported,
+      null => s.permissionNotAsked,
+    };
 
     return R9SettingsScroll(
       children: [
@@ -71,7 +96,7 @@ class _R9NotificationSettingsState
           children: [
             R9Field(
               label: s.platformCapability,
-              value: supported
+              value: !kIsWeb
                   ? s.notificationsAvailable
                   : s.notificationsUnsupported,
               mutedValue: true,
@@ -153,7 +178,8 @@ class _R9NotificationSettingsState
     final s = context.r9s;
     await NotificationService().requestPermission();
     if (!mounted) return;
-    setState(() => _permissionRequested = true);
+    // Re-read the system answer instead of assuming the prompt said yes.
+    ref.invalidate(r9NotificationPermissionProvider);
     r9Toast(context, s.permissionAsked);
   }
 

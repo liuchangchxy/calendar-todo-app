@@ -615,17 +615,19 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
           ? normalizedStart.add(const Duration(days: 1))
           : normalizedStart.add(const Duration(hours: 1));
     }
-    final calendars = await ref.read(calendarsProvider.future);
-    if (!mounted) return;
-    if (!calendars.any((calendar) => calendar.id == _calendarId)) {
-      _showSnack(context, l.noCalendar);
-      return;
-    }
+    // Take the guard before the first await: two quick taps must not both get
+    // past the check while the calendar list is still loading and write twice.
     setState(() => _saving = true);
     final stagedFiles = <String?>[];
     final uploaded = <({int id, List<int>? bytes})>[];
     final removedAttachments = <AttachmentResidue?>[];
     try {
+      final calendars = await ref.read(calendarsProvider.future);
+      if (!mounted) return;
+      if (!calendars.any((calendar) => calendar.id == _calendarId)) {
+        _showSnack(context, l.noCalendar);
+        return;
+      }
       final repeatChanged = !_sameRepeat(_initialRepeat, _repeat);
       // An untouched rule is written back verbatim; rebuilding it would
       // rewrite a specific UNTIL and drop parts the editor never expressed.
@@ -670,19 +672,27 @@ class _EventEditorSheetState extends ConsumerState<_EventEditorSheet> {
         );
       });
       await ref.read(uploadAttachmentsProvider)(uploaded);
-      final discardResidue = ref.read(discardAttachmentResidueProvider);
-      for (final residue in removedAttachments) {
-        await discardResidue(residue);
-      }
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
     } catch (error) {
       await ref.read(discardStagedFilesProvider)(stagedFiles);
       debugPrint('r9 event editor: save failed: $error');
       if (mounted) _showSnack(context, l.saveFailed);
+      return;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+    // The row is committed. Cleanup of the attachments that left the form is
+    // local bookkeeping: a failed file/ blob deletion must not be reported as
+    // "not saved" and make the user retry (and duplicate) a saved edit.
+    final discardResidue = ref.read(discardAttachmentResidueProvider);
+    for (final residue in removedAttachments) {
+      try {
+        await discardResidue(residue);
+      } catch (error) {
+        debugPrint('r9 event editor: attachment cleanup failed: $error');
+      }
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
   }
 
   Future<void> _saveTags() async {

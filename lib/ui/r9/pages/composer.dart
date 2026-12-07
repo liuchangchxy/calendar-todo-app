@@ -437,7 +437,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
             label: draft.priority == 0
                 ? r9s.noPriority
                 : r9PriorityLabel(draft.priority),
-            icon: R9Icons.priority,
+            icon: r9PriorityIcon(draft.priority),
             selected: draft.priority == 1,
             tone: draft.priority >= 3
                 ? R9ChipTone.danger
@@ -1144,7 +1144,21 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     setState(() => _submitting = true);
     try {
       if (draft.isTodo) {
-        await _createTodo(draft, title, calendarId);
+        // Before anything is written, check whether the requested plan lands
+        // on a real instance of the repeat rule. Silently dropping it after
+        // the save told the user too late; they should choose.
+        var writePlan = true;
+        if (draft.hasPlan && draft.repeatRule != null) {
+          final anchor = draft.due ?? r9Day(DateTime.now());
+          final spec = _buildTodoSpec(draft, anchor);
+          if (spec != null && !_planFallsOnOccurrence(spec, draft.planStart!)) {
+            if (!mounted) return;
+            final saveWithoutPlan = await _confirmPlanOutsideRule();
+            if (saveWithoutPlan == null) return;
+            writePlan = !saveWithoutPlan;
+          }
+        }
+        await _createTodo(draft, title, calendarId, writePlan: writePlan);
       } else {
         await _createEvent(draft, title, calendarId);
       }
@@ -1153,6 +1167,60 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       if (mounted) _toast(context, r9s.saveFailed(error));
     } finally {
       if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<bool?> _confirmPlanOutsideRule() {
+    return showDialog<bool>(
+      context: context,
+      barrierColor: context.r9.scrim,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: dialogContext.r9.surface,
+        title: Text(r9s.planRuleMismatchTitle, style: R9Type.sheetTitle),
+        content: Text(
+          r9s.planOutsideRule,
+          style: R9Type.body.copyWith(color: dialogContext.r9.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(r9s.adjustPlan),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(r9s.saveWithoutPlan),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// True when the plan's day is an occurrence of [spec].
+  bool _planFallsOnOccurrence(RecurrenceSpec spec, DateTime planStart) {
+    try {
+      ensureTodoRecurrenceTimeZonesInitialized();
+      final day = r9Day(planStart);
+      final nextDay = r9AddDays(day, 1);
+      final RecurrenceWindow window;
+      if (spec.anchor.valueType == RecurrenceValueType.date) {
+        window = LocalDateWindow(
+          startInclusive: LocalDate(day.year, day.month, day.day),
+          endExclusive: LocalDate(nextDay.year, nextDay.month, nextDay.day),
+        );
+      } else {
+        window = InstantWindow(
+          startInclusive: day.toUtc(),
+          endExclusive: nextDay.toUtc(),
+        );
+      }
+      return const RecurrenceEngine()
+          .expand(spec, window: window, limit: 1)
+          .isNotEmpty;
+    } catch (error) {
+      // An unreadable rule is reported by the editor, not silently treated as
+      // "the plan is fine"; keep the plan only when the rule cannot be checked.
+      debugPrint('r9 composer: plan/rule check failed: $error');
+      return true;
     }
   }
 
@@ -1206,8 +1274,9 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
   Future<void> _createTodo(
     R9ComposerDraft draft,
     String title,
-    int calendarId,
-  ) async {
+    int calendarId, {
+    bool writePlan = true,
+  }) async {
     final anchor = draft.due ?? r9Day(DateTime.now());
     final spec = _buildTodoSpec(draft, anchor);
     final due = draft.due == null
@@ -1218,7 +1287,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
     final uploaded = <({int id, List<int>? bytes})>[];
     final db = ref.read(databaseProvider);
     late final int id;
-    var planDropped = false;
+    var planDropped = !writePlan && draft.hasPlan;
     try {
       // §P0: one transaction owns the to-do, its tags, reminders, attachments
       // and plan. A failure leaves none of them behind, so a retry cannot
@@ -1246,7 +1315,7 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
           stagedFiles: stagedFiles,
           uploaded: uploaded,
         );
-        if (draft.hasPlan) {
+        if (draft.hasPlan && writePlan) {
           planDropped = !await _writePlan(id, draft);
         }
       });
@@ -1254,16 +1323,27 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       await ref.read(discardStagedFilesProvider)(stagedFiles);
       rethrow;
     }
-    // Blobs leave the transaction once the rows are committed.
-    await ref.read(uploadAttachmentsProvider)(uploaded);
-    final todo = await (db.select(
-      db.todos,
-    )..where((row) => row.id.equals(id))).getSingleOrNull();
+    // Blobs leave the transaction once the rows are committed. A deferred
+    // upload is not a failed save: the to-do exists and must not be retried.
+    try {
+      await ref.read(uploadAttachmentsProvider)(uploaded);
+    } catch (error) {
+      debugPrint('r9 composer: attachment upload deferred: $error');
+    }
+    Todo? todo;
+    try {
+      todo = await (db.select(
+        db.todos,
+      )..where((row) => row.id.equals(id))).getSingleOrNull();
+    } catch (error) {
+      debugPrint('r9 composer: reading back the new todo failed: $error');
+    }
     if (!mounted) return;
     // The composer surface unmounts the moment the draft closes, so capture
     // the workspace notifier before that: the toast's action outlives this
     // widget and must not read a disposed `ref`.
     final workspace = ref.read(r9WorkspaceProvider.notifier);
+    final todoId = todo?.id;
     ref.read(r9ComposerProvider.notifier).close();
     ref.read(r9ComposerOpenProvider.notifier).state = false;
     _toast(
@@ -1271,11 +1351,11 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       planDropped
           ? '${r9s.added(title)} · ${r9s.planOutsideRule}'
           : r9s.added(title),
-      action: todo == null
+      action: todoId == null
           ? null
           : SnackBarAction(
               label: r9s.viewAction,
-              onPressed: () => workspace.openTodo(todo.id),
+              onPressed: () => workspace.openTodo(todoId),
             ),
     );
   }
@@ -1302,9 +1382,10 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
           calendarId: calendarId,
           summary: title,
           startDt: draft.eventAllDay ? r9Day(start) : start,
-          // All-day ranges store an exclusive midnight end, the same
-          // convention the event editor and iCalendar import/export use.
-          endDt: draft.eventAllDay ? r9AddDays(r9Day(end), 1) : end,
+          // `eventEnd` already holds an exclusive midnight for an all-day
+          // range (the event-time picker and the seed both produce it). Adding
+          // another day here made every all-day event one day too long.
+          endDt: draft.eventAllDay ? r9Day(end) : end,
           isAllDay: draft.eventAllDay,
           description: draft.notes.trim().isEmpty ? null : draft.notes.trim(),
           location: draft.location.trim().isEmpty
@@ -1326,7 +1407,11 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       await ref.read(discardStagedFilesProvider)(stagedFiles);
       rethrow;
     }
-    await ref.read(uploadAttachmentsProvider)(uploaded);
+    try {
+      await ref.read(uploadAttachmentsProvider)(uploaded);
+    } catch (error) {
+      debugPrint('r9 composer: attachment upload deferred: $error');
+    }
     if (!mounted) return;
     final workspace = ref.read(r9WorkspaceProvider.notifier);
     ref.read(r9ComposerProvider.notifier).close();

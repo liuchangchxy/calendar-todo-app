@@ -32,9 +32,8 @@ final class R9EditorStrings {
   String get saving => zh ? '保存中…' : 'Saving…';
   String get saved => zh ? '已保存' : 'Saved';
   String get unsavedTitle => zh ? '放弃未保存的修改？' : 'Discard unsaved changes?';
-  String get unsavedBody => zh
-      ? '关闭后，这次编辑不会保存。'
-      : 'Closing now will not save this edit.';
+  String get unsavedBody =>
+      zh ? '关闭后，这次编辑不会保存。' : 'Closing now will not save this edit.';
   String get keepEditing => zh ? '继续编辑' : 'Keep editing';
   String get discardChanges => zh ? '放弃修改' : 'Discard changes';
   String get aiParse => zh ? 'AI 解析' : 'AI parse';
@@ -191,6 +190,7 @@ final class R9EditorStrings {
   }
 
   String get dateOnly => zh ? '仅日期' : 'Date only';
+
   /// detail.js `dueLine`: the detail row prints the absolute date, not a
   /// relative day — `12 月 7 日 17:00` — and a date-only deadline says so.
   String detailDeadline(DateTime due, bool hasTime) {
@@ -202,28 +202,35 @@ final class R9EditorStrings {
   /// to-do has no deadline at all.
   String detailSubDay(DateTime? due) =>
       due == null ? (zh ? '未排日期' : 'No date') : monthDay(due);
+
   /// detail.js `.dp-sub` for an event: the relative day plus its duration,
   /// `今天 · 1 小时 30 分钟`.
   String detailSubEvent(DateTime start, DateTime today, String duration) =>
       '${relative(start, today)} · $duration';
+
   /// `.section-h button` on the 计划执行 head: `新增` once a block exists,
   /// `安排时间` while the list is empty.
   String planHeadAction(bool hasPlans) =>
       hasPlans ? (zh ? '新增' : 'New') : addPlan;
+
   /// `.section-h button` on the 标签 head: `编辑` when tags exist,
   /// `添加标签` when the list is empty.
   String tagHeadAction(bool hasTags) =>
       hasTags ? edit : (zh ? '添加标签' : 'Add tag');
+
   /// `.section-h button` on the 附件 head: `添加`.
   String get attachHeadAction => add;
+
   /// `.section-h .ct` beside 子任务: `0/1`.
   String subtaskHeadCount(int done, int total) => '$done/$total';
 
   /// detail.js `· 已逾期` suffix beside a passed deadline.
   String get overdueSuffix => zh ? '已逾期' : 'Overdue';
+
   /// detail.js plan row meta: `1 段` / `2 段`.
   String planSegments(int count) =>
       zh ? '$count 段' : '$count block${count == 1 ? '' : 's'}';
+
   /// detail.js reminder line: `1 条 · 今天 16:45`.
   String detailReminderCount(int count) => zh ? '$count 条' : '$count';
   String get withTime => zh ? '日期 + 时间' : 'Date + time';
@@ -287,9 +294,7 @@ final class R9EditorStrings {
     final match = RegExp(
       r'^v[12]:(?:DATE:|DT:)(\d{4}-\d{2}-\d{2})',
     ).firstMatch(occurrenceId);
-    final parsed = match == null
-        ? null
-        : DateTime.tryParse(match.group(1)!);
+    final parsed = match == null ? null : DateTime.tryParse(match.group(1)!);
     if (parsed != null) return monthDay(parsed);
     return occurrenceId;
   }
@@ -495,9 +500,9 @@ final class R9EditorStrings {
   String get viewSeries => zh ? '切到系列' : 'View series';
   String occurrenceBadge(String day) =>
       zh ? '本次 · $day' : 'This occurrence · $day';
+
   /// The compact `.dp-head .badge.series` form: `本次 · 12/6`.
-  String occurrenceBadgeShort(String day) =>
-      zh ? '本次 · $day' : 'This · $day';
+  String occurrenceBadgeShort(String day) => zh ? '本次 · $day' : 'This · $day';
   String get seriesBadge => repeatingSeries;
   String get completedBadge => zh ? '已完成' : 'Done';
   String get skippedBadge => zh ? '已跳过' : 'Skipped';
@@ -506,70 +511,81 @@ final class R9EditorStrings {
   // ── Scope line / header badge (detail.js `scopeBadge`, `.dp-sub`) ────────
   /// `.dp-head .badge.series` on a series entry: the bare `系列`.
   String get seriesShort => series;
+
   /// `.dp-sub` for a repeating to-do's series entry.
   String get detailSubSeries => zh ? '整个系列' : 'Whole series';
+
   /// `.dp-sub` for one occurrence: `本次 · 12 月 6 日`.
   String detailSubOccurrence(String day) =>
       zh ? '本次 · $day' : 'This occurrence · $day';
+
   /// `.dp-sub` on a child to-do: `属于「写论文第三章」`.
   String detailSubChild(String parent) =>
       zh ? '属于「$parent」' : 'Part of “$parent”';
+
   /// `.scopeline .badge` on a repeating to-do: `重复待办`.
   String get repeatTodoBadge => zh ? '重复待办' : 'Repeating to-do';
+
   /// `.scopeline` on an event occurrence: `本次日期 12 月 6 日`.
-  String occurrenceDateLine(String day) =>
-      zh ? '本次日期 $day' : 'This date $day';
+  String occurrenceDateLine(String day) => zh ? '本次日期 $day' : 'This date $day';
+
   /// `dueLine`'s `本次派生` tag: an occurrence's deadline comes from the series.
   String get derivedDueTag => zh ? '本次派生' : 'From series';
+
   /// detail.js `.lockhint` on an occurrence's title.
   String get seriesTitleLocked => zh ? '标题属于整个系列' : 'Title belongs to series';
+
   /// detail.js `.lockhint` on an event occurrence's title.
   String get occurrenceReadOnly => zh ? '本次只读' : 'Occurrence is read-only';
+
   /// `.section-h .ct` over the 内容 head on a to-do occurrence.
   String get seriesContentCount => zh ? '整个系列' : 'Whole series';
+
   /// `.dp-foot` primary on a repeating to-do's series entry (U122).
   String get chooseOccurrence => zh ? '选择实例' : 'Choose occurrence';
+
   /// detail.js 计划执行 field on an occurrence: `本次 1 段 · 系列共 3 段`.
   String planOccurrenceField(int count, int seriesCount) => zh
       ? '本次 $count 段 · 系列共 $seriesCount 段'
       : '$count here · $seriesCount in series';
+
   /// The same field when this occurrence has no block of its own.
-  String planOccurrenceEmpty(int seriesCount) => zh
-      ? '本次未安排 · 系列共 $seriesCount 段'
-      : 'None here · $seriesCount in series';
+  String planOccurrenceEmpty(int seriesCount) =>
+      zh ? '本次未安排 · 系列共 $seriesCount 段' : 'None here · $seriesCount in series';
+
   /// `.section-h .ct` over 计划执行 on an occurrence: `仅 12/6 这一次`.
-  String planHeadOccurrence(String day) =>
-      zh ? '仅 $day 这一次' : 'Only $day';
+  String planHeadOccurrence(String day) => zh ? '仅 $day 这一次' : 'Only $day';
+
   /// `.sub-row .w3`: a subtask's meta — `子待办 · 继承「学习」`.
   String subtaskMeta(String calendar) =>
       zh ? '子待办 · 继承「$calendar」' : 'Subtask · inherits “$calendar”';
   String subtaskMetaRepeating(String rule, String calendar) => zh
       ? '重复子待办 · $rule · 继承「$calendar」'
       : 'Repeating subtask · $rule · inherits “$calendar”';
+
   /// The `.ok-note` under the subtask list.
   String get subtaskInheritNote => zh
       ? '子任务是独立的待办；继承父待办的日历，不继承截止、安排、优先级、提醒。'
       : 'Subtasks are standalone to-dos: they inherit the parent calendar, not its due date, plans, priority or reminders.';
+
   /// `.dp-foot .scope` on an event occurrence: `12 月 6 日 – 12 月 9 日 · 全天`.
   String eventFootScope(DateTime start, DateTime end, bool isAllDay) {
-    final sameDay = start.year == end.year &&
+    final sameDay =
+        start.year == end.year &&
         start.month == end.month &&
         start.day == end.day;
     final range = sameDay
         ? monthDay(start)
         : '${monthDay(start)} – ${monthDay(end)}';
     if (isAllDay) return '$range · $allDay';
-    return sameDay
-        ? '${monthDay(start)} ${clock(start)}–${clock(end)}'
-        : range;
+    return sameDay ? '${monthDay(start)} ${clock(start)}–${clock(end)}' : range;
   }
 
   String get due => zh ? '截止' : 'Due';
   String get planExecution => zh ? '计划执行' : 'Planned execution';
   String get plannedSegments => zh ? '段计划' : 'planned blocks';
-  String planCount(int count) => zh
-      ? '$count 段计划'
-      : '$count planned block${count == 1 ? '' : 's'}';
+  String planCount(int count) =>
+      zh ? '$count 段计划' : '$count planned block${count == 1 ? '' : 's'}';
   String get unscheduled => zh ? '未安排' : 'Not scheduled';
   String get addPlan => zh ? '安排时间' : 'Schedule time';
   String get cancelPlan => zh ? '取消这段计划' : 'Cancel this block';
@@ -704,6 +720,10 @@ final class R9EditorStrings {
       : 'A repeating to-do needs to know which occurrence you mean.';
   String get noOccurrences =>
       zh ? '这个窗口内没有可用的实例。' : 'No occurrences in this window.';
+  String get loadEarlierOccurrences =>
+      zh ? '查看更早的实例' : 'Load earlier occurrences';
+  String get noEarlierOccurrences =>
+      zh ? '没有更早的实例了。' : 'No earlier occurrences.';
   String get occurrenceLoadFailed =>
       zh ? '实例读取失败' : 'Occurrences could not be loaded';
   String get unsupportedLegacyRecurrence => zh
@@ -716,10 +736,12 @@ final class R9EditorStrings {
       ? '这条日程的重复规则包含当前编辑器不支持的写法，暂时只能保留原规则。'
       : 'This event uses repeat parts the editor cannot express yet; the original rule is preserved.';
   String get switchToSeries => zh ? '切到系列' : 'Switch to series';
+
   /// detail.js event note link on an occurrence: `切到系列设置`; the todo
   /// occurrence note and footer menu use the shorter `切到系列`.
   String get switchToSeriesSettings =>
       zh ? '切到系列设置' : 'Switch to series settings';
+
   /// detail.js event note link on the series entry: `回到本次`.
   String get backToOccurrence => zh ? '回到本次' : 'Back to this date';
   String get tagRemoved => zh ? '已移除标签' : 'Tag removed';

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../domain/providers/events_provider.dart';
 import '../../../../domain/providers/task_allocations_provider.dart';
 import '../../../../l10n/r9_strings.dart';
 import '../../data.dart';
@@ -19,6 +20,12 @@ import '../../tokens.dart';
 /// changing a deadline, which is the bug the prototype was built to avoid.
 
 // ── Shared pieces ────────────────────────────────────────────────────────
+
+bool _overlapsDay(DateTime start, DateTime end, DateTime day) {
+  final dayStart = DateTime(day.year, day.month, day.day);
+  final dayEnd = DateTime(day.year, day.month, day.day + 1);
+  return start.isBefore(dayEnd) && end.isAfter(dayStart);
+}
 
 class _PickerShell extends StatelessWidget {
   const _PickerShell({
@@ -201,12 +208,7 @@ class _MonthGridState extends State<_MonthGrid> {
                   children: [
                     for (var col = 0; col < 7; col++)
                       Expanded(
-                        child: _cell(
-                          context,
-                          grid[row * 7 + col],
-                          today,
-                          ds,
-                        ),
+                        child: _cell(context, grid[row * 7 + col], today, ds),
                       ),
                   ],
                 ),
@@ -306,12 +308,15 @@ Future<DateTime?> showR9BrowsePicker(
         mainAxisSize: MainAxisSize.min,
         children: [
           _quickRow(dialogContext, [
-            (r9s.today, () => Navigator.of(dialogContext).pop(r9Day(DateTime.now()))),
+            (
+              r9s.today,
+              () => Navigator.of(dialogContext).pop(r9Day(DateTime.now())),
+            ),
             (
               r9s.tomorrow,
-              () => Navigator.of(dialogContext).pop(
-                r9AddDays(r9Day(DateTime.now()), 1),
-              ),
+              () => Navigator.of(
+                dialogContext,
+              ).pop(r9AddDays(r9Day(DateTime.now()), 1)),
             ),
             (
               r9s.nextMonday,
@@ -397,7 +402,8 @@ class _DuePickerState extends State<_DuePicker> {
             R9Button(
               label: r9s.clearDue,
               variant: R9ButtonVariant.ghost,
-              onPressed: () => Navigator.of(context).pop(const R9DueValue.none()),
+              onPressed: () =>
+                  Navigator.of(context).pop(const R9DueValue.none()),
             ),
           const Spacer(),
           R9Button(
@@ -564,7 +570,13 @@ class _SchedulePickerState extends ConsumerState<_SchedulePicker> {
 
   void _pickStart(TimeOfDay time) {
     setState(() {
-      _start = DateTime(_date.year, _date.month, _date.day, time.hour, time.minute);
+      _start = DateTime(
+        _date.year,
+        _date.month,
+        _date.day,
+        time.hour,
+        time.minute,
+      );
       _error = null;
     });
   }
@@ -574,16 +586,50 @@ class _SchedulePickerState extends ConsumerState<_SchedulePicker> {
     final ds = context.r9;
     final start = _start;
     final end = _end;
-    final busy = (ref
-            .watch(
-              taskAllocationsInDateRangeProvider(
-                r9RangeKey(r9Day(_date), r9AddDays(r9Day(_date), 1)),
-              ),
-            )
+    final day = r9Day(_date);
+    final nextDay = r9AddDays(day, 1);
+    final calendars = ref.watch(r9CalendarsProvider);
+    final allocations =
+        (ref
+            .watch(taskAllocationsInDateRangeProvider(r9RangeKey(day, nextDay)))
             .valueOrNull
             ?.where((item) => item.allocation.id != widget.excludeAllocationId)
             .toList()) ??
         const <TaskAllocationCalendarItem>[];
+    final events = r9ExpandEvents(
+      ref
+              .watch(
+                eventCandidatesInDateRangeProvider(r9RangeKey(day, nextDay)),
+              )
+              .valueOrNull ??
+          const [],
+      day,
+      nextDay,
+      calendars,
+      context,
+    );
+    // Occupancy is events *and* plans: a slot can be free of task plans and
+    // still sit inside a meeting. Showing both is what makes the suggestion
+    // safe; taking only the first five plans hid the rest of the day.
+    final busy = <({DateTime start, DateTime end, String title, Color color})>[
+      for (final item in allocations)
+        (
+          start: item.allocation.startAt.toLocal(),
+          end: item.allocation.endAt.toLocal(),
+          title: item.todo.summary,
+          color: r9CalendarColor(calendars, item.todo.calendarId, context),
+        ),
+      for (final event in events)
+        if (_overlapsDay(event.start, event.end, day))
+          (
+            start: event.start,
+            end: event.end,
+            title: event.title,
+            color:
+                event.color ??
+                r9CalendarColor(calendars, event.calendarId, context),
+          ),
+    ]..sort((a, b) => a.start.compareTo(b.start));
     return _PickerShell(
       title: r9s.schedulePickerTitle,
       note: r9s.schedulePickerNote,
@@ -610,9 +656,9 @@ class _SchedulePickerState extends ConsumerState<_SchedulePicker> {
                 setState(() => _error = r9s.endBeforeStart);
                 return;
               }
-              Navigator.of(context).pop(
-                R9PlanValue(date: _date, start: from, end: to),
-              );
+              Navigator.of(
+                context,
+              ).pop(R9PlanValue(date: _date, start: from, end: to));
             },
           ),
         ],
@@ -697,29 +743,22 @@ class _SchedulePickerState extends ConsumerState<_SchedulePicker> {
                 ),
               ),
             ),
-            for (final item in busy.take(5))
+            for (final item in busy)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 3, 16, 3),
                 child: Row(
                   children: [
-                    R9Dot(
-                      color: r9CalendarColor(
-                        ref.watch(r9CalendarsProvider),
-                        item.todo.calendarId,
-                        context,
-                      ),
-                      size: 6,
-                    ),
+                    R9Dot(color: item.color, size: 6),
                     const SizedBox(width: 6),
                     Text(
-                      '${r9Clock(item.allocation.startAt.toLocal())}'
-                      '–${r9Clock(item.allocation.endAt.toLocal())}',
+                      '${r9Clock(item.start)}'
+                      '–${r9Clock(item.end)}',
                       style: R9Type.micro.copyWith(color: ds.faint),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        item.todo.summary,
+                        item.title,
                         overflow: TextOverflow.ellipsis,
                         style: R9Type.micro.copyWith(color: ds.ink2),
                       ),
@@ -808,17 +847,16 @@ class _EventTimePickerState extends State<_EventTimePicker> {
   late DateTime _end = widget.initialEnd;
   late bool _allDay = widget.initialAllDay;
   late DateTime _month = widget.initialStart;
+  String? _error;
 
-  bool get _crossesMidnight =>
-      !_allDay && !r9SameDay(_start, _end);
+  bool get _crossesMidnight => !_allDay && !r9SameDay(_start, _end);
 
   int get _durationMinutes => _end.difference(_start).inMinutes;
 
   /// Last day an all-day range covers. All-day ends are stored as the exclusive
   /// midnight after the final day (the shape iCalendar and the event editor
   /// use), so the final day is one minute before the end.
-  DateTime get _allDayEnd =>
-      r9Day(_end.subtract(const Duration(minutes: 1)));
+  DateTime get _allDayEnd => r9Day(_end.subtract(const Duration(minutes: 1)));
 
   int get _allDayDays =>
       _allDayEnd.difference(r9Day(_start)).inDays.clamp(0, 3650);
@@ -827,11 +865,18 @@ class _EventTimePickerState extends State<_EventTimePicker> {
     final length = _durationMinutes <= 0 ? 60 : _durationMinutes;
     final dayCount = _allDayDays;
     setState(() {
-      _start = DateTime(day.year, day.month, day.day, _start.hour, _start.minute);
+      _start = DateTime(
+        day.year,
+        day.month,
+        day.day,
+        _start.hour,
+        _start.minute,
+      );
       _end = _allDay
           ? r9Day(day).add(Duration(days: dayCount + 1))
           : _start.add(Duration(minutes: length));
       _month = day;
+      _error = null;
     });
   }
 
@@ -842,6 +887,7 @@ class _EventTimePickerState extends State<_EventTimePicker> {
       _end = value
           ? r9Day(_start).add(const Duration(days: 1))
           : _start.add(const Duration(hours: 1));
+      _error = null;
     });
   }
 
@@ -867,13 +913,12 @@ class _EventTimePickerState extends State<_EventTimePicker> {
             label: r9s.apply,
             variant: R9ButtonVariant.primary,
             onPressed: () {
-              if (!_allDay && !_end.isAfter(_start)) return;
+              if (!_allDay && !_end.isAfter(_start)) {
+                setState(() => _error = r9s.endBeforeStart);
+                return;
+              }
               Navigator.of(context).pop(
-                R9EventTimeValue(
-                  start: _start,
-                  end: _end,
-                  allDay: _allDay,
-                ),
+                R9EventTimeValue(start: _start, end: _end, allDay: _allDay),
               );
             },
           ),
@@ -937,7 +982,9 @@ class _EventTimePickerState extends State<_EventTimePicker> {
                         initialTime: TimeOfDay.fromDateTime(_start),
                       );
                       if (picked == null) return;
-                      final length = _durationMinutes <= 0 ? 60 : _durationMinutes;
+                      final length = _durationMinutes <= 0
+                          ? 60
+                          : _durationMinutes;
                       setState(() {
                         _start = DateTime(
                           _start.year,
@@ -947,13 +994,11 @@ class _EventTimePickerState extends State<_EventTimePicker> {
                           picked.minute,
                         );
                         _end = _start.add(Duration(minutes: length));
+                        _error = null;
                       });
                     },
                   ),
-                  Text(
-                    ' – ',
-                    style: R9Type.meta.copyWith(color: ds.faint),
-                  ),
+                  Text(' – ', style: R9Type.meta.copyWith(color: ds.faint)),
                   R9Chip(
                     label: r9Clock(_end),
                     icon: Icons.timelapse,
@@ -975,6 +1020,7 @@ class _EventTimePickerState extends State<_EventTimePicker> {
                           end = end.add(const Duration(days: 1));
                         }
                         _end = end;
+                        _error = null;
                       });
                     },
                   ),
@@ -995,6 +1041,14 @@ class _EventTimePickerState extends State<_EventTimePicker> {
               ),
             ),
           const SizedBox(height: 4),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              child: Text(
+                _error!,
+                style: R9Type.micro.copyWith(color: ds.danger),
+              ),
+            ),
           _MonthGrid(
             month: _month,
             selected: _start,

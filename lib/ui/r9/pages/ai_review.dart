@@ -41,8 +41,9 @@ class _ReviewCard extends ConsumerStatefulWidget {
 }
 
 class _ReviewCardState extends ConsumerState<_ReviewCard> {
-  late final List<R9ProposalItem> _items =
-      widget.items.map((i) => i.copy()).toList();
+  late final List<R9ProposalItem> _items = widget.items
+      .map((i) => i.copy())
+      .toList();
   final _title = <int, TextEditingController>{};
   final _start = <int, TextEditingController>{};
   final _end = <int, TextEditingController>{};
@@ -50,6 +51,7 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
   final _place = <int, TextEditingController>{};
   final _alloc = <int, TextEditingController>{};
   final _errors = <int, String>{};
+  String? _applyError;
   bool _busy = false;
 
   @override
@@ -71,7 +73,8 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
       }
       if (item.kind == R9ProposalKind.allocation) {
         _alloc[i] = TextEditingController(
-          text: '${_stamp(item.allocStart)!.replaceFirst(' ', ' ')}'
+          text:
+              '${_stamp(item.allocStart)!.replaceFirst(' ', ' ')}'
               '–${_clock(item.allocEnd)}',
         );
       }
@@ -140,8 +143,7 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
   String? _validate(int index) {
     final item = _items[index];
     if (!item.editable || item.skip) return null;
-    if (item.kind == R9ProposalKind.event ||
-        item.kind == R9ProposalKind.todo) {
+    if (item.kind == R9ProposalKind.event || item.kind == R9ProposalKind.todo) {
       if ((_title[index]?.text ?? '').trim().isEmpty) {
         return r9s.aiTitleEmpty;
       }
@@ -254,7 +256,9 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
       return;
     }
     final date = r9Day(
-      chosen.occurrence.resolvedStartInstant ?? item.allocStart ?? DateTime.now(),
+      chosen.occurrence.resolvedStartInstant ??
+          item.allocStart ??
+          DateTime.now(),
     );
     setState(() {
       item.occurrenceDate = date;
@@ -274,107 +278,151 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
       }
     }
     if (!valid) {
-      setState(() => _errors
-        ..clear()
-        ..addAll(errors));
-      return;
-    }
-    setState(() => _busy = true);
-    for (var i = 0; i < _items.length; i++) {
-      _readBack(i);
-    }
-    final result = await ref.read(r9ProposalApplierProvider).apply(
-      widget.sentence,
-      _items,
-    );
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (result.applied == 0 && result.failed > 0) {
-      // U47: nothing landed — keep the card open with the reason.
-      setState(() {
-        _errors
+      setState(
+        () => _errors
           ..clear()
-          ..addAll({
-            for (var i = 0; i < _items.length; i++)
-              if (_items[i].status == R9ProposalStatus.failed)
-                i: _items[i].text,
-          });
-      });
+          ..addAll(errors),
+      );
       return;
     }
-    Navigator.of(context).pop(result);
+    setState(() {
+      _busy = true;
+      _applyError = null;
+    });
+    try {
+      for (var i = 0; i < _items.length; i++) {
+        _readBack(i);
+      }
+      final result = await ref
+          .read(r9ProposalApplierProvider)
+          .apply(widget.sentence, _items);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (result.applied == 0 && result.failed > 0) {
+        // U47: nothing landed — keep the card open with the reason.
+        setState(() {
+          _errors
+            ..clear()
+            ..addAll({
+              for (var i = 0; i < _items.length; i++)
+                if (_items[i].status == R9ProposalStatus.failed)
+                  i: _items[i].text,
+            });
+        });
+        return;
+      }
+      Navigator.of(context).pop(result);
+    } catch (error) {
+      // An unexpected failure rolls the whole batch back now. Keep the card
+      // editable so the user can correct and retry instead of losing it.
+      debugPrint('r9 ai review: apply failed: $error');
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        for (final item in _items) {
+          if (item.status == R9ProposalStatus.applied) {
+            item.status = R9ProposalStatus.pending;
+          }
+        }
+        _errors.clear();
+        _applyError = r9s.aiSomeFailed(error.toString());
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
     final s = r9s;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 12, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  s.aiReviewTitle,
-                  style: R9Type.sheetTitle.copyWith(color: ds.ink),
+    // While the batch is writing, the card must not be dismissed by the close
+    // button, the barrier or a back gesture: that would hide the only place
+    // the result can be shown.
+    return PopScope(
+      canPop: !_busy,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 12, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    s.aiReviewTitle,
+                    style: R9Type.sheetTitle.copyWith(color: ds.ink),
+                  ),
                 ),
-              ),
-              R9IconButton(
-                icon: Icons.close,
-                iconSize: 15,
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
-          ),
-        ),
-        Flexible(
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-            children: [
-              Text(
-                widget.sentence,
-                style: R9Type.body.copyWith(color: ds.muted, height: 1.5),
-              ),
-              const SizedBox(height: 10),
-              for (var i = 0; i < _items.length; i++) _card(context, i),
-              const SizedBox(height: 6),
-              Text(
-                s.aiReviewNote,
-                style: R9Type.micro.copyWith(
-                  fontSize: 11,
-                  height: 1.6,
-                  color: ds.muted,
+                R9IconButton(
+                  icon: Icons.close,
+                  iconSize: 15,
+                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        Container(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: ds.lineSoft)),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              children: [
+                Text(
+                  widget.sentence,
+                  style: R9Type.body.copyWith(color: ds.muted, height: 1.5),
+                ),
+                const SizedBox(height: 10),
+                if (_applyError != null) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ds.dangerSoft,
+                      borderRadius: BorderRadius.circular(R9Size.r3),
+                    ),
+                    child: Text(
+                      _applyError!,
+                      style: R9Type.meta.copyWith(color: ds.danger),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                for (var i = 0; i < _items.length; i++) _card(context, i),
+                const SizedBox(height: 6),
+                Text(
+                  s.aiReviewNote,
+                  style: R9Type.micro.copyWith(
+                    fontSize: 11,
+                    height: 1.6,
+                    color: ds.muted,
+                  ),
+                ),
+              ],
+            ),
           ),
-          child: Row(
-            children: [
-              R9Button(
-                label: s.cancel,
-                onPressed: _busy ? null : () => Navigator.of(context).pop(),
-              ),
-              const Spacer(),
-              R9Button(
-                label: _busy ? '…' : s.aiApplyAll,
-                variant: R9ButtonVariant.primary,
-                onPressed: _busy ? null : _apply,
-              ),
-            ],
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: ds.lineSoft)),
+            ),
+            child: Row(
+              children: [
+                R9Button(
+                  label: s.cancel,
+                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                ),
+                const Spacer(),
+                R9Button(
+                  label: _busy ? '…' : s.aiApplyAll,
+                  variant: R9ButtonVariant.primary,
+                  onPressed: _busy ? null : _apply,
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -408,8 +456,7 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
                 icon: item.skip ? Icons.add : Icons.close,
                 iconSize: 12,
                 tooltip: item.skip ? r9s.aiRestoreItem : r9s.aiSkipItem,
-                onPressed: () =>
-                    setState(() => item.skip = !item.skip),
+                onPressed: () => setState(() => item.skip = !item.skip),
               ),
             ],
           ),
@@ -421,55 +468,81 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
             )
           else ...[
             if (item.kind == R9ProposalKind.allocation)
-              _row(context, r9s.aiFieldTarget, Text(
-                item.title,
-                style: R9Type.fieldValue.copyWith(color: ds.ink2),
-              ))
+              _row(
+                context,
+                r9s.aiFieldTarget,
+                Text(
+                  item.title,
+                  style: R9Type.fieldValue.copyWith(color: ds.ink2),
+                ),
+              )
             else
-              _row(context, r9s.aiFieldTitle, _textField(
+              _row(
                 context,
-                _title[index]!,
-                onChanged: (_) => setState(() => _errors.remove(index)),
-              )),
+                r9s.aiFieldTitle,
+                _textField(
+                  context,
+                  _title[index]!,
+                  onChanged: (_) => setState(() => _errors.remove(index)),
+                ),
+              ),
             if (item.kind == R9ProposalKind.event) ...[
-              _row(context, r9s.aiFieldStart, _textField(
+              _row(
                 context,
-                _start[index]!,
-                hint: '2026-12-10 15:00',
-                onChanged: (_) => setState(() => _errors.remove(index)),
-              )),
-              _row(context, r9s.aiFieldEnd, _textField(
+                r9s.aiFieldStart,
+                _textField(
+                  context,
+                  _start[index]!,
+                  hint: '2026-12-10 15:00',
+                  onChanged: (_) => setState(() => _errors.remove(index)),
+                ),
+              ),
+              _row(
                 context,
-                _end[index]!,
-                hint: '2026-12-10 16:00',
-                onChanged: (_) => setState(() => _errors.remove(index)),
-              )),
-              _row(context, r9s.aiFieldPlace, _textField(
+                r9s.aiFieldEnd,
+                _textField(
+                  context,
+                  _end[index]!,
+                  hint: '2026-12-10 16:00',
+                  onChanged: (_) => setState(() => _errors.remove(index)),
+                ),
+              ),
+              _row(
                 context,
-                _place[index]!,
-                hint: '—',
-                onChanged: (_) {},
-              )),
-              _row(context, r9s.aiFieldCalendar,
-                  _calendarLabel(context, item)),
+                r9s.aiFieldPlace,
+                _textField(
+                  context,
+                  _place[index]!,
+                  hint: '—',
+                  onChanged: (_) {},
+                ),
+              ),
+              _row(context, r9s.aiFieldCalendar, _calendarLabel(context, item)),
             ],
             if (item.kind == R9ProposalKind.todo) ...[
-              _row(context, r9s.aiFieldDue, _textField(
+              _row(
                 context,
-                _due[index]!,
-                hint: '2026-12-10 / none',
-                onChanged: (_) => setState(() => _errors.remove(index)),
-              )),
-              _row(context, r9s.aiFieldCalendar,
-                  _calendarLabel(context, item)),
+                r9s.aiFieldDue,
+                _textField(
+                  context,
+                  _due[index]!,
+                  hint: '2026-12-10 / none',
+                  onChanged: (_) => setState(() => _errors.remove(index)),
+                ),
+              ),
+              _row(context, r9s.aiFieldCalendar, _calendarLabel(context, item)),
             ],
             if (item.kind == R9ProposalKind.allocation) ...[
-              _row(context, r9s.aiFieldTime, _textField(
+              _row(
                 context,
-                _alloc[index]!,
-                hint: '09:00–10:00',
-                onChanged: (_) => setState(() => _errors.remove(index)),
-              )),
+                r9s.aiFieldTime,
+                _textField(
+                  context,
+                  _alloc[index]!,
+                  hint: '09:00–10:00',
+                  onChanged: (_) => setState(() => _errors.remove(index)),
+                ),
+              ),
               _row(
                 context,
                 r9s.aiFieldTarget,
@@ -514,10 +587,7 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
               padding: const EdgeInsets.only(top: 6),
               child: Text(
                 error,
-                style: R9Type.micro.copyWith(
-                  fontSize: 11,
-                  color: ds.danger,
-                ),
+                style: R9Type.micro.copyWith(fontSize: 11, color: ds.danger),
               ),
             ),
         ],
@@ -596,7 +666,9 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
               style: R9Type.fieldLabel.copyWith(color: ds.muted),
             ),
           ),
-          Expanded(child: Align(alignment: Alignment.centerRight, child: child)),
+          Expanded(
+            child: Align(alignment: Alignment.centerRight, child: child),
+          ),
         ],
       ),
     );

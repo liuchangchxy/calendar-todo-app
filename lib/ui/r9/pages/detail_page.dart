@@ -11,11 +11,13 @@ import '../../../domain/providers/action_projection_provider.dart';
 import '../../../domain/providers/ai_provider.dart';
 import '../../../domain/providers/ai_scheduler_provider.dart';
 import '../../../domain/providers/attachments_provider.dart';
+import '../../../domain/providers/database_provider.dart';
 import '../../../domain/providers/events_provider.dart';
 import '../../../domain/providers/reminders_provider.dart';
 import '../../../domain/providers/tags_provider.dart';
 import '../../../domain/providers/task_allocations_provider.dart';
 import '../../../domain/providers/todos_provider.dart';
+import '../../../domain/records/record_scope.dart';
 import '../../../domain/records/todo_occurrence.dart';
 import '../../../l10n/r9_editor_strings.dart';
 import '../data.dart';
@@ -1138,12 +1140,39 @@ class _TodoDetailBody extends ConsumerWidget {
   Future<void> _suggestPlan(BuildContext context, WidgetRef ref) async {
     final l = R9EditorStrings.of(context);
     final now = DateTime.now();
+    // A series entry has no single deadline; choose the occurrence first so
+    // the suggestion is computed against the instance the user means, and so
+    // the write below does not ask the same question again.
+    var targetOccurrence = occurrenceId;
+    ProjectedTaskInstance? pickedInstance;
+    if (r9TodoRecurring(todo) && targetOccurrence == null) {
+      pickedInstance = await showR9OccurrencePicker(context, ref, todo: todo);
+      if (pickedInstance == null || !context.mounted) return;
+      targetOccurrence = pickedInstance.occurrenceId;
+    }
+    final resolved =
+        pickedInstance?.occurrence ??
+        (targetOccurrence == null
+            ? null
+            : resolveTodoOccurrence(todo, targetOccurrence));
+    final due = resolved != null ? r9OccurrenceDue(resolved) : todo.dueDate;
+    final hasTime = resolved != null
+        ? r9OccurrenceHasTime(resolved)
+        : r9TodoHasTime(todo);
+    // The search stops at the deadline: a free slot after "must be done by"
+    // is not a useful suggestion. An already-past deadline falls back to the
+    // ordinary planning week rather than an empty range.
+    var rangeEnd = now.add(const Duration(days: 7));
+    if (due != null && due.isAfter(now)) {
+      final deadlineEnd = hasTime ? due : due.add(const Duration(days: 1));
+      if (deadlineEnd.isBefore(rangeEnd)) rangeEnd = deadlineEnd;
+    }
     final List<Map<String, dynamic>> slots;
     try {
       slots = await ref.read(suggestTimeSlotsProvider)(
         taskDescription: todo.summary,
         rangeStart: now,
-        rangeEnd: now.add(const Duration(days: 7)),
+        rangeEnd: rangeEnd,
       );
     } catch (error) {
       debugPrint('r9 detail: suggest slots failed: $error');
@@ -1266,12 +1295,7 @@ class _TodoDetailBody extends ConsumerWidget {
       _showSnack(context, l.slotBusy);
       return;
     }
-    String? occurrence;
-    if (r9TodoRecurring(todo)) {
-      final selected = await showR9OccurrencePicker(context, ref, todo: todo);
-      if (selected == null || !context.mounted) return;
-      occurrence = selected.occurrenceId;
-    }
+    final occurrence = targetOccurrence;
     try {
       await ref.read(createTaskAllocationProvider)(
         todoId: todo.id,
@@ -1306,97 +1330,116 @@ class _TodoDetailBody extends ConsumerWidget {
       _showSnack(context, l.breakdownEmpty);
       return;
     }
+    final selected = <int>{for (var i = 0; i < cleaned.length; i++) i};
     final confirmed = await showR9Sheet<bool>(
       context,
       desktopDialog: true,
       builder: (sheetContext) {
-        final ds = sheetContext.r9;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-              child: Text(
-                l.aiBreakdown,
-                style: R9Type.sheetTitle.copyWith(color: ds.ink),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                l.breakdownIntro,
-                style: R9Type.meta.copyWith(color: ds.muted),
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final title in cleaned)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.subdirectory_arrow_right,
-                              size: 14,
-                              color: ds.muted,
-                            ),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Text(
-                                title,
-                                style: R9Type.body.copyWith(
-                                  fontSize: 13,
-                                  color: ds.ink2,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final ds = sheetContext.r9;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+                  child: Text(
+                    l.aiBreakdown,
+                    style: R9Type.sheetTitle.copyWith(color: ds.ink),
+                  ),
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-              child: Row(
-                children: [
-                  const Spacer(),
-                  R9Button(
-                    label: l.cancel,
-                    variant: R9ButtonVariant.ghost,
-                    onPressed: () => Navigator.of(sheetContext).pop(false),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Text(
+                    l.breakdownIntro,
+                    style: R9Type.meta.copyWith(color: ds.muted),
                   ),
-                  const SizedBox(width: 8),
-                  R9Button(
-                    label: l.breakdownConfirm,
-                    variant: R9ButtonVariant.primary,
-                    onPressed: () => Navigator.of(sheetContext).pop(true),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < cleaned.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                            child: Row(
+                              children: [
+                                R9Check(
+                                  done: selected.contains(i),
+                                  semanticLabel: cleaned[i],
+                                  onTap: () => setSheetState(() {
+                                    if (!selected.remove(i)) selected.add(i);
+                                  }),
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    cleaned[i],
+                                    style: R9Type.body.copyWith(
+                                      fontSize: 13,
+                                      color: ds.ink2,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
-            ),
-          ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+                  child: Row(
+                    children: [
+                      const Spacer(),
+                      R9Button(
+                        label: l.cancel,
+                        variant: R9ButtonVariant.ghost,
+                        onPressed: () => Navigator.of(sheetContext).pop(false),
+                      ),
+                      const SizedBox(width: 8),
+                      R9Button(
+                        label: l.breakdownConfirm,
+                        variant: R9ButtonVariant.primary,
+                        onPressed: selected.isEmpty
+                            ? null
+                            : () => Navigator.of(sheetContext).pop(true),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
     );
     if (confirmed != true || !context.mounted) return;
+    final chosen = [
+      for (var i = 0; i < cleaned.length; i++)
+        if (selected.contains(i)) cleaned[i],
+    ];
+    if (chosen.isEmpty) return;
     try {
-      for (final title in cleaned) {
-        await ref.read(createTodoProvider)(
-          calendarId: todo.calendarId,
-          summary: title,
-          priority: 0,
-          status: 'NEEDS-ACTION',
-          parentId: todo.id,
-        );
-      }
+      // One transaction for the whole breakdown: an interrupted write must
+      // not leave half of the suggested subtasks behind.
+      final db = ref.read(databaseProvider);
+      await RecordScope.run(db, (tx) async {
+        for (final title in chosen) {
+          await ref.read(createTodoProvider)(
+            calendarId: todo.calendarId,
+            summary: title,
+            priority: 0,
+            status: 'NEEDS-ACTION',
+            parentId: todo.id,
+          );
+        }
+      });
       if (!context.mounted) return;
-      _showSnack(context, l.breakdownAdded(cleaned.length));
+      _showSnack(context, l.breakdownAdded(chosen.length));
     } catch (error) {
       debugPrint('r9 detail: create broken-down subtasks failed: $error');
       if (context.mounted) _showSnack(context, l.saveFailed);

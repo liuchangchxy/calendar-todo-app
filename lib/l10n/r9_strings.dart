@@ -87,6 +87,9 @@ class R9Strings {
   String get syncing => zh ? '同步中' : 'Syncing';
   String get syncFailed => zh ? '同步失败' : 'Sync failed';
   String get syncWaiting => zh ? '等待同步' : 'Waiting to sync';
+  String get syncOffline => zh ? '离线，等待同步' : 'Offline — waiting to sync';
+  String get syncAuthRequired => zh ? '需要重新登录' : 'Sign in again';
+  String get syncRejected => zh ? '部分更改未被接受' : 'Some changes were rejected';
   String get newShortcut => zh ? '按 N 新建' : 'Press N to create';
   String get toggleTheme => zh ? '切换深浅主题' : 'Toggle light / dark';
   String get aiAssistant => zh ? 'AI 助手' : 'AI assistant';
@@ -289,6 +292,10 @@ class R9Strings {
   String get planOutsideRule => zh
       ? '这段计划不在当前重复规则的任何实例上；请调整计划日期或重复规则后再创建。'
       : 'That plan does not fall on any instance of the repeat rule. Adjust the date or the rule, then create.';
+  String get planRuleMismatchTitle =>
+      zh ? '计划与重复规则不符' : 'Plan does not match the repeat rule';
+  String get adjustPlan => zh ? '返回修改' : 'Adjust';
+  String get saveWithoutPlan => zh ? '仅保存待办' : 'Save to-do only';
   String get repeatNoOccurrence => zh
       ? '按当前重复规则，从这个日期起没有任何真实实例；请调整截止日期或重复规则。'
       : 'The repeat rule produces no real instance from that date. Adjust the deadline or the rule.';

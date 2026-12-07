@@ -7,6 +7,7 @@ import '../../../../domain/providers/sync_client_provider.dart';
 import '../../../../domain/sync/sync_config.dart';
 import '../../../../domain/sync/sync_engine.dart';
 import '../../../../l10n/r9_settings_strings.dart';
+import '../../data.dart';
 import '../../primitives.dart';
 import '../../tokens.dart';
 import 'settings_common.dart';
@@ -42,12 +43,18 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
     final auth = ref.watch(accountAuthProvider);
     final state = auth.valueOrNull;
     final sync = ref.watch(syncStatusProvider);
+    final pendingSync = ref.watch(r9PendingSyncCountProvider).valueOrNull ?? 0;
     final settings = ref.watch(syncSettingsProvider).valueOrNull;
     if (!_seeded && settings?.baseUrl != null) {
       _server.text = settings!.baseUrl!;
       _seeded = true;
     }
     final loggedIn = state?.email != null;
+    final syncState = r9SyncStateOf(
+      loggedIn: loggedIn,
+      status: sync,
+      pending: pendingSync,
+    );
 
     return R9SettingsScroll(
       children: [
@@ -77,7 +84,7 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
         else if (!loggedIn)
           _loggedOut(context, s, state)
         else
-          _loggedIn(context, s, state!, sync, settings?.baseUrl),
+          _loggedIn(context, s, state!, sync, syncState, settings?.baseUrl),
       ],
     );
   }
@@ -168,6 +175,7 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
     R9SettingsStrings s,
     AccountAuthState state,
     SyncStatus sync,
+    R9SyncState syncState,
     String? baseUrl,
   ) {
     final ds = context.r9;
@@ -201,7 +209,7 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
             ),
             R9Field(
               label: s.syncStatusLabel,
-              value: _statusText(s, sync),
+              value: _statusText(s, syncState),
               mutedValue: true,
             ),
             R9Field(
@@ -396,29 +404,17 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
     );
   }
 
-  String _statusText(R9SettingsStrings s, SyncStatus status) {
-    if (status.lastRejected.isNotEmpty && status.lastFailure == null) {
-      return s.syncActionRejected;
-    }
-    switch (status.lastFailure) {
-      case SyncFailure.offline:
-        return s.syncOfflinePending;
-      case SyncFailure.authRequired:
-        return s.syncActionRequired;
-      case SyncFailure.other:
-        return s.syncPhaseError;
-      case null:
-        break;
-    }
-    switch (status.phase) {
-      case SyncPhase.idle:
-        return status.lastSyncAt == null ? s.syncNotSynced : s.syncSynced;
-      case SyncPhase.pushing:
-      case SyncPhase.pulling:
-        return s.syncSyncing;
-      case SyncPhase.error:
-        return s.syncPhaseError;
-    }
+  String _statusText(R9SettingsStrings s, R9SyncState state) {
+    return switch (state) {
+      R9SyncState.localOnly => s.syncNotSynced,
+      R9SyncState.syncing => s.syncSyncing,
+      R9SyncState.synced => s.syncSynced,
+      R9SyncState.waiting => s.syncNotSynced,
+      R9SyncState.offline => s.syncOfflinePending,
+      R9SyncState.authRequired => s.syncActionRequired,
+      R9SyncState.rejected => s.syncActionRejected,
+      R9SyncState.failed => s.syncPhaseError,
+    };
   }
 
   String _errorText(R9SettingsStrings s, AccountAuthError error) {

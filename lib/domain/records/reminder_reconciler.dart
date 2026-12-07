@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
@@ -6,8 +8,10 @@ import 'package:dayspark/domain/providers/locale_provider.dart';
 import 'package:dayspark/domain/providers/reminders_provider.dart';
 import 'package:dayspark/domain/records/record_change.dart';
 import 'package:dayspark/domain/records/record_scope.dart';
+import 'package:dayspark/domain/records/todo_occurrence.dart';
 import 'package:dayspark/domain/records/todo_recurrence.dart';
 import 'package:dayspark/domain/records/writers/reminder_writer.dart';
+import 'package:dayspark/domain/utils/recurring_event_helper.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
 import 'package:dayspark_contracts/dayspark_contracts.dart';
 import 'package:dayspark_recurrence/dayspark_recurrence.dart';
@@ -15,6 +19,16 @@ import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 typedef _ParentKey = (String, int);
 
 typedef _ParentState = ({DateTime? reference, bool active});
+
+/// A parent whose reminders must follow its instances instead of a single
+/// anchor instant. Exactly one of the two rows is set.
+final class _RecurringParent {
+  const _RecurringParent.todo(Todo row) : todo = row, event = null;
+  const _RecurringParent.event(Event row) : todo = null, event = row;
+
+  final Todo? todo;
+  final Event? event;
+}
 
 DateTime? nextTrigger({
   required DateTime? reference,
@@ -51,6 +65,12 @@ final class ReminderReconciler {
   final Map<int, DateTime> _materialized = <int, DateTime>{};
   final Map<_ParentKey, _ParentState> _parentStates =
       <_ParentKey, _ParentState>{};
+
+  /// A series reminder is one OS id that must advance to the next occurrence.
+  /// The OS notification fires without waking the app, so this timer is what
+  /// asks for the following round while the app is alive; on a cold start the
+  /// regular sweep catches up.
+  Timer? _advanceTimer;
 
   Future<void> _tail = Future<void>.value();
 
@@ -103,6 +123,7 @@ final class ReminderReconciler {
     final applied = <_ParentKey, DateTime?>{};
     final storedReminders = <_ParentKey, Set<int>>{};
     final changedReminders = <_ParentKey>{};
+    final forced = <_ParentKey>{};
     for (final change in batch) {
       switch (change) {
         case RecordsBulkChanged():
@@ -110,8 +131,17 @@ final class ReminderReconciler {
           break;
         case TaskAllocationChanged():
           break;
-        case TaskInstanceStateChanged():
-          break;
+        case TaskInstanceStateChanged(:final localId):
+          // Completing or skipping one occurrence changes which instance the
+          // series reminder must address next. The series row itself did not
+          // change, so without this the reconciler kept the old instance (and
+          // the old trigger) forever.
+          final todoId = await _todoIdForInstanceState(localId);
+          if (todoId != null) {
+            final key = ('todo', todoId);
+            applied.putIfAbsent(key, () => _parentStates[key]?.reference);
+            forced.add(key);
+          }
         case RecordRemoved(:final type, :final localId, :final reminderIds):
           final key = _keyOf(type, localId);
           removed.putIfAbsent(key, () => <int>[]).addAll(reminderIds);
@@ -167,7 +197,9 @@ final class ReminderReconciler {
           parentId: entry.key.$2,
           previousReference: entry.value,
           storedReminderIds: storedReminders[entry.key] ?? const {},
-          force: changedReminders.contains(entry.key),
+          force:
+              changedReminders.contains(entry.key) ||
+              forced.contains(entry.key),
         ),
       );
     }
@@ -227,6 +259,18 @@ final class ReminderReconciler {
       return;
     }
     final now = _clock();
+    final recurring = await _recurringParent(parentType, parentId);
+    if (recurring != null) {
+      await _reconcileRecurring(
+        recurring,
+        reminders,
+        active: active,
+        previousReference: previousReference,
+        now: now,
+      );
+      _parentStates[key] = state;
+      return;
+    }
     // §20.1: a reminder on a recurring series belongs to one occurrence. The
     // notification carries that identity so its buttons complete the instance
     // instead of guessing at the series.
@@ -279,6 +323,212 @@ final class ReminderReconciler {
       value.millisecondsSinceEpoch - value.millisecond,
       isUtc: value.isUtc,
     );
+  }
+
+  /// The series row, when its recurrence can be expanded. An unknown-legacy
+  /// rule stays on the old anchor-based path rather than being silently
+  /// treated as "no more occurrences".
+  Future<_RecurringParent?> _recurringParent(
+    String parentType,
+    int parentId,
+  ) async {
+    if (parentType == 'event') {
+      final event = await (_db.select(
+        _db.events,
+      )..where((t) => t.id.equals(parentId))).getSingleOrNull();
+      if (event == null || event.rrule == null || event.rrule!.isEmpty) {
+        return null;
+      }
+      return _RecurringParent.event(event);
+    }
+    final todo = await (_db.select(
+      _db.todos,
+    )..where((t) => t.id.equals(parentId))).getSingleOrNull();
+    if (todo == null) return null;
+    // Without a sync identity there is no occurrence id to expand, and the
+    // engine refuses to invent one. Keep the old anchor-based schedule until
+    // the first write gives the series an identity.
+    if (todo.syncId == null || todo.syncId!.isEmpty) return null;
+    final recurrence = TodoRecurrence.fromTodo(todo);
+    if (recurrence.spec == null || recurrence.isUnknownLegacy) return null;
+    return _RecurringParent.todo(todo);
+  }
+
+  /// Moves every series reminder to the next instance that is still ahead of
+  /// [now] and not settled. The reminder's offset is derived from the series
+  /// anchor, which does not move when an instance is completed — so the same
+  /// offset survives the recurrence (including offsets longer than one
+  /// period), unlike a five-second or materialised-timestamp guess.
+  Future<void> _reconcileRecurring(
+    _RecurringParent parent,
+    List<Reminder> reminders, {
+    required bool active,
+    required DateTime? previousReference,
+    required DateTime now,
+  }) async {
+    if (!active) {
+      for (final reminder in reminders) {
+        await _settleEmpty(reminder, inactive: true, now: now);
+      }
+      return;
+    }
+    final anchor = parent.todo?.dueDate ?? parent.event?.startDt;
+    if (anchor == null) return;
+    // A series edit moves the anchor, and the reminder must move with it so
+    // the offset the user chose is preserved. Instance completion does not
+    // move the anchor, so this is zero in the ordinary recurrence path.
+    final shift = previousReference == null
+        ? Duration.zero
+        : anchor.difference(previousReference);
+    DateTime? earliest;
+    for (final reminder in reminders) {
+      var trigger = reminder.triggerTime;
+      if (shift != Duration.zero) {
+        trigger = _atStoragePrecision(trigger.add(shift));
+        if (!trigger.isAtSameMomentAs(reminder.triggerTime)) {
+          await _materialize(reminder.id, trigger);
+        }
+      }
+      final next = await _nextRecurringTrigger(parent, reminder, trigger, now);
+      if (next == null) {
+        // The series ended, or every remaining instance is settled: the old
+        // notification must not ring for an occurrence that no longer counts.
+        await _settleEmpty(reminder, inactive: true, now: now);
+        continue;
+      }
+      await _schedule(
+        reminder.copyWith(triggerTime: trigger),
+        next.desired,
+        occurrenceId: next.occurrenceId,
+      );
+      if (earliest == null || next.desired.isBefore(earliest)) {
+        earliest = next.desired;
+      }
+    }
+    if (earliest != null) _scheduleAdvance(earliest);
+  }
+
+  Future<({DateTime desired, String? occurrenceId})?> _nextRecurringTrigger(
+    _RecurringParent parent,
+    Reminder reminder,
+    DateTime trigger,
+    DateTime now,
+  ) async {
+    final anchor = parent.todo?.dueDate ?? parent.event?.startDt;
+    if (anchor == null) return null;
+    // Reminder rows are stored against the series anchor, not against a
+    // materialised occurrence: offset = anchor start - trigger.
+    final offset = anchor.difference(trigger);
+    final todo = parent.todo;
+    if (todo != null) {
+      final syncId = todo.syncId;
+      if (syncId == null || syncId.isEmpty) return null;
+      // Start a day early: an offset that lands the trigger after the due
+      // instant still needs the occurrence that contains it in the window.
+      final windowStart = _civilDay(
+        now.subtract(offset.isNegative ? -offset : Duration.zero),
+      );
+      final expansion = expandTodoOccurrences(
+        todo,
+        startInclusive: windowStart,
+        endExclusive: _addDays(windowStart, 400),
+        maxOccurrences: 500,
+      );
+      if (expansion.status != TodoOccurrenceExpansionStatus.expanded) {
+        return null;
+      }
+      final states = await (_db.select(
+        _db.taskInstanceStates,
+      )..where((s) => s.todoSyncId.equals(syncId))).get();
+      final stateById = {for (final state in states) state.occurrenceId: state};
+      for (final occurrence in expansion.occurrences) {
+        final due = _occurrenceAnchor(occurrence, anchor);
+        if (due == null) continue;
+        final desired = due.subtract(offset);
+        if (!desired.isAfter(now)) continue;
+        final state = stateById[occurrence.occurrenceId];
+        if (state?.status == 'completed' || state?.status == 'skipped') {
+          continue;
+        }
+        return (desired: desired, occurrenceId: occurrence.occurrenceId);
+      }
+      return null;
+    }
+    final event = parent.event!;
+    final occurrences = expandRecurringEvents(
+      [event],
+      before: now.subtract(const Duration(days: 2)),
+      after: now.add(const Duration(days: 400)),
+    );
+    for (final occurrence in occurrences) {
+      final start = occurrence.occurrenceStart ?? occurrence.start;
+      final desired = start.subtract(offset);
+      if (desired.isAfter(now)) {
+        return (desired: desired, occurrenceId: null);
+      }
+    }
+    return null;
+  }
+
+  DateTime? _occurrenceAnchor(
+    TodoOccurrence occurrence,
+    DateTime seriesAnchor,
+  ) {
+    final nominal = occurrence.nominalAnchor;
+    if (nominal is LocalDate) {
+      // A DATE occurrence has no clock of its own. The series anchor's
+      // time-of-day is what the reminder was written against, so carry it;
+      // dropping it moved a 09:00-anchored reminder to midnight.
+      return DateTime(
+        nominal.year,
+        nominal.month,
+        nominal.day,
+        seriesAnchor.hour,
+        seriesAnchor.minute,
+        seriesAnchor.second,
+      );
+    }
+    if (nominal is LocalDateTime) {
+      return DateTime(
+        nominal.year,
+        nominal.month,
+        nominal.day,
+        nominal.hour,
+        nominal.minute,
+        nominal.second,
+      );
+    }
+    return null;
+  }
+
+  DateTime _civilDay(DateTime value) =>
+      DateTime(value.year, value.month, value.day);
+
+  DateTime _addDays(DateTime value, int days) =>
+      DateTime(value.year, value.month, value.day + days);
+
+  /// After the current occurrence's reminder has fired, ask for another
+  /// sweep so the same OS id advances to the next instance. Without this a
+  /// series scheduled once would only ever remind for its first occurrence.
+  void _scheduleAdvance(DateTime desired) {
+    _advanceTimer?.cancel();
+    final delay = desired.difference(_clock());
+    if (delay.isNegative) return;
+    _advanceTimer = Timer(delay + const Duration(minutes: 1), () {
+      _enqueue(() => _reconcileAll(force: true));
+    });
+  }
+
+  Future<int?> _todoIdForInstanceState(int stateId) async {
+    final state = await (_db.select(
+      _db.taskInstanceStates,
+    )..where((s) => s.id.equals(stateId))).getSingleOrNull();
+    if (state == null) return null;
+    if (state.todoId != null) return state.todoId;
+    final todo = await (_db.select(
+      _db.todos,
+    )..where((t) => t.syncId.equals(state.todoSyncId))).getSingleOrNull();
+    return todo?.id;
   }
 
   Future<void> _settleEmpty(
@@ -346,12 +596,19 @@ final class ReminderReconciler {
         endExclusive: startOfDay.add(const Duration(days: 1)).toUtc(),
       );
     }
-    final matches = const RecurrenceEngine().expand(
-      spec,
-      window: window,
-      limit: 3,
-    );
-    return matches.isEmpty ? null : matches.first.occurrenceId.value;
+    try {
+      final matches = const RecurrenceEngine().expand(
+        spec,
+        window: window,
+        limit: 3,
+      );
+      return matches.isEmpty ? null : matches.first.occurrenceId.value;
+    } catch (error) {
+      // An unexpandable rule still has a reminder; schedule it without an
+      // occurrence identity rather than dropping the whole parent.
+      debugPrint('reminder_reconciler: occurrence expansion failed: $error');
+      return null;
+    }
   }
 
   Future<void> _schedule(

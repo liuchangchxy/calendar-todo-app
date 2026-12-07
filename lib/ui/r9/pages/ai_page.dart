@@ -100,31 +100,23 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
       );
       return;
     }
+    // Partial success must keep both facts in one message. Showing the failure
+    // detail as a second SnackBar replaced the first one — and with it the
+    // only Undo entry the user had.
+    final failedNote = result.failed == 0
+        ? ''
+        : ' · ${r9s.aiSomeFailed(result.record.items.firstWhere((i) => i.status == R9ProposalStatus.failed, orElse: () => result.record.items.first).text)}';
     messenger.showR9SnackBar(
       SnackBar(
-        content: Text(r9s.aiApplied(result.applied, skipped)),
+        content: Text('${r9s.aiApplied(result.applied, skipped)}$failedNote'),
         behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 7),
         action: SnackBarAction(
           label: r9s.aiUndoThis,
           onPressed: () => _undo(result.record),
         ),
       ),
     );
-    if (result.failed > 0) {
-      final first = result.record.items
-          .firstWhere(
-            (i) => i.status == R9ProposalStatus.failed,
-            orElse: () => result.record.items.first,
-          )
-          .text;
-      messenger.showR9SnackBar(
-        SnackBar(
-          content: Text(r9s.aiSomeFailed(first)),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 7),
-        ),
-      );
-    }
   }
 
   Future<void> _undo(R9ProposalRecord record) async {

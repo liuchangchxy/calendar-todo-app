@@ -9,10 +9,10 @@ import '../../../domain/providers/tags_provider.dart';
 import '../../../domain/providers/theme_provider.dart';
 import '../../../domain/providers/todos_provider.dart';
 import '../../../domain/providers/todos_ui_prefs_provider.dart';
-import '../../../domain/sync/sync_engine.dart';
 import '../../../l10n/r9_strings.dart';
 import '../../../l10n/r9_me_strings.dart';
 import '../../../l10n/r9_settings_strings.dart';
+import '../data.dart';
 import '../primitives.dart';
 import '../state.dart';
 import '../tokens.dart';
@@ -33,6 +33,7 @@ class R9MePage extends ConsumerWidget {
     final s = R9SettingsStrings(Localizations.localeOf(context));
     final account = ref.watch(accountAuthProvider).valueOrNull;
     final sync = ref.watch(syncStatusProvider);
+    final pendingSync = ref.watch(r9PendingSyncCountProvider).valueOrNull ?? 0;
     final flags = ref.watch(featureFlagsProvider).valueOrNull;
     final mode = ref.watch(themeModeProvider);
     final accent = ref.watch(themeColorProvider);
@@ -55,15 +56,21 @@ class R9MePage extends ConsumerWidget {
       ThemeMode.light => s.themeLight,
       ThemeMode.dark => s.themeDark,
     };
-    final syncLabel = !loggedIn
-        ? r9s.localOnly
-        : sync.phase == SyncPhase.pushing || sync.phase == SyncPhase.pulling
-        ? r9s.syncing
-        : sync.phase == SyncPhase.error || sync.lastError != null
-        ? r9s.syncFailed
-        : sync.lastSyncAt == null
-        ? r9s.syncWaiting
-        : r9s.synced;
+    final syncState = r9SyncStateOf(
+      loggedIn: loggedIn,
+      status: sync,
+      pending: pendingSync,
+    );
+    final syncLabel = switch (syncState) {
+      R9SyncState.localOnly => r9s.localOnly,
+      R9SyncState.syncing => r9s.syncing,
+      R9SyncState.synced => r9s.synced,
+      R9SyncState.waiting => r9s.syncWaiting,
+      R9SyncState.offline => r9s.syncOffline,
+      R9SyncState.authRequired => r9s.syncAuthRequired,
+      R9SyncState.rejected => r9s.syncRejected,
+      R9SyncState.failed => r9s.syncFailed,
+    };
 
     void openSection(R9SettingsSection section) => ref
         .read(r9WorkspaceProvider.notifier)

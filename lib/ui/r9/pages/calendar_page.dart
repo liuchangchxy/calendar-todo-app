@@ -2400,9 +2400,9 @@ class _MonthTextEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final ds = context.r9;
     // calendar.js `.mcel`: an event is a 2px solid bar + title; an allocation
-    // is a 2px *dashed* bar + hollow square + "12:00 title" in one run; a due
-    // marker is a filled square. The title and clock share the line, so the
-    // clock is never squeezed into a fixed column (it used to clip to "12:0").
+    // is a 2px dashed bar + plan dot + "12:00 title" in one run; a due marker
+    // is a filled square. The title and clock share the line, so the clock is
+    // never squeezed into a fixed column (it used to clip to "12:0").
     final isDue = entry.kind == _MonthEntryKind.due;
     final isAllocation = entry.kind == _MonthEntryKind.allocation;
     final text = entry.time.isEmpty
@@ -2444,17 +2444,19 @@ class _MonthTextEntry extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 5),
-              SizedBox(
-                width: 7,
-                height: 7,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: entry.color),
-                    borderRadius: BorderRadius.circular(1),
-                  ),
+              // A plan is time set aside, not a completion control: a filled
+              // dot in the calendar's colour reads as a point in the day. The
+              // old hollow square was the unchecked-checkbox shape and made
+              // planned work look like an unfinished to-do.
+              Container(
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: entry.color,
+                  shape: BoxShape.circle,
                 ),
               ),
-              const SizedBox(width: 3),
+              const SizedBox(width: 4),
             ] else ...[
               const SizedBox(width: 6),
               Container(

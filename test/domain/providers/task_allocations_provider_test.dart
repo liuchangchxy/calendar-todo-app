@@ -582,69 +582,69 @@ void main() {
     },
   );
 
-  test(
-    'completion and its immediate undo restore the released plan',
-    () async {
-      final now = DateTime.now();
-      final todoId = await db
-          .into(db.todos)
-          .insert(
-            TodosCompanion.insert(calendarId: calendarId, summary: 'Toggle'),
-          );
-      final endedId = await container.read(createTaskAllocationProvider)(
-        todoId: todoId,
-        startAt: now.subtract(const Duration(hours: 2)),
-        endAt: now.subtract(const Duration(hours: 1)),
-      );
-      final ongoingId = await container.read(createTaskAllocationProvider)(
-        todoId: todoId,
-        startAt: now.subtract(const Duration(minutes: 30)),
-        endAt: now.add(const Duration(minutes: 30)),
-      );
-      final futureId = await container.read(createTaskAllocationProvider)(
-        todoId: todoId,
-        startAt: now.add(const Duration(hours: 1)),
-        endAt: now.add(const Duration(hours: 2)),
-      );
-      final cancelledId = await container.read(createTaskAllocationProvider)(
-        todoId: todoId,
-        startAt: now.add(const Duration(hours: 3)),
-        endAt: now.add(const Duration(hours: 4)),
-      );
-      await container.read(cancelTaskAllocationProvider)(cancelledId);
+  test('completion and its immediate undo restore the released plan', () async {
+    final now = DateTime.now();
+    final todoId = await db
+        .into(db.todos)
+        .insert(
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Toggle'),
+        );
+    final endedId = await container.read(createTaskAllocationProvider)(
+      todoId: todoId,
+      startAt: now.subtract(const Duration(hours: 2)),
+      endAt: now.subtract(const Duration(hours: 1)),
+    );
+    final ongoingId = await container.read(createTaskAllocationProvider)(
+      todoId: todoId,
+      startAt: now.subtract(const Duration(minutes: 30)),
+      endAt: now.add(const Duration(minutes: 30)),
+    );
+    final futureId = await container.read(createTaskAllocationProvider)(
+      todoId: todoId,
+      startAt: now.add(const Duration(hours: 1)),
+      endAt: now.add(const Duration(hours: 2)),
+    );
+    final cancelledId = await container.read(createTaskAllocationProvider)(
+      todoId: todoId,
+      startAt: now.add(const Duration(hours: 3)),
+      endAt: now.add(const Duration(hours: 4)),
+    );
+    await container.read(cancelTaskAllocationProvider)(cancelledId);
 
-      await container
-          .read(toggleTodoProvider)
-          .call(id: todoId, isCompleted: true);
+    await container
+        .read(toggleTodoProvider)
+        .call(id: todoId, isCompleted: true);
 
-      Future<String> allocationState(int id) async => (await (db.select(
-        db.taskAllocations,
-      )..where((row) => row.id.equals(id))).getSingle()).state;
-      expect(await allocationState(endedId), 'active');
-      expect(await allocationState(ongoingId), 'active');
-      expect(await allocationState(futureId), 'invalidatedByCompletion');
-      expect(await allocationState(cancelledId), 'cancelledByUser');
+    Future<String> allocationState(int id) async => (await (db.select(
+      db.taskAllocations,
+    )..where((row) => row.id.equals(id))).getSingle()).state;
+    expect(await allocationState(endedId), 'active');
+    expect(await allocationState(ongoingId), 'active');
+    expect(await allocationState(futureId), 'invalidatedByCompletion');
+    expect(await allocationState(cancelledId), 'cancelledByUser');
 
-      await container
-          .read(toggleTodoProvider)
-          .call(id: todoId, isCompleted: false);
+    await container
+        .read(toggleTodoProvider)
+        .call(id: todoId, isCompleted: false, undo: true);
 
-      final todo = await (db.select(
-        db.todos,
-      )..where((row) => row.id.equals(todoId))).getSingle();
-      expect(todo.status, 'NEEDS-ACTION');
-      expect(todo.completedAt == null, isTrue);
-      expect(await allocationState(endedId), 'active');
-      expect(await allocationState(ongoingId), 'active');
-      // R9.1 §8.4 / §26.1-3: cancelling the completion inside the undo
-      // window restores the allocation this completion released. This test
-      // used to assert the opposite; the spec settled which behaviour is
-      // correct.
-      expect(await allocationState(futureId), 'active');
-      expect(await allocationState(cancelledId), 'cancelledByUser',
-          reason: 'a cancellation the user made is not a completion effect');
-    },
-  );
+    final todo = await (db.select(
+      db.todos,
+    )..where((row) => row.id.equals(todoId))).getSingle();
+    expect(todo.status, 'NEEDS-ACTION');
+    expect(todo.completedAt == null, isTrue);
+    expect(await allocationState(endedId), 'active');
+    expect(await allocationState(ongoingId), 'active');
+    // R9.1 §8.4 / §26.1-3: cancelling the completion inside the undo
+    // window restores the allocation this completion released. This test
+    // used to assert the opposite; the spec settled which behaviour is
+    // correct.
+    expect(await allocationState(futureId), 'active');
+    expect(
+      await allocationState(cancelledId),
+      'cancelledByUser',
+      reason: 'a cancellation the user made is not a completion effect',
+    );
+  });
 
   test(
     'calendar projection includes active allocations and hides cancelled ones',

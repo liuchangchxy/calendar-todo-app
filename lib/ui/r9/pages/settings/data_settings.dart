@@ -22,53 +22,98 @@ import 'settings_common.dart';
 /// Settings · 数据. Four independent interoperability workflows plus a live
 /// overview of what is on this device. The trash is its own settings section
 /// (settings.js keeps it in the left column), not a fifth card here.
-class R9DataSettings extends ConsumerWidget {
+class R9DataSettings extends ConsumerStatefulWidget {
   const R9DataSettings({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<R9DataSettings> createState() => _R9DataSettingsState();
+}
+
+class _R9DataSettingsState extends ConsumerState<R9DataSettings> {
+  /// The long operation currently running. Non-null disables every card, so a
+  /// second tap cannot start a duplicate export/import/restore.
+  String? _busy;
+
+  Future<void> _run(String label, Future<void> Function() action) async {
+    if (_busy != null) return;
+    setState(() => _busy = label);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final s = context.r9s;
-    final calendars = ref.watch(calendarsProvider).valueOrNull ?? const [];
-    final tags = ref.watch(tagsProvider).valueOrNull ?? const [];
-    final todos =
-        ref.watch(r9SettingsLiveTodosProvider).valueOrNull ?? const [];
-    final events =
-        ref.watch(r9SettingsLiveEventsProvider).valueOrNull ?? const [];
-    final deletedTodos =
-        ref.watch(deletedTodosProvider).valueOrNull ?? const [];
-    final deletedEvents =
-        ref.watch(deletedEventsProvider).valueOrNull ?? const [];
+    final calendarsAsync = ref.watch(calendarsProvider);
+    final tagsAsync = ref.watch(tagsProvider);
+    final todosAsync = ref.watch(r9SettingsLiveTodosProvider);
+    final eventsAsync = ref.watch(r9SettingsLiveEventsProvider);
+    final deletedTodosAsync = ref.watch(deletedTodosProvider);
+    final deletedEventsAsync = ref.watch(deletedEventsProvider);
+    final calendars = calendarsAsync.valueOrNull ?? const [];
+    final tags = tagsAsync.valueOrNull ?? const [];
+    final todos = todosAsync.valueOrNull ?? const [];
+    final events = eventsAsync.valueOrNull ?? const [];
+    final deletedTodos = deletedTodosAsync.valueOrNull ?? const [];
+    final deletedEvents = deletedEventsAsync.valueOrNull ?? const [];
+    final busy = _busy;
 
     final cards = [
       R9SettingsTaskCard(
         icon: Icons.file_upload_outlined,
         title: s.importIcs,
         description: s.importIcsDesc,
-        onTap: () => _importIcs(context, ref),
+        enabled: busy == null,
+        onTap: () => _run(s.importIcs, () => _importIcs(context, ref)),
       ),
       R9SettingsTaskCard(
         icon: Icons.file_download_outlined,
         title: s.exportIcs,
         description: s.exportIcsDesc,
-        onTap: () => _exportIcs(context, ref),
+        enabled: busy == null,
+        onTap: () => _run(s.exportIcs, () => _exportIcs(context, ref)),
       ),
       R9SettingsTaskCard(
         icon: Icons.inventory_2_outlined,
         title: s.exportBackup,
         description: s.exportBackupDesc,
-        onTap: () => _exportBackup(context, ref),
+        enabled: busy == null,
+        onTap: () => _run(s.exportBackup, () => _exportBackup(context, ref)),
       ),
       R9SettingsTaskCard(
         icon: Icons.restore_outlined,
         title: s.restoreBackup,
         description: s.restoreBackupDesc,
-        onTap: () => _restoreBackup(context, ref),
+        enabled: busy == null,
+        onTap: () => _run(s.restoreBackup, () => _restoreBackup(context, ref)),
       ),
     ];
 
     return R9SettingsScroll(
       children: [
         R9SettingsHeader(title: s.dataTitle, intro: s.dataIntro),
+        if (busy != null) ...[
+          Row(
+            children: [
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${s.working} · $busy',
+                  style: R9Type.meta.copyWith(color: context.r9.muted),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
         LayoutBuilder(
           builder: (context, constraints) {
             final twoColumns = constraints.maxWidth >= 520;
@@ -95,14 +140,35 @@ class R9DataSettings extends ConsumerWidget {
           },
         ),
         R9SectionHead(label: s.currentData),
-        R9SettingsStatStrip(
-          stats: [
-            (s.statTodos, todos.where((todo) => todo.parentId == null).length),
-            (s.statEvents, events.length),
-            (s.statCalendars, calendars.length),
-            (s.statTags, tags.length),
-            (s.statTrash, deletedTodos.length + deletedEvents.length),
+        R9SettingsDataState(
+          sources: [
+            calendarsAsync,
+            tagsAsync,
+            todosAsync,
+            eventsAsync,
+            deletedTodosAsync,
+            deletedEventsAsync,
           ],
+          onRetry: () {
+            ref.invalidate(calendarsProvider);
+            ref.invalidate(tagsProvider);
+            ref.invalidate(r9SettingsLiveTodosProvider);
+            ref.invalidate(r9SettingsLiveEventsProvider);
+            ref.invalidate(deletedTodosProvider);
+            ref.invalidate(deletedEventsProvider);
+          },
+          child: R9SettingsStatStrip(
+            stats: [
+              (
+                s.statTodos,
+                todos.where((todo) => todo.parentId == null).length,
+              ),
+              (s.statEvents, events.length),
+              (s.statCalendars, calendars.length),
+              (s.statTags, tags.length),
+              (s.statTrash, deletedTodos.length + deletedEvents.length),
+            ],
+          ),
         ),
         R9SettingsNote(s.dataBackupNote),
       ],

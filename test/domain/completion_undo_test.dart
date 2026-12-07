@@ -49,26 +49,25 @@ void main() {
     required DateTime start,
     required Duration length,
   }) {
-    return RecordScope.run(
-      db,
-      (tx) async {
-        final id = await db
-            .into(db.taskAllocations)
-            .insert(
-              TaskAllocationsCompanion.insert(
-                todoId: Value(todoId),
-                startAt: start,
-                endAt: start.add(length),
-              ),
-            );
-        tx.taskAllocationChanged(id);
-        return id;
-      },
-    );
+    return RecordScope.run(db, (tx) async {
+      final id = await db
+          .into(db.taskAllocations)
+          .insert(
+            TaskAllocationsCompanion.insert(
+              todoId: Value(todoId),
+              startAt: start,
+              endAt: start.add(length),
+            ),
+          );
+      tx.taskAllocationChanged(id);
+      return id;
+    });
   }
 
   test('completion releases future allocations and marks the window', () async {
-    final todoId = await createTodo(DateTime.now().add(const Duration(days: 3)));
+    final todoId = await createTodo(
+      DateTime.now().add(const Duration(days: 3)),
+    );
     final future = await addAllocation(
       todoId,
       start: DateTime.now().add(const Duration(hours: 2)),
@@ -93,8 +92,10 @@ void main() {
     expect((await row(todoId)).completionReversibleUntil, isNotNull);
   });
 
-  test('reopening inside the window restores exactly what was released', () async {
-    final todoId = await createTodo(DateTime.now().add(const Duration(days: 3)));
+  test('explicit Undo restores exactly what the completion released', () async {
+    final todoId = await createTodo(
+      DateTime.now().add(const Duration(days: 3)),
+    );
     final future = await addAllocation(
       todoId,
       start: DateTime.now().add(const Duration(hours: 2)),
@@ -107,7 +108,13 @@ void main() {
     );
     await RecordScope.run(
       db,
-      (tx) => TodoWriter.setCompletion(db, tx, todoId, isCompleted: false),
+      (tx) => TodoWriter.setCompletion(
+        db,
+        tx,
+        todoId,
+        isCompleted: false,
+        restoreReleasedAllocations: true,
+      ),
     );
 
     final allocation = await (db.select(
@@ -117,8 +124,10 @@ void main() {
     expect((await row(todoId)).completionReversibleUntil, isNull);
   });
 
-  test('reopening after the window leaves the released plan released', () async {
-    final todoId = await createTodo(DateTime.now().add(const Duration(days: 3)));
+  test('an ordinary cancel-completion never resurrects the plan', () async {
+    final todoId = await createTodo(
+      DateTime.now().add(const Duration(days: 3)),
+    );
     final future = await addAllocation(
       todoId,
       start: DateTime.now().add(const Duration(hours: 2)),
@@ -128,14 +137,6 @@ void main() {
     await RecordScope.run(
       db,
       (tx) => TodoWriter.setCompletion(db, tx, todoId, isCompleted: true),
-    );
-    // Expire the window without waiting five real seconds.
-    await (db.update(db.todos)..where((t) => t.id.equals(todoId))).write(
-      TodosCompanion(
-        completionReversibleUntil: Value(
-          DateTime.now().subtract(const Duration(seconds: 1)),
-        ),
-      ),
     );
     await RecordScope.run(
       db,
@@ -148,13 +149,15 @@ void main() {
     expect(
       allocation.state,
       'invalidatedByCompletion',
-      reason: 'an ordinary cancel-completion must not resurrect the plan',
+      reason: 'cancelling completion is not an undo of the released schedule',
     );
     expect((await row(todoId)).completionReversibleUntil, isNull);
   });
 
   test('a cancelled allocation stays cancelled through the undo', () async {
-    final todoId = await createTodo(DateTime.now().add(const Duration(days: 3)));
+    final todoId = await createTodo(
+      DateTime.now().add(const Duration(days: 3)),
+    );
     final future = await addAllocation(
       todoId,
       start: DateTime.now().add(const Duration(hours: 2)),
@@ -167,12 +170,16 @@ void main() {
     );
     // The user explicitly cancelled one of the released blocks.
     await (db.update(db.taskAllocations)..where((a) => a.id.equals(future)))
-        .write(const TaskAllocationsCompanion(
-      state: Value('cancelledByUser'),
-    ));
+        .write(const TaskAllocationsCompanion(state: Value('cancelledByUser')));
     await RecordScope.run(
       db,
-      (tx) => TodoWriter.setCompletion(db, tx, todoId, isCompleted: false),
+      (tx) => TodoWriter.setCompletion(
+        db,
+        tx,
+        todoId,
+        isCompleted: false,
+        restoreReleasedAllocations: true,
+      ),
     );
 
     final allocation = await (db.select(
@@ -186,7 +193,9 @@ void main() {
   });
 
   test('editing the todo closes the undo window', () async {
-    final todoId = await createTodo(DateTime.now().add(const Duration(days: 3)));
+    final todoId = await createTodo(
+      DateTime.now().add(const Duration(days: 3)),
+    );
     await addAllocation(
       todoId,
       start: DateTime.now().add(const Duration(hours: 2)),
@@ -207,9 +216,17 @@ void main() {
     );
     expect((await row(todoId)).completionReversibleUntil, isNull);
 
+    // Even an explicit Undo cannot bring the plan back after a newer edit:
+    // the marker is what makes the undo still refer to the last action.
     await RecordScope.run(
       db,
-      (tx) => TodoWriter.setCompletion(db, tx, todoId, isCompleted: false),
+      (tx) => TodoWriter.setCompletion(
+        db,
+        tx,
+        todoId,
+        isCompleted: false,
+        restoreReleasedAllocations: true,
+      ),
     );
     final allocation = (await db.select(db.taskAllocations).get()).single;
     expect(allocation.state, 'invalidatedByCompletion');

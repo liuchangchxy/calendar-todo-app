@@ -143,6 +143,17 @@ void main() {
     )..where((t) => t.id.equals(id))).getSingle();
     expect(row.status, 'COMPLETED');
 
+    // The confirmation is actionable and bounded: its Undo is the only path
+    // back to the pre-completion state.
+    expect(find.text('撤销'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    final reopened = await (db.select(
+      db.todos,
+    )..where((t) => t.id.equals(id))).getSingle();
+    expect(reopened.status, 'NEEDS-ACTION');
+    expect(reopened.completedAt, isNull);
+
     await dispose(tester);
   });
 }

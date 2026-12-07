@@ -4,15 +4,65 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/local/database/app_database.dart';
 import '../../domain/providers/calendar_view_provider.dart';
+import '../../domain/providers/database_provider.dart';
 import '../../domain/providers/events_provider.dart';
 import '../../domain/providers/task_allocations_provider.dart';
 import '../../domain/providers/tags_provider.dart';
 import '../../domain/records/todo_occurrence.dart';
+import '../../domain/sync/sync_engine.dart';
 import '../../domain/utils/recurring_event_helper.dart';
 import '../../domain/models/calendar_event_adapter.dart';
 import '../../l10n/r9_strings.dart';
 import 'format.dart';
 import 'tokens.dart';
+
+/// The one sync state every surface (top bar, Me, Account) reads, so the
+/// same real situation is not described three slightly different ways.
+enum R9SyncState {
+  localOnly,
+  syncing,
+  synced,
+  waiting,
+  offline,
+  authRequired,
+  rejected,
+  failed,
+}
+
+/// Pending outbox rows are the difference between "nothing to send" and
+/// "waiting to send"; a successful last round alone does not make the device
+/// "synced" when local work is still queued.
+final r9PendingSyncCountProvider = StreamProvider<int>((ref) {
+  final db = ref.watch(databaseProvider);
+  return db.select(db.syncOutbox).watch().map((rows) => rows.length);
+});
+
+R9SyncState r9SyncStateOf({
+  required bool loggedIn,
+  required SyncStatus status,
+  int pending = 0,
+}) {
+  if (!loggedIn) return R9SyncState.localOnly;
+  if (status.phase == SyncPhase.pushing || status.phase == SyncPhase.pulling) {
+    return R9SyncState.syncing;
+  }
+  switch (status.lastFailure) {
+    case SyncFailure.authRequired:
+      return R9SyncState.authRequired;
+    case SyncFailure.offline:
+      return R9SyncState.offline;
+    case SyncFailure.other:
+      return R9SyncState.failed;
+    case null:
+      break;
+  }
+  if (status.phase == SyncPhase.error || status.lastError != null) {
+    return R9SyncState.failed;
+  }
+  if (status.lastRejected.isNotEmpty) return R9SyncState.rejected;
+  if (status.lastSyncAt == null || pending > 0) return R9SyncState.waiting;
+  return R9SyncState.synced;
+}
 
 /// The calendars the app draws with, keyed by row id.
 final r9CalendarsProvider = Provider<Map<int, Calendar>>((ref) {
@@ -202,8 +252,7 @@ TaskInstanceState? r9InstanceStateFor(
 bool r9InstanceCompleted(TaskInstanceState? state) =>
     state?.status == 'completed';
 
-bool r9InstanceSkipped(TaskInstanceState? state) =>
-    state?.status == 'skipped';
+bool r9InstanceSkipped(TaskInstanceState? state) => state?.status == 'skipped';
 
 /// A completed OR skipped instance is settled: it is no longer a pending
 /// deadline and must not be counted, grouped or drawn as one.

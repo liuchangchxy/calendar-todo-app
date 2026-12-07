@@ -26,4 +26,21 @@ void main() {
     );
     expect(container.read(r9ComposerProvider)?.title, 'Important draft');
   });
+
+  test('a confirmed replacement does discard the populated draft', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final composer = container.read(r9ComposerProvider.notifier);
+    composer.open(const R9ComposerSeed());
+    composer.setTitle('Important draft');
+    composer.open(
+      const R9ComposerSeed(
+        kind: R9ComposerKind.event,
+        fresh: true,
+      ).confirmReplace(),
+    );
+    final draft = container.read(r9ComposerProvider);
+    expect(draft?.title, isEmpty);
+    expect(draft?.kind, R9ComposerKind.event);
+  });
 }

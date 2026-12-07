@@ -128,17 +128,12 @@ class R9SettingsStrings {
     '在待办页只突出最重要的六件事。',
     'Keep the six most important items in focus on the Todos page.',
   );
-  String get listCalendarName =>
-      _t('列表显示日历名', 'Show calendar name in lists');
-  String get listCalendarNameDesc => _t(
-    '每行副标题里显示它属于哪个日历。',
-    'Print which calendar each row belongs to.',
-  );
+  String get listCalendarName => _t('列表显示日历名', 'Show calendar name in lists');
+  String get listCalendarNameDesc =>
+      _t('每行副标题里显示它属于哪个日历。', 'Print which calendar each row belongs to.');
   String get listDueTime => _t('列表显示截止时间', 'Show deadline in lists');
-  String get listDueTimeDesc => _t(
-    '每行右侧显示截止日期与时间。',
-    'Print the deadline on the right of each row.',
-  );
+  String get listDueTimeDesc =>
+      _t('每行右侧显示截止日期与时间。', 'Print the deadline on the right of each row.');
   String get showCompletedNote => _t(
     '隐藏已完成只影响显示；完成与撤销仍然可用。',
     'Hiding completed rows only changes what is drawn; completing and undoing still work.',
@@ -175,8 +170,8 @@ class R9SettingsStrings {
   String get visibleInCalendar => _t('在日历中显示', 'Show in Calendar');
   String get hiddenInCalendar => _t('已从日历隐藏', 'Hidden in Calendar');
   String get calendarVisibilityNote => _t(
-    '显示/隐藏只影响日历浏览，不改变对象归属。',
-    'Showing or hiding only affects the Calendar browse view; ownership does not change.',
+    '显示/隐藏只影响「日历」与「今天」的浏览；待办页仍可管理这些对象，归属不变。',
+    'Showing or hiding affects the Calendar and Today views; the Todo pages still let you manage those items, and ownership does not change.',
   );
   String get cannotHideLastCalendar =>
       _t('至少保留一个可见日历。', 'Keep at least one calendar visible.');
@@ -308,6 +303,7 @@ class R9SettingsStrings {
   // ----------------------------------------------------------- notifications
 
   String get notificationsTitle => _t('通知', 'Notifications');
+  String get working => _t('正在处理', 'Working');
   String get notificationsIntro => _t(
     '平台通知能力；不支持时这一项仍然存在，只是内容不同。',
     'Platform notification capabilities. Unsupported platforms still see the section, with an honest explanation.',
@@ -320,6 +316,8 @@ class R9SettingsStrings {
   String get permissionLabel => _t('权限', 'Permission');
   String get permissionGranted => _t('已允许', 'Granted');
   String get permissionDenied => _t('已拒绝', 'Denied');
+  String get permissionNotGranted =>
+      _t('未允许（可在系统设置中开启）', 'Not allowed — enable it in system settings');
   String get permissionNotAsked => _t('尚未询问', 'Not asked yet');
   String get permissionUnsupported => _t('不可用', 'Unavailable');
   String get permissionSystemManaged => _t('由系统管理', 'Managed by the system');
@@ -406,10 +404,8 @@ class R9SettingsStrings {
 
   String get undoAction => _t('撤销', 'Undo');
   String get undoDone => _t('已撤销', 'Undone');
-  String undoFailed(String message) => _t(
-    '撤销没有生效：$message',
-    'Undo did not take effect: $message',
-  );
+  String undoFailed(String message) =>
+      _t('撤销没有生效：$message', 'Undo did not take effect: $message');
   String get undoCannotLastCalendar =>
       _t('这是最后一个日历，不能撤销', 'This is the last calendar, so it cannot be undone.');
   String undoCannotDefaultCalendar(String name) => _t(
@@ -592,10 +588,8 @@ class R9SettingsStrings {
     '无法读取模型列表，请检查地址与密钥，或手动填写模型。',
     'Could not read the model list. Check the endpoint and key, or type a model.',
   );
-  String get detectNeedsKey => _t(
-    '检测模型需要先填写 API Key。',
-    'Detecting models needs an API key first.',
-  );
+  String get detectNeedsKey =>
+      _t('检测模型需要先填写 API Key。', 'Detecting models needs an API key first.');
   String get detectedModels => _t('可用模型', 'Available models');
   String get noModelsFound => _t(
     '该接口没有返回模型列表，请手动填写。',

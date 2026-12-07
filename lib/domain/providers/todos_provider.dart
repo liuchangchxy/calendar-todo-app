@@ -40,34 +40,34 @@ final pendingTodosProvider = StreamProvider<List<Todo>>((ref) {
 /// Membership is derived from active TaskAllocations using the same validity
 /// rules the Calendar applies, so a canceled or invalidated block releases the
 /// Todo back into this view instead of hiding it forever.
-final unplannedTodosProvider =
-    Provider.autoDispose<AsyncValue<List<Todo>>>((ref) {
-      final pendingAsync = ref.watch(pendingTodosProvider);
-      final allocationsAsync = ref.watch(allActiveTaskAllocationsProvider);
-      if (pendingAsync.isLoading || allocationsAsync.isLoading) {
-        return const AsyncValue.loading();
-      }
-      final error = pendingAsync.error ?? allocationsAsync.error;
-      if (error != null) {
-        return AsyncValue.error(
-          error,
-          pendingAsync.stackTrace ??
-              allocationsAsync.stackTrace ??
-              StackTrace.current,
-        );
-      }
-      final planned = {
-        for (final item
-            in allocationsAsync.valueOrNull ??
-                const <TaskAllocationCalendarItem>[])
-          item.todo.id,
-      };
-      final rows = [
-        for (final todo in pendingAsync.valueOrNull ?? const <Todo>[])
-          if (!planned.contains(todo.id)) todo,
-      ];
-      return AsyncValue.data(rows);
-    });
+final unplannedTodosProvider = Provider.autoDispose<AsyncValue<List<Todo>>>((
+  ref,
+) {
+  final pendingAsync = ref.watch(pendingTodosProvider);
+  final allocationsAsync = ref.watch(allActiveTaskAllocationsProvider);
+  if (pendingAsync.isLoading || allocationsAsync.isLoading) {
+    return const AsyncValue.loading();
+  }
+  final error = pendingAsync.error ?? allocationsAsync.error;
+  if (error != null) {
+    return AsyncValue.error(
+      error,
+      pendingAsync.stackTrace ??
+          allocationsAsync.stackTrace ??
+          StackTrace.current,
+    );
+  }
+  final planned = {
+    for (final item
+        in allocationsAsync.valueOrNull ?? const <TaskAllocationCalendarItem>[])
+      item.todo.id,
+  };
+  final rows = [
+    for (final todo in pendingAsync.valueOrNull ?? const <Todo>[])
+      if (!planned.contains(todo.id)) todo,
+  ];
+  return AsyncValue.data(rows);
+});
 
 final deletedTodosProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
@@ -134,9 +134,7 @@ final createTodoProvider =
               // §23: a date-only deadline is stored at midnight so nothing can
               // read a clock into it; the kind travels beside it.
               dueDate: dueDate != null
-                  ? Value(
-                      dueValueFor(dueDate, withTime: dueHasTime ?? false),
-                    )
+                  ? Value(dueValueFor(dueDate, withTime: dueHasTime ?? false))
                   : const Value.absent(),
               dueHasTime: dueHasTime != null
                   ? Value(dueHasTime)
@@ -220,20 +218,26 @@ final toggleTodoProvider =
         required int id,
         required bool isCompleted,
         String? occurrenceId,
+        bool undo,
       })
     >((ref) {
       final db = ref.read(databaseProvider);
-      return ({required int id, required bool isCompleted, occurrenceId}) =>
-          RecordScope.run(
-            db,
-            (tx) => TodoWriter.setCompletion(
-              db,
-              tx,
-              id,
-              isCompleted: isCompleted,
-              occurrenceId: occurrenceId,
-            ),
-          );
+      return ({
+        required int id,
+        required bool isCompleted,
+        occurrenceId,
+        bool undo = false,
+      }) => RecordScope.run(
+        db,
+        (tx) => TodoWriter.setCompletion(
+          db,
+          tx,
+          id,
+          isCompleted: isCompleted,
+          occurrenceId: occurrenceId,
+          restoreReleasedAllocations: undo,
+        ),
+      );
     });
 
 final ensureTodoSyncIdentityProvider = Provider<Future<Todo> Function(int)>((
