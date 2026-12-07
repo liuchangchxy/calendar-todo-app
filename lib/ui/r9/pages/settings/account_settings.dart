@@ -93,8 +93,8 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        R9SettingsNote(s.localOnlyNote),
-        const SizedBox(height: 14),
+        // me.js `accountInner`: the form comes first and the local-first note
+        // sits under the actions as the page's closing `ok-note`.
         R9SettingsTextField(
           label: s.serverUrl,
           controller: _server,
@@ -152,6 +152,7 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
             ],
           ],
         ),
+        R9SettingsNote(s.localOnlyNote),
         R9SettingsNote(s.accountSignInNote),
       ],
     );
