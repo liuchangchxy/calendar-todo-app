@@ -115,3 +115,9 @@ flutter build web --release --no-tree-shake-icons \
 # 8765 提供 build/web，8766 提供冻结原型，Chrome CDP 9223 打开页面后：
 # 桌面 1440×900 / 手机 390×844，依次导航到上表各路由并截图
 ```
+
+原生 UI 流程（macOS 集成测试，真实 Drift 数据库）：
+
+```sh
+tool/test_ui.sh   # flutter test integration_test/app_test.dart -d macos
+```
