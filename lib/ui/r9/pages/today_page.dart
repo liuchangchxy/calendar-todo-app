@@ -699,7 +699,13 @@ class TodayPage extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 22),
       children: [
-        _pageHead(context, today, now, dueCount, overdue.length),
+        _pageHead(
+          context,
+          today,
+          now,
+          dueCount,
+          overdue.length + overdueInstances.length,
+        ),
         const SizedBox(height: 4),
         // today.js `.zone`: the left column's own eyebrow above 今天截止.
         Padding(
