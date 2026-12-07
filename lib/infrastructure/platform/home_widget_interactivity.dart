@@ -85,7 +85,15 @@ String? _widgetPathLocation(Uri uri) {
   }
   if (segments.length == 1 && segments.first == 'todo') {
     final id = _positiveInt(query['id']);
-    return id == null ? todosLocation : '/todo/detail?id=$id';
+    if (id == null) return todosLocation;
+    // A widget row bound to one occurrence must open that occurrence, not the
+    // series anchor. The same rule already applies to events below.
+    final occurrence = query['occurrence'];
+    if (occurrence == null || occurrence.isEmpty) {
+      return '/todo/detail?id=$id';
+    }
+    return '/todo/detail?id=$id'
+        '&occurrence=${Uri.encodeQueryComponent(occurrence)}';
   }
   if (segments.length == 1 && segments.first == 'event') {
     final id = _positiveInt(query['id']);

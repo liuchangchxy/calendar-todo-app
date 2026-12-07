@@ -53,12 +53,27 @@ class TodayPage extends ConsumerWidget {
         ),
       ),
       data: (data) {
-        final due = data.dueTodayTodos
+        final dueCandidates = data.dueTodayTodos
             .where((todo) => !hidden.contains(todo.calendarId))
             .toList();
+        final due = <Todo>[];
         final overdue = data.overdueTodos
             .where((todo) => !hidden.contains(todo.calendarId))
             .toList();
+        // The projection only partitions by civil date. A timed deadline that
+        // has already passed today belongs to 逾期, exactly as the Todo
+        // surface judges it; leaving it in 今天截止 until midnight made the
+        // two surfaces disagree about the same record.
+        final passedToday = <Todo>[];
+        for (final todo in dueCandidates) {
+          if (r9TodoOverdue(todo, today)) {
+            passedToday.add(todo);
+          } else {
+            due.add(todo);
+          }
+        }
+        passedToday.sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
+        overdue.addAll(passedToday);
         final missed = data.missedTaskInstances
             .where((item) => !hidden.contains(item.todo.calendarId))
             .toList();

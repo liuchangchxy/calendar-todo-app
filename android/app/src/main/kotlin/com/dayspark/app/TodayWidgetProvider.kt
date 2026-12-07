@@ -378,7 +378,7 @@ class TodayWidgetProvider : AppWidgetProvider() {
         WidgetSupport.bindOpen(
           row,
           WidgetRows.TIMELINE_OPEN_IDS,
-          WidgetSupport.openUri(context, WidgetSupport.todoUri(todoId), appWidgetIdSeed(todoId, 201)),
+          WidgetSupport.openUri(context, WidgetSupport.todoUri(todoId, item.occurrenceId), appWidgetIdSeed(todoId, 201)),
         )
       } else {
         row.setViewVisibility(R.id.timeline_marker, View.VISIBLE)
@@ -469,7 +469,7 @@ class TodayWidgetProvider : AppWidgetProvider() {
         WidgetSupport.bindOpen(
           row,
           WidgetRows.TODO_OPEN_IDS,
-          WidgetSupport.openUri(context, WidgetSupport.todoUri(action.todoId), appWidgetIdSeed(action.todoId, 203)),
+          WidgetSupport.openUri(context, WidgetSupport.todoUri(action.todoId, action.occurrenceId), appWidgetIdSeed(action.todoId, 203)),
         )
       } else {
         // A row without an id still has to be honest: no checkbox to press and

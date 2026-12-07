@@ -144,6 +144,38 @@ void main() {
     expect(find.text('Evening stretch'), findsNothing);
   });
 
+  r9TestWidgets('a timed deadline that already passed today is overdue', (
+    tester,
+  ) async {
+    final db = await pumpR9App(
+      tester,
+      locale: const Locale('en'),
+      desktop: true,
+    );
+    final now = DateTime.now();
+    // One minute ago, but never before midnight (a test that runs just after
+    // midnight still gets a time that is already past).
+    var due = now.subtract(const Duration(minutes: 1));
+    if (due.day != now.day) {
+      due = DateTime(now.year, now.month, now.day);
+    }
+    await seedTodo(
+      db,
+      summary: 'Early timed',
+      dueDate: due,
+      dueHasTime: true,
+    );
+    await tester.pumpAndSettle();
+
+    // The projection only knows the civil date. Today must apply the same
+    // clock rule as Todo, so this row is overdue and 今天截止 is empty.
+    expect(find.text('Early timed'), findsOneWidget);
+    expect(
+      find.text('Nothing is due today. Blank space is part of today.'),
+      findsOneWidget,
+    );
+  });
+
   test('a quick-add link keeps every composer field it carries', () {
     final location = widgetDeepLinkLocation(
       Uri.parse(
@@ -158,6 +190,19 @@ void main() {
     expect(query['summary'], 'Buy milk');
     expect(query['due'], '2026-12-08');
     expect(query['calendarId'], '3');
+  });
+
+  test('a todo widget link keeps its occurrence identity', () {
+    final location = widgetDeepLinkLocation(
+      Uri.parse(
+        'dayspark://open/todo?id=42&occurrence=2026-12-06T21%3A00%3A00.000',
+      ),
+    );
+    expect(location, isNotNull);
+    final uri = Uri.parse(location!);
+    expect(uri.path, '/todo/detail');
+    expect(uri.queryParameters['id'], '42');
+    expect(uri.queryParameters['occurrence'], '2026-12-06T21:00:00.000');
   });
 
   test('a new-todo widget path keeps its fields and rejects a bad date', () {

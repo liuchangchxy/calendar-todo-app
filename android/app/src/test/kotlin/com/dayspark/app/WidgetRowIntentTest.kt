@@ -410,6 +410,48 @@ class WidgetRowIntentTest {
   }
 
   @Test
+  fun `a recurring today task row opens its own occurrence`() {
+    val row = apply(
+      TodayWidgetProvider.taskRow(
+        context,
+        actionTask(
+          31,
+          target = "taskInstance",
+          occurrenceId = "2026-12-06T21:00:00.000",
+        ),
+        WidgetSnapshot.PendingTargets(emptySet(), emptySet()),
+        null,
+        0xFFFF0000.toInt(),
+      ),
+      360,
+    )
+    tap(row, row.width * 0.6f, row.height / 2f)
+    assertEquals(
+      "dayspark://open/todo?id=31&occurrence=2026-12-06T21%3A00%3A00.000",
+      startedUri(),
+    )
+  }
+
+  @Test
+  fun `a recurring allocation row opens its own occurrence`() {
+    val row = apply(
+      TodayWidgetProvider.timelineRow(
+        context,
+        allocation(32, "occ_2026_12_06"),
+        WidgetSnapshot.PendingTargets(emptySet(), emptySet()),
+        null,
+        "",
+      ),
+      360,
+    )
+    tap(row, row.width * 0.7f, row.height / 2f)
+    assertEquals(
+      "dayspark://open/todo?id=32&occurrence=occ_2026_12_06",
+      startedUri(),
+    )
+  }
+
+  @Test
   fun `timeline allocation row opens the todo from the title and completes from the check`() {
     val row = apply(
       TodayWidgetProvider.timelineRow(

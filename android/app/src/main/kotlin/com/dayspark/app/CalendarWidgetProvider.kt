@@ -457,7 +457,7 @@ class CalendarWidgetProvider : AppWidgetProvider() {
       val uri = when {
         item.kind == "eventOccurrence" && (item.eventId ?: -1) > 0 ->
           WidgetSupport.eventUri(item.eventId!!, item.occurrenceStart)
-        (item.todoId ?: -1) > 0 -> WidgetSupport.todoUri(item.todoId!!)
+        (item.todoId ?: -1) > 0 -> WidgetSupport.todoUri(item.todoId!!, item.occurrenceId)
         else -> WidgetSupport.calendarUri(selectedIso)
       }
       WidgetSupport.bindOpen(

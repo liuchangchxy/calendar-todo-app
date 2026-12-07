@@ -231,7 +231,16 @@ internal object WidgetSupport {
     )
   }
 
-  fun todoUri(todoId: Int): Uri = Uri.parse("dayspark://open/todo?id=$todoId")
+  fun todoUri(todoId: Int, occurrenceId: String? = null): Uri {
+    val base = "dayspark://open/todo?id=$todoId"
+    return Uri.parse(
+      if (occurrenceId.isNullOrEmpty()) {
+        base
+      } else {
+        "$base&occurrence=${Uri.encode(occurrenceId)}"
+      },
+    )
+  }
 
   fun eventUri(eventId: Int, occurrenceStart: Long? = null): Uri {
     val base = "dayspark://open/event?id=$eventId"
