@@ -201,7 +201,8 @@ final class R9EditorStrings {
   /// detail.js `· 已逾期` suffix beside a passed deadline.
   String get overdueSuffix => zh ? '已逾期' : 'Overdue';
   /// detail.js plan row meta: `1 段` / `2 段`.
-  String planSegments(int count) => zh ? '$count 段' : '$count block(s)';
+  String planSegments(int count) =>
+      zh ? '$count 段' : '$count block${count == 1 ? '' : 's'}';
   /// detail.js reminder line: `1 条 · 今天 16:45`.
   String detailReminderCount(int count) => zh ? '$count 条' : '$count';
   String get withTime => zh ? '日期 + 时间' : 'Date + time';
@@ -467,7 +468,9 @@ final class R9EditorStrings {
   String get due => zh ? '截止' : 'Due';
   String get planExecution => zh ? '计划执行' : 'Planned execution';
   String get plannedSegments => zh ? '段计划' : 'planned blocks';
-  String planCount(int count) => zh ? '$count 段计划' : '$count planned block(s)';
+  String planCount(int count) => zh
+      ? '$count 段计划'
+      : '$count planned block${count == 1 ? '' : 's'}';
   String get unscheduled => zh ? '未安排' : 'Not scheduled';
   String get addPlan => zh ? '安排时间' : 'Schedule time';
   String get cancelPlan => zh ? '取消这段计划' : 'Cancel this block';

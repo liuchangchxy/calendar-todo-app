@@ -18,6 +18,15 @@ void main() {
     return id;
   }
 
+  /// 内容 precedes 子任务 in detail.js, so the subtask rows can sit below the
+  /// fold of the detail ListView and stay unbuilt until it is scrolled.
+  Future<void> scrollDetailTo(WidgetTester tester, Finder target) async {
+    for (var i = 0; i < 8 && target.evaluate().isEmpty; i++) {
+      await tester.drag(find.text('内容').first, const Offset(0, -220));
+      await tester.pumpAndSettle();
+    }
+  }
+
   r9TestWidgets('a subtask can be added and lands under its parent', (
     tester,
   ) async {
@@ -40,6 +49,7 @@ void main() {
       db.todos,
     )..where((t) => t.parentId.equals(parentId))).get();
     expect(subtasks.single.summary, '查资料');
+    await scrollDetailTo(tester, find.text('查资料'));
     expect(find.text('查资料'), findsOneWidget);
     expect(find.text('0/1 已完成'), findsOneWidget);
   });
@@ -61,6 +71,7 @@ void main() {
     final check = find.byWidgetPredicate(
       (widget) => widget is R9Check && widget.semanticLabel == '完成子任务 查资料',
     );
+    await scrollDetailTo(tester, check);
     await tester.tap(check);
     await tester.pumpAndSettle();
     final done = await (db.select(

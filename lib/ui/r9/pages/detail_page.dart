@@ -471,8 +471,16 @@ class _TodoDetailBody extends ConsumerWidget {
                 onEdit: (plan) => _reschedulePlan(context, ref, plan),
                 onCancel: (plan) => _cancelPlan(context, ref, plan),
               ),
-              // Subtasks are real to-dos with a parent; the prototype does not
-              // draw them, but the product's hierarchy must survive the port.
+              // detail.js order: 计划执行 → 内容 → 子任务 → 附件.
+              R9SectionHead(label: l.content),
+              _NotesBox(
+                notes: todo.description,
+                placeholder: l.notesHint,
+                enabled: occurrenceId == null,
+                onTap: () => _editNotes(context, ref, todo.description),
+              ),
+              // Subtasks are real to-dos with a parent; the prototype draws
+              // them below 内容.
               R9SectionHead(
                 label: l.subtasks,
                 action: Row(
@@ -496,25 +504,6 @@ class _TodoDetailBody extends ConsumerWidget {
                 ),
               ),
               _SubtasksSection(parent: todo, l: l),
-              R9SectionHead(label: l.content),
-              InkWell(
-                onTap: () =>
-                    _editNotes(context, ref, todo.description),
-                borderRadius: BorderRadius.circular(R9Size.r3),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: todo.description == null ||
-                          todo.description!.trim().isEmpty
-                      ? _EmptyHint(l.noNotes)
-                      : Text(
-                          todo.description!,
-                          style: R9Type.body.copyWith(
-                            color: ds.ink2,
-                            height: 1.6,
-                          ),
-                        ),
-                ),
-              ),
               R9SectionHead(
                 label: l.attachments,
                 action: R9Button(
@@ -1569,23 +1558,11 @@ class _EventDetailBody extends ConsumerWidget {
                 onRemove: (tag) => _removeTag(context, ref, tag),
               ),
               R9SectionHead(label: l.content),
-              InkWell(
-                onTap: isOccurrence
-                    ? null
-                    : () => _editNotes(context, ref, event.description),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: event.description == null ||
-                          event.description!.trim().isEmpty
-                      ? _EmptyHint(l.noNotes)
-                      : Text(
-                          event.description!,
-                          style: R9Type.body.copyWith(
-                            color: ds.ink2,
-                            height: 1.6,
-                          ),
-                        ),
-                ),
+              _NotesBox(
+                notes: event.description,
+                placeholder: l.notesHint,
+                enabled: !isOccurrence,
+                onTap: () => _editNotes(context, ref, event.description),
               ),
               R9SectionHead(
                 label: l.attachments,
@@ -1977,6 +1954,51 @@ class _EmptyHint extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: Text(text, style: R9Type.meta.copyWith(color: context.r9.faint)),
   );
+}
+
+class _NotesBox extends StatelessWidget {
+  const _NotesBox({
+    required this.notes,
+    required this.placeholder,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String? notes;
+  final String placeholder;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final body = notes?.trim() ?? '';
+    // base.css `.notes`: a bordered, min-height 64px writing surface with the
+    // placeholder inside it — not a bare line of text that only reads as empty.
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: double.infinity,
+        constraints: const BoxConstraints(minHeight: 64),
+        margin: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: enabled ? ds.surface : ds.surface2,
+          border: Border.all(color: ds.lineSoft),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          body.isEmpty ? placeholder : body,
+          style: R9Type.body.copyWith(
+            fontSize: 12.5,
+            height: 1.65,
+            color: body.isEmpty ? ds.faint : ds.ink2,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _TagsSection extends StatelessWidget {
