@@ -261,7 +261,6 @@ class _TodoDetailBody extends ConsumerWidget {
     final overdue = _isOverdue(due, hasTime, today, done, cancelled);
     final recurring = r9TodoRecurring(todo);
     final shownRule = todo.recurrenceRule ?? todo.rrule;
-    final reminderAnchor = due != null && hasTime ? due : null;
 
     return Column(
       children: [
@@ -314,41 +313,36 @@ class _TodoDetailBody extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  R9Chip(
-                    label: _calendarName(calendars, todo.calendarId, l),
-                    leading: R9Dot(
-                      color: r9CalendarColor(
-                        calendars,
-                        todo.calendarId,
-                        context,
-                      ),
-                      size: 6,
-                    ),
-                  ),
-                  if (done)
-                    R9Chip(label: l.completedBadge, tone: R9ChipTone.warn),
-                  if (cancelled) R9Chip(label: l.cancelledBadge),
-                  if (recurring)
-                    R9Chip(
-                      label: l.repeatSummary(shownRule),
-                      icon: Icons.repeat,
-                    ),
-                  if (occurrenceId != null)
-                    R9Chip(
-                      label: l.occurrenceBadge(l.occurrenceDay(occurrenceId!)),
-                      soft: true,
-                    ),
-                  if (todo.priority > 0)
-                    R9Chip(
-                      label: '${l.priority} ${l.priorityLabel(todo.priority)}',
-                      soft: true,
-                    ),
-                ],
+              // detail.js `dp-sub`: the object's own date (`12 月 7 日`) or
+              // `未排日期`; the clock belongs to the 截止 row, not this line.
+              Text(
+                due == null ? l.noDue : r9Md(due),
+                style: R9Type.meta.copyWith(fontSize: 12, color: ds.muted),
               ),
+              if (done || cancelled || recurring || occurrenceId != null) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    if (done)
+                      R9Chip(label: l.completedBadge, tone: R9ChipTone.warn),
+                    if (cancelled) R9Chip(label: l.cancelledBadge),
+                    if (recurring)
+                      R9Chip(
+                        label: l.repeatSummary(shownRule),
+                        icon: Icons.repeat,
+                      ),
+                    if (occurrenceId != null)
+                      R9Chip(
+                        label: l.occurrenceBadge(
+                          l.occurrenceDay(occurrenceId!),
+                        ),
+                        soft: true,
+                      ),
+                  ],
+                ),
+              ],
               if (occurrenceId != null) ...[
                 const SizedBox(height: 12),
                 _InfoNote(l.thisOccurrenceCompletionNote),
@@ -361,7 +355,7 @@ class _TodoDetailBody extends ConsumerWidget {
                 label: l.due,
                 value: due == null
                     ? l.noDue
-                    : l.deadlineLabel(due, hasTime, today),
+                    : l.detailDeadline(due, hasTime, today),
                 icon: Icons.schedule,
                 valueColor: overdue ? ds.danger : null,
                 mutedValue: due == null,
@@ -369,9 +363,11 @@ class _TodoDetailBody extends ConsumerWidget {
               ),
               _DetailField(
                 label: l.planExecution,
+                // detail.js: `1 段`, not `1 段计划` — the row's label already
+                // says 计划执行.
                 value: plans.isEmpty
                     ? l.unscheduled
-                    : l.planCount(plans.length),
+                    : l.planSegments(plans.length),
                 icon: Icons.check_box_outlined,
                 mutedValue: plans.isEmpty,
                 onTap: () => _arrange(context, ref, due: due),
@@ -387,7 +383,7 @@ class _TodoDetailBody extends ConsumerWidget {
                 label: l.reminders,
                 value: reminders.isEmpty
                     ? l.noReminders
-                    : _reminderSummary(l, reminders, reminderAnchor, today),
+                    : _reminderLine(l, reminders, today),
                 icon: Icons.notifications_none,
                 mutedValue: reminders.isEmpty,
                 onTap: () => _edit(context, ref),
@@ -1425,7 +1421,6 @@ class _EventDetailBody extends ConsumerWidget {
     final end = start.add(duration);
     final color =
         event.color ?? r9CalendarColor(calendars, event.calendarId, context);
-    final reminderAnchor = event.isAllDay ? null : start;
 
     return Column(
       children: [
@@ -1544,7 +1539,7 @@ class _EventDetailBody extends ConsumerWidget {
                 label: l.reminders,
                 value: reminders.isEmpty
                     ? l.noReminders
-                    : _reminderSummary(l, reminders, reminderAnchor, today),
+                    : _reminderLine(l, reminders, today),
                 icon: Icons.notifications_none,
                 mutedValue: reminders.isEmpty,
                 onTap: () => _edit(context, ref),
@@ -2202,40 +2197,19 @@ bool _isOverdue(
   return r9Day(due).isBefore(r9Day(today));
 }
 
-String _reminderSummary(
+/// detail.js reminder field: always `N 条 · 今天 16:45` — the count, then the
+/// absolute first trigger rendered relatively to today.
+String _reminderLine(
   R9EditorStrings l,
   List<Reminder> reminders,
-  DateTime? anchor,
   DateTime today,
 ) {
   if (reminders.isEmpty) return l.noReminders;
   final sorted = [...reminders]
     ..sort((a, b) => a.triggerTime.compareTo(b.triggerTime));
-  final first = _reminderText(l, sorted.first.triggerTime, anchor, today);
-  if (sorted.length == 1) return first;
-  return '${l.reminderCount(sorted.length)} · $first';
-}
-
-String _reminderText(
-  R9EditorStrings l,
-  DateTime trigger,
-  DateTime? anchor,
-  DateTime today,
-) {
-  if (anchor != null) {
-    final delta = anchor.difference(trigger);
-    if (delta == Duration.zero) return l.reminderOnTime;
-    if (delta.inDays >= 1 && delta.inHours % 24 == 0) {
-      return l.reminderBeforeDays(delta.inDays);
-    }
-    if (delta.inHours >= 1 && delta.inMinutes % 60 == 0) {
-      return l.reminderBeforeHours(delta.inHours);
-    }
-    if (delta.inMinutes >= 1) {
-      return l.reminderBeforeMinutes(delta.inMinutes);
-    }
-  }
-  return l.reminderAt(l.relative(trigger, today), l.clock(trigger));
+  final first = sorted.first.triggerTime;
+  return '${l.detailReminderCount(sorted.length)} · '
+      '${l.reminderAt(l.relative(first, today), l.clock(first))}';
 }
 
 void _showSnack(BuildContext context, String message) {

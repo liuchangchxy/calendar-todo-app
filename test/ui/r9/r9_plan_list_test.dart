@@ -35,7 +35,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('写周报'), findsWidgets);
-    expect(find.text('1 段计划'), findsWidgets);
+    expect(find.text('1 段'), findsWidgets);
     expect(find.byTooltip('取消这段计划'), findsOneWidget);
 
     await tester.tap(find.byTooltip('取消这段计划'));

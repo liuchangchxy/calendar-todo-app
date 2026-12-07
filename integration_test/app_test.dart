@@ -96,7 +96,9 @@ void main() {
   ) async {
     await launch(tester);
 
-    await tester.tap(find.text('添加待办或日程'));
+    // `composer.js` / R9.1 `.cbar`: the bar reads 记一件事……, not the old
+    // "添加待办或日程" placeholder.
+    await tester.tap(find.text('记一件事……'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '买牛奶');
     await tester.tap(find.text('创建待办').last);

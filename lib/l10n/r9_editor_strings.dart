@@ -191,6 +191,19 @@ final class R9EditorStrings {
   }
 
   String get dateOnly => zh ? '仅日期' : 'Date only';
+  /// detail.js `dueLine`: the detail row prints the absolute date, not a
+  /// relative day — `12 月 7 日 17:00` — and a date-only deadline says so.
+  String detailDeadline(DateTime due, bool hasTime, DateTime today) {
+    final date = monthDay(due);
+    return hasTime ? '$date ${clock(due)}' : '$date · $dateOnly';
+  }
+
+  /// detail.js `· 已逾期` suffix beside a passed deadline.
+  String get overdueSuffix => zh ? '已逾期' : 'Overdue';
+  /// detail.js plan row meta: `1 段` / `2 段`.
+  String planSegments(int count) => zh ? '$count 段' : '$count block(s)';
+  /// detail.js reminder line: `1 条 · 今天 16:45`.
+  String detailReminderCount(int count) => zh ? '$count 条' : '$count';
   String get withTime => zh ? '日期 + 时间' : 'Date + time';
   String get noDue => zh ? '无截止' : 'No deadline';
   String get allDay => zh ? '全天' : 'All day';
