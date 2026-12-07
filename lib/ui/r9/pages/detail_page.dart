@@ -355,7 +355,7 @@ class _TodoDetailBody extends ConsumerWidget {
                 label: l.due,
                 value: due == null
                     ? l.noDue
-                    : l.detailDeadline(due, hasTime, today),
+                    : l.detailDeadline(due, hasTime),
                 icon: Icons.schedule,
                 valueColor: overdue ? ds.danger : null,
                 mutedValue: due == null,

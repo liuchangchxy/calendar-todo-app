@@ -193,7 +193,7 @@ final class R9EditorStrings {
   String get dateOnly => zh ? '仅日期' : 'Date only';
   /// detail.js `dueLine`: the detail row prints the absolute date, not a
   /// relative day — `12 月 7 日 17:00` — and a date-only deadline says so.
-  String detailDeadline(DateTime due, bool hasTime, DateTime today) {
+  String detailDeadline(DateTime due, bool hasTime) {
     final date = monthDay(due);
     return hasTime ? '$date ${clock(due)}' : '$date · $dateOnly';
   }
