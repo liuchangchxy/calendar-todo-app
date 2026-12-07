@@ -80,6 +80,8 @@ class R9Button extends StatelessWidget {
     this.variant = R9ButtonVariant.standard,
     this.small = false,
     this.icon,
+    this.stretch = false,
+    this.large = false,
   });
 
   final String label;
@@ -87,6 +89,13 @@ class R9Button extends StatelessWidget {
   final R9ButtonVariant variant;
   final bool small;
   final IconData? icon;
+
+  /// base.css `.form-acts .btn`: the action row's buttons are flex:1 and the
+  /// label is centred, so a pair fills the form's width evenly.
+  final bool stretch;
+
+  /// `.form-acts .btn` is 36px tall, a step above the 32px standalone button.
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
@@ -103,8 +112,10 @@ class R9Button extends StatelessWidget {
       R9ButtonVariant.danger => (ds.dangerSoft, ds.danger, ds.dangerSoft),
     };
     final disabled = onPressed == null;
+    final height = small ? 28.0 : (large ? 36.0 : 32.0);
     return SizedBox(
-      height: small ? 28 : 32,
+      height: height,
+      width: stretch ? double.infinity : null,
       child: Material(
         color: disabled ? bg.withValues(alpha: 0.45) : bg,
         borderRadius: BorderRadius.circular(R9Size.r4),
@@ -121,7 +132,10 @@ class R9Button extends StatelessWidget {
               border: Border.all(color: border),
             ),
             child: Row(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
+              mainAxisAlignment: stretch
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
               children: [
                 if (icon != null) ...[
                   Icon(icon, size: small ? 12 : 13, color: fg),
@@ -415,6 +429,7 @@ class R9Field extends StatelessWidget {
     this.valueColor,
     this.trailing,
     this.mutedValue = false,
+    this.overview = false,
   });
 
   final String label;
@@ -425,9 +440,50 @@ class R9Field extends StatelessWidget {
   final Widget? trailing;
   final bool mutedValue;
 
+  /// settings.js `.ovw-row` anatomy: a 76px key column, then a left-aligned
+  /// value that takes the slack, then the chevron at the far right. The
+  /// default `.field` anatomy right-aligns the value instead.
+  final bool overview;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
+    if (overview) {
+      final row = SizedBox(
+        height: 44,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 76,
+                child: Text(
+                  label,
+                  style: R9Type.micro.copyWith(
+                    fontSize: 11.5,
+                    color: ds.muted,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: R9Type.fieldValue.copyWith(
+                    color: valueColor ?? (mutedValue ? ds.faint : ds.ink2),
+                  ),
+                ),
+              ),
+              if (trailing != null) trailing!,
+              if (icon != null) Icon(icon, size: 12, color: ds.faint),
+            ],
+          ),
+        ),
+      );
+      if (onTap == null) return row;
+      return InkWell(onTap: onTap, child: row);
+    }
     final row = Container(
       constraints: const BoxConstraints(minHeight: 48),
       padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -437,18 +493,22 @@ class R9Field extends StatelessWidget {
       child: Row(
         children: [
           Text(label, style: R9Type.fieldLabel.copyWith(color: ds.muted)),
-          const Spacer(),
           // A leading glyph belongs to the row's subject (person, cloud);
           // a chevron is the row's affordance and always closes it, exactly
           // like settings.js `.ovw-row` (key · value · chevR).
           if (icon != null && icon != Icons.chevron_right) ...[
+            const SizedBox(width: 10),
             Icon(icon, size: 12, color: ds.faint),
-            const SizedBox(width: 5),
           ],
-          Flexible(
+          // `.field` is space-between with `.fv` right-aligned and shrinking:
+          // the value must be the only flexible child, or a trailing button
+          // (AI 配置与审核 · 打开) drifts to the middle of the row.
+          const SizedBox(width: 14),
+          Expanded(
             child: Text(
               value,
               textAlign: TextAlign.right,
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: R9Type.fieldValue.copyWith(
                 color: valueColor ?? (mutedValue ? ds.faint : ds.ink2),
@@ -712,38 +772,46 @@ class R9SectionHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
-    return Padding(
-      padding: const EdgeInsets.only(top: 18, bottom: 6),
-      child: Row(
-        children: [
-          Flexible(
-            child: Text(
-              label.toUpperCase(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: R9Type.groupLabel.copyWith(
-                fontSize: 11,
-                letterSpacing: 1.3,
-                color: ds.muted,
-              ),
-            ),
-          ),
-          if (action != null) ...[
-            const SizedBox(width: 8),
-            // A narrow detail pane must never overflow: the actions scroll
-            // sideways instead of painting outside the surface.
-            Flexible(
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: action!,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Padding(
+          padding: const EdgeInsets.only(top: 18, bottom: 6),
+          child: Row(
+            // base.css `.section-h` is `justify-content:space-between`: the
+            // label takes the slack and the action hugs its own content at the
+            // right edge. Two `Flexible`s would split the row in half and
+            // centre the action.
+            children: [
+              Expanded(
+                child: Text(
+                  label.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: R9Type.groupLabel.copyWith(
+                    fontSize: 11,
+                    letterSpacing: 1.3,
+                    color: ds.muted,
+                  ),
                 ),
               ),
-            ),
-          ],
-        ],
-      ),
+              if (action != null) ...[
+                const SizedBox(width: 8),
+                // A narrow detail pane must never overflow: the actions scroll
+                // sideways instead of painting outside the surface.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.62,
+                  ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: action!,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -796,10 +864,7 @@ class R9MobilePageHeader extends StatelessWidget {
           if (contextLabel != null) ...[
             Text(
               contextLabel!,
-              style: R9Type.pageContext.copyWith(
-                fontSize: 13,
-                color: ds.muted,
-              ),
+              style: R9Type.pageContext.copyWith(fontSize: 13, color: ds.muted),
             ),
             const SizedBox(width: 10),
           ],

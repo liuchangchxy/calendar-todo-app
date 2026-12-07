@@ -40,7 +40,9 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
 | `*-desktop-search` | 搜索遮罩（查询「论文」） |
 | `*-desktop-composer-todo` | 统一 Composer（待办） |
 | `*-desktop-detail-{todo,event}` | 详情：待办（计划执行、标签、优先级）、日程（重复系列） |
-| `*-desktop-{account,ai}` | 账号与 AI 遮罩 |
+| `*-desktop-{account,ai}` | 账号与同步 / AI 遮罩 |
+| `*-mobile-{account,ai}` | 手机账号与同步 / AI |
+| `prototype-*-account-out` | 原型未登录态的账号页（`S.account.loggedIn=false`），用于核对表单卡与动作行 |
 | `*-mobile-today` | 手机 Today |
 | `*-mobile-todo-{all,inbox,due}` | 手机待办三种模式 |
 | `*-mobile-calendar-{month,week,day}` | 手机日历三种视图 |
@@ -87,9 +89,16 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
     内联）· 右侧计数 · 箭头。
   - 数据页只有四个工作流卡片 + 当前数据 + 备份说明，不再多出一张「打开回收站」
     卡片（回收站本身就是左侧导航的分区）。
-  - 账号页（未登录）按 `me.js accountInner()` 的顺序排版：服务器/邮箱/密码表单 →
-    注册 · 登录 → 收尾的 `ok-note`「本地优先：未登录时全部编辑能力仍可用…」，
-    说明文字在按钮之下，而不是压在表单顶上。
+  - 账号页（未登录）按 `me.js accountInner()` 的顺序排版：服务器/邮箱/密码收进
+    一张 `.form` 卡片（小标签 + 无边框输入、发丝分隔线），下面是等宽的
+    注册 · 登录（`.form-acts` 的 36px flex:1 按钮），最后才是 `ok-note`
+    「本地优先：…」。原型未登录态截图见 `prototype-*-account-out`。
+  - AI 页：`一句话` + 生成提案/配置收在 `.ai-box` 卡里，两个按钮等宽 36px；
+    `提案记录` 是 `.section-h` 的 11px 字距标题（右上计数），说明文字在其下，
+    与 `me.js aiInner()` 一致。
+  - 通用页：六行总览是 `.ovw-row` 解剖——76px 键列、左对齐值、右端箭头；
+    「AI 配置与审核」的 `打开` 按钮贴右端，不再被居中；数据概览后不再追加
+    备份说明（那是「数据」分区自己的 `.ok-note`）。
 - **手机**：Today 的 Now 卡、三组折叠列表、截止徽标；待办三种模式；日历月点阵、
   周条 + 当日时间轴 + 「打开待安排」；我的目录与设置列表。
 - **详情页**：标题下为对象自己的日期（`12 月 7 日`），时间/整理两段字段行与原型

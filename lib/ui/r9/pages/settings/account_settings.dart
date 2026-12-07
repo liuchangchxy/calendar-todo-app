@@ -87,57 +87,62 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
     R9SettingsStrings s,
     AccountAuthState? state,
   ) {
-    final ds = context.r9;
     final busy = state?.busy ?? false;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // me.js `accountInner`: the form comes first and the local-first note
-        // sits under the actions as the page's closing `ok-note`.
-        R9SettingsTextField(
-          label: s.serverUrl,
-          controller: _server,
-          hint: s.serverUrlHint,
-          keyboardType: TextInputType.url,
+        // me.js `accountInner`: a `.form` card holds the three rows; the
+        // actions follow and the local-first note closes the page.
+        R9SettingsForm(
+          children: [
+            R9SettingsFormField(
+              label: s.serverUrl,
+              controller: _server,
+              hint: s.serverUrlHint,
+              keyboardType: TextInputType.url,
+            ),
+            R9SettingsFormField(
+              label: s.email,
+              controller: _email,
+              hint: s.emailHint,
+              keyboardType: TextInputType.emailAddress,
+            ),
+            R9SettingsFormField(
+              label: s.password,
+              controller: _password,
+              hint: s.passwordHint,
+              obscure: true,
+            ),
+            if (state?.error != null)
+              R9SettingsFormError(_errorText(s, state!.error!)),
+          ],
         ),
-        const SizedBox(height: 12),
-        R9SettingsTextField(
-          label: s.email,
-          controller: _email,
-          hint: s.emailHint,
-          keyboardType: TextInputType.emailAddress,
-        ),
-        const SizedBox(height: 12),
-        R9SettingsTextField(
-          label: s.password,
-          controller: _password,
-          hint: s.passwordHint,
-          obscure: true,
-        ),
-        if (state?.error != null) ...[
-          const SizedBox(height: 10),
-          Text(
-            _errorText(s, state!.error!),
-            style: R9Type.meta.copyWith(color: ds.danger),
-          ),
-        ],
         const SizedBox(height: 16),
+        // me.js `form-acts`: 注册 and 登录 split the form's width evenly.
         Row(
           children: [
-            R9Button(
-              label: s.register,
-              onPressed: busy
-                  ? null
-                  : () => _submit(context, registering: true),
+            Expanded(
+              child: R9Button(
+                label: s.register,
+                large: true,
+                stretch: true,
+                onPressed: busy
+                    ? null
+                    : () => _submit(context, registering: true),
+              ),
             ),
             const SizedBox(width: 8),
-            R9Button(
-              label: s.login,
-              variant: R9ButtonVariant.primary,
-              onPressed: busy
-                  ? null
-                  : () => _submit(context, registering: false),
+            Expanded(
+              child: R9Button(
+                label: s.login,
+                variant: R9ButtonVariant.primary,
+                large: true,
+                stretch: true,
+                onPressed: busy
+                    ? null
+                    : () => _submit(context, registering: false),
+              ),
             ),
             if (busy) ...[
               const SizedBox(width: 12),
@@ -146,7 +151,7 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
                 height: 16,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: ds.primary,
+                  color: context.r9.primary,
                 ),
               ),
             ],

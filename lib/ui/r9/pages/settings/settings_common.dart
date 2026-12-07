@@ -336,6 +336,123 @@ class R9SettingsTextField extends StatelessWidget {
   }
 }
 
+/// base.css `.form`: one bordered card whose rows stack a small label over an
+/// input, separated by hairlines — the account form and the AI config section
+/// are drawn this way, not as a column of individually outlined fields.
+class R9SettingsForm extends StatelessWidget {
+  const R9SettingsForm({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      decoration: BoxDecoration(
+        color: ds.surface,
+        border: Border.all(color: ds.line),
+        borderRadius: BorderRadius.circular(R9Size.r5),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) Divider(height: 1, thickness: 1, color: ds.lineSoft),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One `.frow` inside [R9SettingsForm].
+class R9SettingsFormField extends StatelessWidget {
+  const R9SettingsFormField({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.hint,
+    this.obscure = false,
+    this.keyboardType,
+    this.autofocus = false,
+    this.onSubmitted,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String? hint;
+  final bool obscure;
+  final TextInputType? keyboardType;
+  final bool autofocus;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: R9Type.micro.copyWith(
+              fontSize: 10.5,
+              letterSpacing: 0.04,
+              color: ds.muted,
+            ),
+          ),
+          const SizedBox(height: 4),
+          SizedBox(
+            height: 26,
+            child: TextField(
+              controller: controller,
+              obscureText: obscure,
+              keyboardType: keyboardType,
+              autofocus: autofocus,
+              onSubmitted: onSubmitted,
+              style: R9Type.fieldValue.copyWith(fontSize: 13.5, color: ds.ink),
+              decoration: InputDecoration(
+                hintText: hint,
+                hintStyle: R9Type.fieldValue.copyWith(color: ds.faint),
+                isCollapsed: true,
+                // `.frow input` is a bare line inside the card — the theme's
+                // outlined, filled field would draw a second box per row.
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 5),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// base.css `.field-err`: the form's own error line, inside the card.
+class R9SettingsFormError extends StatelessWidget {
+  const R9SettingsFormError(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
+      child: Text(text, style: R9Type.meta.copyWith(color: ds.danger)),
+    );
+  }
+}
+
 /// Circular colour swatches; the selected one carries the ink ring.
 class R9SettingsSwatches extends StatelessWidget {
   const R9SettingsSwatches({

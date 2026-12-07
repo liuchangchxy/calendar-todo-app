@@ -305,36 +305,23 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
             ),
             const SizedBox(height: 18),
             _composeBox(context),
-            const SizedBox(height: 22),
-            Row(
-              children: [
-                Text(
-                  r9s.aiHistory,
-                  style: R9Type.rowTitle.copyWith(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: ds.ink,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '${records.length}',
-                  style: R9Type.meta.copyWith(color: ds.muted),
-                ),
-                const Spacer(),
-                Flexible(
-                  child: Text(
-                    r9s.aiHistoryNote,
-                    textAlign: TextAlign.right,
-                    maxLines: 2,
-                    style: R9Type.micro.copyWith(
-                      fontSize: 10.5,
-                      height: 1.5,
-                      color: ds.faint,
-                    ),
-                  ),
-                ),
-              ],
+            const SizedBox(height: 10),
+            // me.js `aiInner`: 提案记录 is a `.section-h` — an 11px letterspaced
+            // label with the count beside it, not a 13px row title.
+            R9SectionHead(
+              label: r9s.aiHistory,
+              action: Text(
+                '${records.length}',
+                style: R9Type.meta.copyWith(color: ds.muted),
+              ),
+            ),
+            Text(
+              r9s.aiHistoryNote,
+              style: R9Type.micro.copyWith(
+                fontSize: 10.5,
+                height: 1.5,
+                color: ds.faint,
+              ),
             ),
             const SizedBox(height: 8),
             if (records.isEmpty)
@@ -391,16 +378,29 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
             ),
           ),
           const SizedBox(height: 10),
+          // base.css `.form-acts`: two flex:1 36px buttons across the box.
           Row(
             children: [
-              R9Button(
-                label: _busy ? '…' : r9s.aiGenerate,
-                icon: Icons.auto_awesome,
-                variant: R9ButtonVariant.primary,
-                onPressed: _busy ? null : _generate,
+              Expanded(
+                flex: 1,
+                child: R9Button(
+                  label: _busy ? '…' : r9s.aiGenerate,
+                  icon: Icons.auto_awesome,
+                  variant: R9ButtonVariant.primary,
+                  large: true,
+                  stretch: true,
+                  onPressed: _busy ? null : _generate,
+                ),
               ),
               const SizedBox(width: 8),
-              R9Button(label: r9s.aiConfig, onPressed: _openAiSettings),
+              Expanded(
+                child: R9Button(
+                  label: r9s.aiConfig,
+                  large: true,
+                  stretch: true,
+                  onPressed: _openAiSettings,
+                ),
+              ),
             ],
           ),
         ],

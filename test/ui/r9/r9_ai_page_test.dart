@@ -56,7 +56,8 @@ void main() {
     expect(todos, hasLength(1));
     expect(todos.single.summary, 'Write the paper');
     expect(find.text('Review proposal'), findsNothing);
-    expect(find.text('Proposal history'), findsOneWidget);
+    // `section-h b` is uppercased in the prototype's CSS.
+    expect(find.text('PROPOSAL HISTORY'), findsOneWidget);
   });
 
   r9TestWidgets('undo removes exactly the batch the proposal created', (

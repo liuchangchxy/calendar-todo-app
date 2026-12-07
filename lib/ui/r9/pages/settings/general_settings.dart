@@ -10,7 +10,6 @@ import '../../../../domain/providers/theme_provider.dart';
 import '../../../../domain/providers/todos_provider.dart';
 import '../../../../domain/providers/todos_ui_prefs_provider.dart';
 import '../../primitives.dart';
-import '../../tokens.dart';
 import 'settings_common.dart';
 
 /// Settings · 通用. Six live settings as overview rows, plus the AI switch and
@@ -24,7 +23,6 @@ class R9GeneralSettings extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = context.r9s;
-    final ds = context.r9;
     final mode = ref.watch(themeModeProvider);
     final accent = ref.watch(themeColorProvider);
     final locale = ref.watch(localeProvider);
@@ -66,36 +64,42 @@ class R9GeneralSettings extends ConsumerWidget {
         R9SettingsCard(
           children: [
             R9Field(
+              overview: true,
               label: s.theme,
               value: themeLabel,
               icon: Icons.chevron_right,
               onTap: () => onJump(R9SettingsSection.appearance),
             ),
             R9Field(
+              overview: true,
               label: s.accent,
               value: s.accentName(accent.zhName, accent.enName),
               icon: Icons.chevron_right,
               onTap: () => onJump(R9SettingsSection.appearance),
             ),
             R9Field(
+              overview: true,
               label: s.language,
               value: languageLabel,
               icon: Icons.chevron_right,
               onTap: () => onJump(R9SettingsSection.appearance),
             ),
             R9Field(
+              overview: true,
               label: s.startup,
               value: startupLabel,
               icon: Icons.chevron_right,
               onTap: () => onJump(R9SettingsSection.appearance),
             ),
             R9Field(
+              overview: true,
               label: s.defaultCalendar,
               value: defaultCalendar?.name ?? s.notSet,
               icon: Icons.chevron_right,
               onTap: () => onJump(R9SettingsSection.calendar),
             ),
             R9Field(
+              overview: true,
               label: s.completedTodos,
               value: hideCompleted ? s.hidden : s.shown,
               icon: Icons.chevron_right,
@@ -116,7 +120,9 @@ class R9GeneralSettings extends ConsumerWidget {
             ),
             R9Field(
               // settings.js general(): this row is titled “AI 配置与审核” and
-              // carries a small “打开” button, not the endpoint value.
+              // carries a small “打开” button at the right edge, not the
+              // endpoint value.
+              overview: true,
               label: s.aiConfigReview,
               value: '',
               trailing: R9Button(
@@ -139,11 +145,8 @@ class R9GeneralSettings extends ConsumerWidget {
             (s.statTrash, deletedTodos.length + deletedEvents.length),
           ],
         ),
-        const SizedBox(height: 6),
-        Text(
-          s.dataBackupNote,
-          style: R9Type.micro.copyWith(color: ds.muted, height: 1.6),
-        ),
+        // settings.js general() ends at the stat strip — the backup caveat
+        // belongs to the Data section, which already owns it.
       ],
     );
   }
