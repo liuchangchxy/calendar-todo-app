@@ -22,6 +22,7 @@ class R9Workspace {
     this.todoOccurrence,
     this.eventDetailId,
     this.eventOccurrenceStart,
+    this.lastEventOccurrence = const {},
     this.calendarFilterId,
     this.tagFilterId,
     this.settingsSection,
@@ -38,6 +39,10 @@ class R9Workspace {
   final String? todoOccurrence;
   final int? eventDetailId;
   final DateTime? eventOccurrenceStart;
+
+  /// `detail.js S.lastOcc`: the instance each event was last viewed at, so
+  /// 回到本次 returns to the same date rather than today's occurrence.
+  final Map<int, DateTime> lastEventOccurrence;
   final int? calendarFilterId;
   final int? tagFilterId;
 
@@ -73,6 +78,7 @@ class R9Workspace {
     Object? todoOccurrence = _unset,
     Object? eventDetailId = _unset,
     Object? eventOccurrenceStart = _unset,
+    Map<int, DateTime>? lastEventOccurrence,
     Object? calendarFilterId = _unset,
     Object? tagFilterId = _unset,
     Object? settingsSection = _unset,
@@ -97,6 +103,7 @@ class R9Workspace {
       eventOccurrenceStart: identical(eventOccurrenceStart, _unset)
           ? this.eventOccurrenceStart
           : eventOccurrenceStart as DateTime?,
+      lastEventOccurrence: lastEventOccurrence ?? this.lastEventOccurrence,
       calendarFilterId: identical(calendarFilterId, _unset)
           ? this.calendarFilterId
           : calendarFilterId as int?,
@@ -257,10 +264,44 @@ class R9WorkspaceNotifier extends Notifier<R9Workspace> {
   }
 
   void openEvent(int id, {DateTime? occurrenceStart}) {
+    // `detail.js S.lastOcc`: remember the instance this event was viewed at so
+    // the note's 回到本次 can restore it after a detour through the series.
+    final seen = {...state.lastEventOccurrence};
+    if (occurrenceStart != null) {
+      seen[id] = occurrenceStart;
+    } else {
+      seen.remove(id);
+    }
     state = state.copyWith(
       overlay: R9Overlay.none,
       eventDetailId: id,
       eventOccurrenceStart: occurrenceStart,
+      lastEventOccurrence: seen,
+      todoDetailId: null,
+      todoOccurrence: null,
+    );
+  }
+
+  /// `detail.js data-series` on an event: toggles between the series entry and
+  /// the instance last viewed (or today's first occurrence when none is known).
+  void toggleEventSeries(int id, {DateTime? fallbackOccurrence}) {
+    final current = state.eventOccurrenceStart;
+    final remembered = state.lastEventOccurrence[id] ?? fallbackOccurrence;
+    if (current != null) {
+      // Leaving the occurrence keeps it in lastEventOccurrence (set by
+      // openEvent), so 回到本次 returns to exactly this date.
+      state = state.copyWith(
+        eventDetailId: id,
+        eventOccurrenceStart: null,
+        todoDetailId: null,
+        todoOccurrence: null,
+      );
+      return;
+    }
+    if (remembered == null) return;
+    state = state.copyWith(
+      eventDetailId: id,
+      eventOccurrenceStart: remembered,
       todoDetailId: null,
       todoOccurrence: null,
     );

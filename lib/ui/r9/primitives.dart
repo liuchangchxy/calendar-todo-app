@@ -72,6 +72,52 @@ class R9IconButton extends StatelessWidget {
 
 enum R9ButtonVariant { standard, primary, accent, ghost, danger }
 
+/// `base.css .section-h button`: a section action is a bare text link —
+/// 11.5px, muted, no border, no fill — not a small bordered button. The
+/// prototype uses these for 编辑 / 新增 / ＋添加 / + 安排时间.
+class R9TextAction extends StatelessWidget {
+  const R9TextAction({
+    super.key,
+    required this.label,
+    this.onPressed,
+    this.icon,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final color = onPressed == null ? ds.faint : ds.muted;
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        minimumSize: const Size(0, 28),
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: ds.ink,
+        overlayColor: ds.surface2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11, color: color),
+            const SizedBox(width: 3),
+          ],
+          Text(
+            label,
+            style: R9Type.meta.copyWith(fontSize: 11.5, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class R9Button extends StatelessWidget {
   const R9Button({
     super.key,
@@ -83,6 +129,7 @@ class R9Button extends StatelessWidget {
     this.stretch = false,
     this.large = false,
     this.tall = false,
+    this.height,
   });
 
   final String label;
@@ -101,7 +148,12 @@ class R9Button extends StatelessWidget {
   /// `.m-cdraft .cd-foot .btn`: the phone sheet lifts its actions to 40px.
   final bool tall;
 
-  double get _height => tall ? 40 : (small ? 28 : (large ? 36 : 32));
+  /// An explicit height, for the one surface that steps outside the scale:
+  /// the phone detail footer's `.m-scroll>.dp-foot .btn` is 44px.
+  final double? height;
+
+  double get _height =>
+      height ?? (tall ? 40 : (small ? 28 : (large ? 36 : 32)));
 
   @override
   Widget build(BuildContext context) {
@@ -177,6 +229,7 @@ class R9Chip extends StatelessWidget {
     this.tone,
     this.icon,
     this.leading,
+    this.large = false,
   });
 
   final String label;
@@ -187,6 +240,10 @@ class R9Chip extends StatelessWidget {
   final R9ChipTone? tone;
   final IconData? icon;
   final Widget? leading;
+
+  /// `base.css .m-scroll .chip`: phone detail pages lift chips to 32px with a
+  /// 12px label and a 24px remove target.
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
@@ -199,8 +256,8 @@ class R9Chip extends StatelessWidget {
       _ => (ds.surface, ds.ink2, ds.line),
     };
     final content = Container(
-      height: 25,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      height: large ? 32 : 25,
+      padding: EdgeInsets.symmetric(horizontal: large ? 10 : 8),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(R9Size.r2),
@@ -211,15 +268,27 @@ class R9Chip extends StatelessWidget {
         children: [
           if (leading != null) ...[leading!, const SizedBox(width: 4)],
           if (icon != null) ...[
-            Icon(icon, size: 11, color: fg),
+            Icon(icon, size: large ? 12 : 11, color: fg),
             const SizedBox(width: 4),
           ],
-          Text(label, style: R9Type.micro.copyWith(color: fg, fontSize: 11)),
+          Text(
+            label,
+            style: R9Type.micro.copyWith(color: fg, fontSize: large ? 12 : 11),
+          ),
           if (onRemove != null) ...[
             const SizedBox(width: 2),
             GestureDetector(
               onTap: onRemove,
-              child: Icon(Icons.close, size: 12, color: ds.faint),
+              // `.chip .x` is an 18px target; the phone lifts it to 24px.
+              child: SizedBox(
+                width: large ? 24 : 18,
+                height: large ? 24 : 18,
+                child: Icon(
+                  Icons.close,
+                  size: large ? 13 : 12,
+                  color: ds.faint,
+                ),
+              ),
             ),
           ],
         ],
@@ -250,12 +319,18 @@ class R9Segmented<T> extends StatelessWidget {
     this.large = false,
     this.expanded = false,
     this.mini = false,
+    this.inline = false,
+    this.disabled = false,
   });
 
   final List<R9SegmentedOption<T>> options;
   final T value;
   final ValueChanged<T> onChanged;
   final bool large;
+
+  /// `base.css .prio button[disabled]` / detail.js `scopeThis`: a segment that
+  /// belongs to the whole series cannot be changed from one occurrence.
+  final bool disabled;
 
   /// Fills the available width with equal segments. The prototype's phone
   /// tab rows (`.m-filters .m-tabs`, `.m-calbar .m-tabs`) do this.
@@ -265,11 +340,16 @@ class R9Segmented<T> extends StatelessWidget {
   /// 4px radius, 2px track padding, and no shadow on the thumb.
   final bool mini;
 
+  /// `base.css .prio-inline`: the detail pane's priority row. A 2px track
+  /// pad, 26px segments and 10px horizontal padding so four levels fit
+  /// inline at the right edge of a `.field` row.
+  final bool inline;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
     return Container(
-      padding: EdgeInsets.all(mini ? 2 : 3),
+      padding: EdgeInsets.all(mini || inline ? 2 : 3),
       decoration: BoxDecoration(
         color: ds.surface3,
         borderRadius: BorderRadius.circular(mini ? R9Size.r3 : R9Size.r5),
@@ -285,6 +365,8 @@ class R9Segmented<T> extends StatelessWidget {
                   selected: option.value == value,
                   large: large,
                   mini: mini,
+                  inline: inline,
+                  disabled: disabled,
                   onTap: () => onChanged(option.value),
                 ),
               )
@@ -294,6 +376,8 @@ class R9Segmented<T> extends StatelessWidget {
                 selected: option.value == value,
                 large: large,
                 mini: mini,
+                inline: inline,
+                disabled: disabled,
                 onTap: () => onChanged(option.value),
               ),
         ],
@@ -308,6 +392,8 @@ class _Segment extends StatelessWidget {
     required this.selected,
     required this.large,
     this.mini = false,
+    this.inline = false,
+    this.disabled = false,
     required this.onTap,
   });
 
@@ -315,18 +401,22 @@ class _Segment extends StatelessWidget {
   final bool selected;
   final bool large;
   final bool mini;
+  final bool inline;
+  final bool disabled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
     return GestureDetector(
-      onTap: onTap,
+      onTap: disabled ? null : onTap,
       child: AnimatedContainer(
         duration: R9Motion.fast,
         curve: R9Motion.enter,
-        height: mini ? 24 : (large ? 31 : 27),
-        padding: EdgeInsets.symmetric(horizontal: mini ? 8 : (large ? 13 : 11)),
+        height: inline ? 26 : (mini ? 24 : (large ? 31 : 27)),
+        padding: EdgeInsets.symmetric(
+          horizontal: inline ? 10 : (mini ? 8 : (large ? 13 : 11)),
+        ),
         decoration: BoxDecoration(
           color: selected ? ds.surface : Colors.transparent,
           borderRadius: BorderRadius.circular(mini ? 4 : R9Size.r3),
@@ -336,8 +426,10 @@ class _Segment extends StatelessWidget {
         child: Text(
           label,
           style: (mini ? R9Type.micro : R9Type.button).copyWith(
-            fontSize: mini ? 11 : null,
-            color: selected ? ds.ink : ds.muted,
+            fontSize: mini || inline ? 11 : null,
+            color: disabled
+                ? ds.faint
+                : (selected ? ds.ink : ds.muted),
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
           ),
         ),
@@ -445,6 +537,9 @@ class R9Field extends StatelessWidget {
     this.trailing,
     this.mutedValue = false,
     this.overview = false,
+    this.minHeight,
+    this.valueTag,
+    this.valueTagColor,
   });
 
   final String label;
@@ -455,14 +550,25 @@ class R9Field extends StatelessWidget {
   final Widget? trailing;
   final bool mutedValue;
 
+  /// `detail.js dueLine`'s trailing `.tagtext`: `本次派生` (muted) or `已逾期`
+  /// (red) sits 6px after the value, outside the ellipsised text.
+  final String? valueTag;
+  final Color? valueTagColor;
+
   /// settings.js `.ovw-row` anatomy: a 76px key column, then a left-aligned
   /// value that takes the slack, then the chevron at the far right. The
   /// default `.field` anatomy right-aligns the value instead.
   final bool overview;
 
+  /// `.field{min-height:48px}` by default; `.m-scroll>.dp-body .field` lifts
+  /// the phone detail rows to 52px. Callers that need the phone height pass
+  /// it explicitly so settings cards keep their own rhythm.
+  final double? minHeight;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
+    final rowHeight = minHeight ?? 48.0;
     if (overview) {
       final row = SizedBox(
         height: 44,
@@ -497,34 +603,50 @@ class R9Field extends StatelessWidget {
       return InkWell(onTap: onTap, child: row);
     }
     final row = Container(
-      constraints: const BoxConstraints(minHeight: 48),
+      constraints: BoxConstraints(minHeight: rowHeight),
       padding: const EdgeInsets.symmetric(horizontal: 2),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: ds.lineSoft)),
       ),
       child: Row(
         children: [
-          Text(label, style: R9Type.fieldLabel.copyWith(color: ds.muted)),
-          // A leading glyph belongs to the row's subject (person, cloud);
-          // a chevron is the row's affordance and always closes it, exactly
-          // like settings.js `.ovw-row` (key · value · chevR).
+          // `.field .fk`: the subject glyph leads the key (`I('calendar', 12)
+          // 截止`), 6px before the label — not after it.
           if (icon != null && icon != Icons.chevron_right) ...[
-            const SizedBox(width: 10),
             Icon(icon, size: 12, color: ds.faint),
+            const SizedBox(width: 6),
           ],
+          Text(label, style: R9Type.fieldLabel.copyWith(color: ds.muted)),
           // `.field` is space-between with `.fv` right-aligned and shrinking:
           // the value must be the only flexible child, or a trailing button
           // (AI 配置与审核 · 打开) drifts to the middle of the row.
           const SizedBox(width: 14),
           Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: R9Type.fieldValue.copyWith(
-                color: valueColor ?? (mutedValue ? ds.faint : ds.ink2),
-              ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Flexible(
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: R9Type.fieldValue.copyWith(
+                      color: valueColor ?? (mutedValue ? ds.faint : ds.ink2),
+                    ),
+                  ),
+                ),
+                if (valueTag != null) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    valueTag!,
+                    style: R9Type.micro.copyWith(
+                      fontSize: 10,
+                      color: valueTagColor ?? ds.muted,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           if (trailing != null) ...[const SizedBox(width: 6), trailing!],
@@ -776,10 +898,24 @@ class R9GroupHeader extends StatelessWidget {
 }
 
 class R9SectionHead extends StatelessWidget {
-  const R9SectionHead({super.key, required this.label, this.action});
+  const R9SectionHead({
+    super.key,
+    required this.label,
+    this.action,
+    this.count,
+    this.topPadding = 18,
+  });
 
   final String label;
   final Widget? action;
+
+  /// `.section-h .ct`: a right-aligned counter (子任务 `0/1`) that sits next to
+  /// the action when both exist.
+  final String? count;
+
+  /// `.section` pads 18px above its head; the prototype overrides this to 10
+  /// for the 标签 head nested inside 整理.
+  final double topPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -787,7 +923,7 @@ class R9SectionHead extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         return Padding(
-          padding: const EdgeInsets.only(top: 18, bottom: 6),
+          padding: EdgeInsets.only(top: topPadding, bottom: 6),
           child: Row(
             // base.css `.section-h` is `justify-content:space-between`: the
             // label takes the slack and the action hugs its own content at the
@@ -806,6 +942,17 @@ class R9SectionHead extends StatelessWidget {
                   ),
                 ),
               ),
+              if (count != null) ...[
+                const SizedBox(width: 8),
+                Text(
+                  count!,
+                  style: R9Type.micro.copyWith(
+                    fontSize: 11,
+                    color: ds.muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
               if (action != null) ...[
                 const SizedBox(width: 8),
                 // A narrow detail pane must never overflow: the actions scroll

@@ -28,7 +28,8 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
 ## 文件
 
 `app-*` 为 Flutter 真实产品截图，`prototype-*` 为冻结原型截图，同后缀即同一屏。
-详情两屏（`*-desktop-detail-todo`、`*-mobile-detail-todo`）、Composer 两组与
+详情两屏（`*-desktop-detail-todo`、`*-mobile-detail-todo`）、重复系列的系列/本次
+两种详情（`*-detail-{todo,event}-{series,occurrence}`）、Composer 两组与
 账号 / AI 的原型侧是按原型自身状态机（`S.detail` / `S.mobStack` /
 `DS.openComposer` / `S.aux`）打开同一对象后补拍的；`*-composer-more` 的原型侧
 是真实点开「展开更多字段」后的状态。
@@ -43,6 +44,9 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
 | `*-desktop-composer-todo` | 统一 Composer（待办，就近字段收起） |
 | `*-desktop-composer-more` | Composer 展开「更多字段」：日历 / 优先级 / 备注三行 |
 | `*-desktop-detail-{todo,event}` | 详情：待办（计划执行、标签、优先级）、日程（重复系列） |
+| `*-{desktop,mobile}-detail-todo-{series,occurrence}` | 重复待办「服药记录」的系列态与本次态（12/6 实例，本次派生截止与逾期） |
+| `*-{desktop,mobile}-detail-event-{series,occurrence}` | 重复日程「设计冲刺」的系列态与本次态（本次只读、删除本次、页脚跨度） |
+| `app-desktop-detail-todo-occurrence-{en,dark}` | 本次详情的英文与深色构建 |
 | `*-desktop-{account,ai}` | 账号与同步 / AI 遮罩 |
 | `*-mobile-{account,ai}` | 手机账号与同步 / AI |
 | `prototype-*-account-out` | 原型未登录态的账号页（`S.account.loggedIn=false`），用于核对表单卡与动作行 |
@@ -134,7 +138,52 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
   `1 条 · 今天 16:45`；日历与优先级各自有行，标题区不再重复成徽标。分区顺序按
   `detail.js`：时间 → 整理（含标签）→ 计划执行 → 内容 → 子任务 → 附件；内容区是
   `base.css .notes` 的带边框书写面（最小 64px、占位符 `写点什么…` 在框内），
-  而不是一行空文本。
+  而不是一行空文本。字段行的图标按 `.field .fk` 排在键名**之前**（
+  `I('calendar', 12) 截止`，间距 6px），此前排在键名之后、间距 10px。
+- **详情页排版（按原型量得的尺寸）**：
+  - `.dp-title{padding-top:14px}` 的 14px 上留白、标题行**没有复选框**（原型
+    `.dp-title .ck` 规则没有 JS 输出，完成动作只在页脚主按钮）；`.dp-sub` 在
+    桌面缩进 32px 与标题文字左缘对齐，手机上 `.padl0` 去掉缩进。
+  - 优先级是 `.field` 行本身（48px / 手机 52px、2px 横向内边距、底发丝线），
+    左端 `I('alert', 12) 优先级`，右端 `.prio-inline`（2px 轨道内边距、26px
+    分段、10px 横向内边距、11px 字）。
+  - 标签、计划执行、子任务、附件的头部动作都是 `.section-h button` 的 11.5px
+    文字链接；子任务头带 `.ct` 的裸计数 `0/1`，不再单独一行进度。
+  - 计划执行行按 `.alloc-row` 两行解剖（`12 月 7 日` + `10:00–11:30`，右侧时长、
+    行尾取消），桌面 44px、手机 52px；子任务 `.sub-row` 42/48px；附件 `.att`
+    50/56px。
+  - 页脚 `.dp-foot .btn` 桌面 32px、手机 `.m-scroll>.dp-foot .btn` 44px，主按钮
+    只写 `完成` / `取消完成`（无对勾图标）。
+  - 系列/本次说明是 `.dp-note` 的**固定条**，位于滚动区与页脚之间（原型
+    `body + note + foot`，`flex:none`），不在正文里随内容滚走：待办「本次」用
+    `.dp-note.info`（surface2/灰字）并带 `切到系列` 链接，其余用暖色
+    `--warn-soft` / `--warn`。
+  - 截止值颜色按 `dueLine`：有截止即暖色 `.tx-warn`，只有逾期才转红 `.tx-err`。
+- **重复系列的「系列 / 本次」两种详情**（`*-detail-{todo,event}-{series,occurrence}`，
+  桌面与手机各一套）：按 `detail.js` 的 `scopeThis` 分支逐项对照。
+  - 页头：`待办` / `日程` 之后是 `.badge.series`（重复图标 + `系列`；本次为
+    `本次 · 12/6`），间距 8px，桌面右端另有 `.iconbtn` 关闭键。
+  - 标题区：本次视图显示 `.lockhint`（待办 `标题属于整个系列`、日程 `本次只读`），
+    标题只读；`.dp-sub` 在系列态写 `整个系列` / 相对日 + 时长，本次态写
+    `本次 · 12 月 6 日`。
+  - 时间区 `.scopeline`：左边 `.badge.series` + 重复规则（`每天` / `每天 · 至
+    12 月 7 日`），本次态再追加 `本次日期 12 月 7 日`；待办本次的截止行带
+    `本次派生` 值标签，逾期时追加 `· 已逾期`。
+  - 本次态字段全部锁定：开始/结束/全天/重复/日历/地点/标签/备注/附件点击弹出
+    带字段名的说明（`seriesFieldLockedFor`），不再静默失败；计划执行字段改成本次
+    计数 `本次未安排 · 系列共 0 段`，分区头写 `仅 12/6 这一次`，空态用
+    `noPlansThisOccurrence` 的本次文案。
+  - 系列态没有单一完成状态：页脚主按钮是中性色 `选择实例`（`showR9OccurrencePicker`
+    之后才对选中的那一次完成）；本次态才是 `完成` / `取消完成`，右侧 `.scope`
+    药丸写 `完成只作用于 12/6`。
+  - 日程页脚 `.scope` 写实例真实跨度 `12 月 7 日 · 全天`；本次态多一个
+    `删除本次`，`改时间` 置灰。
+  - `.dp-note` 说明条按原型分两种色调：待办本次是 `.info`（surface2 / 灰字）+
+    `切到系列`，日程两种都是暖色 `--warn-soft` + `切到系列设置` / `回到本次`；
+    点击后换作用域并记住上次看的那一天（`toggleEventSeries(..., fallbackOccurrence:)`）。
+  - 本轮实测发现并修掉的缺陷：`eventFootScope` 的 `bool allDay` 参数遮蔽了同名
+    `allDay` getter，页脚把布尔值直接印成 `12 月 4 日 · true`；参数改名后正确输出
+    `全天`，并补了 `r9_localization_test.dart` 的回归用例。
 - **深色主题**：产品与原型都切到深色后并排核对（Today 桌面/手机、周视图、搜索
   遮罩）。底色 `#131311`、卡片 `#1A1B18`、描边 `#2C2D28`、强调色 `#E0703C`、
   错误色 `#D97B52`、深色滚动条与阴影、搜索遮罩 55% 黑幕均与 `base.css`

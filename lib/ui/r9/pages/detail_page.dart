@@ -83,6 +83,7 @@ class _DetailHeader extends StatelessWidget {
     required this.editTooltip,
     this.showEdit = true,
     this.kindLabel,
+    this.badge,
   });
 
   final String label;
@@ -96,6 +97,10 @@ class _DetailHeader extends StatelessWidget {
   /// occurrence is titled "待办 · 本次" but its head still just says 待办).
   final String? kindLabel;
 
+  /// `detail.js scopeBadge`: a `.badge.series` pill beside the kind —
+  /// `系列` on a series entry, `本次 · 12/6` on one occurrence.
+  final String? badge;
+
   Widget _kind(BuildContext context) {
     final ds = context.r9;
     return Text(
@@ -104,6 +109,35 @@ class _DetailHeader extends StatelessWidget {
         fontSize: 10.5,
         letterSpacing: 0.7,
         color: ds.muted,
+      ),
+    );
+  }
+
+  /// `base.css .badge.series`: 17px tall, 10px 600, transparent fill with a
+  /// hairline border and faint text — quieter than the chip row below.
+  Widget _badge(BuildContext context) {
+    final ds = context.r9;
+    return Container(
+      height: 17,
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      decoration: BoxDecoration(
+        border: Border.all(color: ds.line),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.repeat, size: 10, color: ds.faint),
+          const SizedBox(width: 3),
+          Text(
+            badge!,
+            style: R9Type.micro.copyWith(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: ds.faint,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -156,7 +190,16 @@ class _DetailHeader extends StatelessWidget {
               border: Border(bottom: BorderSide(color: ds.lineSoft)),
             ),
             alignment: Alignment.centerLeft,
-            child: _kind(context),
+            child: Row(
+              children: [
+                _kind(context),
+                if (badge != null) ...[
+                  // `.dp-head{gap:8px}` plus `.badge.series{margin-left:2px}`.
+                  const SizedBox(width: 10),
+                  _badge(context),
+                ],
+              ],
+            ),
           ),
         ],
       );
@@ -172,6 +215,11 @@ class _DetailHeader extends StatelessWidget {
       child: Row(
         children: [
           _kind(context),
+          if (badge != null) ...[
+            // `.dp-head{gap:8px}` plus `.badge.series{margin-left:2px}`.
+            const SizedBox(width: 10),
+            _badge(context),
+          ],
           const Spacer(),
           if (showEdit)
             R9IconButton(
@@ -304,6 +352,8 @@ class _TodoDetailBody extends ConsumerWidget {
     final allPlans =
         ref.watch(taskAllocationsForTodoProvider(todo.id)).valueOrNull ??
         const <TaskAllocation>[];
+    final subtasks =
+        ref.watch(subtasksProvider(todo.id)).valueOrNull ?? const <Todo>[];
     final plans = allPlans
         .where(
           (row) =>
@@ -322,14 +372,43 @@ class _TodoDetailBody extends ConsumerWidget {
     final overdue = _isOverdue(due, hasTime, today, done, cancelled);
     final recurring = r9TodoRecurring(todo);
     final shownRule = todo.recurrenceRule ?? todo.rrule;
+    // detail.js `scopeThis`: an occurrence is opened from one instance, so the
+    // series-owned fields (title, due, priority, tags, attachments, repeat,
+    // calendar, notes) are read-only and the plan list shows only this date.
+    final scopeThis = occurrenceId != null;
+    final occurrenceDay =
+        scopeThis ? l.occurrenceDay(occurrenceId!) : null;
+    final occurrenceDate =
+        scopeThis ? _occurrenceDateFromId(occurrenceId!) : null;
+    // detail.js `.dp-sub`: a series entry says 整个系列, an occurrence names its
+    // date, a plain to-do prints its deadline; a subtask appends
+    // `· 属于「parent」`.
+    final subLine = scopeThis
+        ? l.detailSubOccurrence(occurrenceDay!)
+        : (recurring ? l.detailSubSeries : l.detailSubDay(due));
+    final parentId = todo.parentId;
+    final parentTitle = parentId == null
+        ? null
+        : ref.watch(liveTodoProvider(parentId)).valueOrNull?.summary;
 
     return Column(
       children: [
         _DetailHeader(
-          label: occurrenceId != null
+          // mobile.js `mobileSubPage`: `待办 · 本次` / `待办 · 系列` on a
+          // series, plain `待办` otherwise.
+          label: !recurring
+              ? l.todo
+              : scopeThis
               ? '${l.todo} · ${l.thisOccurrence}'
-              : l.todo,
+              : '${l.todo} · ${l.series}',
           kindLabel: l.todo,
+          // detail.js scopeBadge: `系列` on a series entry, `本次 · 12/6` on
+          // one occurrence; a plain to-do has no badge.
+          badge: !recurring
+              ? null
+              : (scopeThis && occurrenceDate != null
+                    ? l.occurrenceBadgeShort(l.monthDayShort(occurrenceDate))
+                    : l.seriesShort),
           mobile: mobile,
           onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
           onEdit: () {},
@@ -347,48 +426,85 @@ class _TodoDetailBody extends ConsumerWidget {
               20,
             ),
             children: [
+              // detail.js `.dp-title`: the title is read-only on an occurrence
+              // and carries the `.lockhint` pill `标题属于整个系列`.
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: R9Check(
-                      done: done,
-                      semanticLabel: done ? l.markIncomplete : l.markComplete,
-                      onTap: () => _toggle(context, ref, done),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
                   Expanded(
-                    child: InkWell(
-                      onTap: () => _rename(context, ref, todo.summary),
-                      borderRadius: BorderRadius.circular(R9Size.r3),
-                      child: Text(
-                        todo.summary,
-                        style:
-                            (mobile
-                                    ? R9Type.detailTitleMobile
-                                    : R9Type.detailTitle)
-                                .copyWith(
-                                  color: done || cancelled ? ds.faint : ds.ink,
-                                  decoration: done
-                                      ? TextDecoration.lineThrough
-                                      : null,
-                                  decorationColor: ds.faint,
-                                ),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: InkWell(
+                        onTap: scopeThis
+                            ? () => _showSnack(
+                                context,
+                                l.seriesFieldLockedFor(l.titleLabel),
+                              )
+                            : () => _rename(context, ref, todo.summary),
+                        borderRadius: BorderRadius.circular(R9Size.r3),
+                        child: Text(
+                          todo.summary,
+                          style:
+                              (mobile
+                                      ? R9Type.detailTitleMobile
+                                      : R9Type.detailTitle)
+                                  .copyWith(
+                                    color: done || cancelled ? ds.faint : ds.ink,
+                                    decoration: done
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                    decorationColor: ds.faint,
+                                  ),
+                        ),
                       ),
                     ),
                   ),
+                  if (scopeThis)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 18, left: 8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: ds.line),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.lock_outline, size: 9, color: ds.faint),
+                            const SizedBox(width: 3),
+                            Text(
+                              l.seriesTitleLocked,
+                              style: R9Type.micro.copyWith(
+                                fontSize: 10,
+                                color: ds.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                 ],
               ),
-              const SizedBox(height: 10),
-              // detail.js `dp-sub`: the object's own date (`12 月 7 日`) or
-              // `未排日期`; the clock belongs to the 截止 row, not this line.
-              Text(
-                due == null ? l.noDue : r9Md(due),
-                style: R9Type.meta.copyWith(fontSize: 12, color: ds.muted),
+              // detail.js `dp-sub{padding:6px 0 0 32px}`: the date indents
+              // under the title's text, not under its left edge. On the phone
+              // `.dp-sub.padl0` drops the indent (the title has no glyph).
+              Padding(
+                padding: EdgeInsets.only(
+                  top: 6,
+                  left: mobile ? 0 : 32,
+                ),
+                child: Text(
+                  parentTitle == null
+                      ? subLine
+                      : '$subLine · ${l.detailSubChild(parentTitle)}',
+                  style: R9Type.meta.copyWith(fontSize: 11.5, color: ds.muted),
+                ),
               ),
-              if (done || cancelled || recurring || occurrenceId != null) ...[
+              if (done || cancelled) ...[
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
@@ -397,46 +513,52 @@ class _TodoDetailBody extends ConsumerWidget {
                     if (done)
                       R9Chip(label: l.completedBadge, tone: R9ChipTone.warn),
                     if (cancelled) R9Chip(label: l.cancelledBadge),
-                    if (recurring)
-                      R9Chip(
-                        label: l.repeatSummary(shownRule),
-                        icon: Icons.repeat,
-                      ),
-                    if (occurrenceId != null)
-                      R9Chip(
-                        label: l.occurrenceBadge(
-                          l.occurrenceDay(occurrenceId!),
-                        ),
-                        soft: true,
-                      ),
                   ],
                 ),
               ],
-              if (occurrenceId != null) ...[
-                const SizedBox(height: 12),
-                _InfoNote(l.thisOccurrenceCompletionNote),
-              ] else if (recurring) ...[
-                const SizedBox(height: 12),
-                _InfoNote(l.todoSeriesNote),
-              ],
               R9SectionHead(label: l.timeSection),
+              // detail.js `.scopeline`: the repeat rule lives in the 时间
+              // section as a `重复待办` badge + its rule, not as a chip row
+              // under the title.
+              if (recurring)
+                _ScopeLine(
+                  badge: l.repeatTodoBadge,
+                  text: l.repeatSummary(shownRule),
+                ),
               _DetailField(
                 label: l.due,
-                value: due == null
-                    ? l.noDue
-                    : l.detailDeadline(due, hasTime),
+                value: due == null ? l.noDue : l.detailDeadline(due, hasTime),
                 icon: Icons.schedule,
-                valueColor: overdue ? ds.danger : null,
+                // detail.js `dueLine`: a real due date is warm (`.tx-warn`);
+                // only an overdue one turns red (`.tx-err`).
+                valueColor: due == null
+                    ? null
+                    : (overdue ? ds.danger : ds.warn),
                 mutedValue: due == null,
+                // `本次派生` marks a deadline inherited from the series; the
+                // `已逾期` tag follows it on a late occurrence.
+                valueTag: scopeThis && due != null
+                    ? (overdue
+                          ? '${l.derivedDueTag} · ${l.overdueSuffix}'
+                          : l.derivedDueTag)
+                    : null,
+                valueTagColor: overdue ? ds.danger : ds.muted,
                 onTap: () => _changeDue(context, ref, due, hasTime),
               ),
               _DetailField(
                 label: l.planExecution,
-                // detail.js: `1 段`, not `1 段计划` — the row's label already
-                // says 计划执行.
-                value: plans.isEmpty
-                    ? l.unscheduled
-                    : l.planSegments(plans.length),
+                // detail.js: `1 段` on a series; on an occurrence it counts
+                // both scopes — `本次 1 段 · 系列共 3 段`.
+                value: scopeThis
+                    ? (plans.isEmpty
+                          ? l.planOccurrenceEmpty(allPlans.length)
+                          : l.planOccurrenceField(
+                              plans.length,
+                              allPlans.length,
+                            ))
+                    : (plans.isEmpty
+                          ? l.unscheduled
+                          : l.planSegments(plans.length)),
                 icon: Icons.check_box_outlined,
                 mutedValue: plans.isEmpty,
                 onTap: () => _arrange(context, ref, due: due),
@@ -446,7 +568,12 @@ class _TodoDetailBody extends ConsumerWidget {
                 value: recurring ? l.repeatSummary(shownRule) : l.repeatNever,
                 icon: Icons.repeat,
                 mutedValue: !recurring,
-                onTap: () => _edit(context, ref),
+                onTap: scopeThis
+                    ? () => _showSnack(
+                        context,
+                        l.seriesFieldLockedFor(l.repeat),
+                      )
+                    : () => _edit(context, ref),
               ),
               _DetailField(
                 label: l.reminders,
@@ -455,34 +582,64 @@ class _TodoDetailBody extends ConsumerWidget {
                     : _reminderLine(l, reminders, today),
                 icon: Icons.notifications_none,
                 mutedValue: reminders.isEmpty,
-                onTap: () => _edit(context, ref),
+                onTap: scopeThis
+                    ? () => _showSnack(
+                        context,
+                        l.seriesFieldLockedFor(l.reminders),
+                      )
+                    : () => _edit(context, ref),
               ),
               R9SectionHead(label: l.organizer),
               _DetailField(
                 label: l.calendar,
                 value: _calendarName(calendars, todo.calendarId, l),
                 icon: Icons.folder_outlined,
-                onTap: () => _pickCalendar(context, ref),
+                onTap: scopeThis
+                    ? () => _showSnack(
+                        context,
+                        l.seriesFieldLockedFor(l.calendar),
+                      )
+                    : () => _pickCalendar(context, ref),
               ),
               // SPEC §11.3: all four priority levels are direct controls, never
               // a chevron that opens a sheet which only looks clickable.
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+              // detail.js draws this as a `.field` row — `I('alert', 12)
+              // 优先级` at the left, `.fv.prio-inline` (26px segments, 10px
+              // padding) right-aligned — with the field's bottom hairline.
+              // On an occurrence the segments are disabled (`scopeThis`).
+              Container(
+                constraints: BoxConstraints(
+                  minHeight: MediaQuery.sizeOf(context).width <
+                          R9Size.desktopBreakpoint
+                      ? 52
+                      : 48,
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: ds.lineSoft)),
+                ),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final label = Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.flag_outlined, size: 15, color: ds.muted),
-                        const SizedBox(width: 8),
+                        // `.field .fk` leads with the `alert` triangle.
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 12,
+                          color: ds.faint,
+                        ),
+                        const SizedBox(width: 6),
                         Text(
                           l.priority,
-                          style: R9Type.body.copyWith(color: ds.ink2),
+                          style: R9Type.fieldLabel.copyWith(color: ds.muted),
                         ),
                       ],
                     );
                     final segmented = R9Segmented<int>(
                       value: todo.priority,
+                      inline: true,
+                      disabled: scopeThis,
                       onChanged: (value) => _setPriority(context, ref, value),
                       options: [
                         R9SegmentedOption(0, l.priorityNone),
@@ -491,44 +648,85 @@ class _TodoDetailBody extends ConsumerWidget {
                         R9SegmentedOption(3, l.priorityHigh),
                       ],
                     );
-                    // A narrow desktop detail pane (search, split view) cannot
-                    // fit the label and four segments on one line.
-                    if (constraints.maxWidth < 420) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [label, const SizedBox(height: 6), segmented],
+                    // A narrow phone pane cannot fit the label and four
+                    // segments on one line; it stacks them, left-aligned.
+                    if (mobile && constraints.maxWidth < 330) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            label,
+                            const SizedBox(height: 6),
+                            segmented,
+                          ],
+                        ),
                       );
                     }
                     return Row(
-                      children: [label, const Spacer(), segmented],
+                      children: [
+                        label,
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            // A 400px pane with wide labels (English, or the
+                            // square-glyph test font) can outgrow the row;
+                            // scaling the track down keeps the prototype's
+                            // inline anatomy instead of overflowing.
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: segmented,
+                            ),
+                          ),
+                        ),
+                      ],
                     );
                   },
                 ),
               ),
-              _TagsSection(
+              R9SectionHead(
+                label: l.tags,
+                topPadding: 10,
+                action: R9TextAction(
+                  label: l.tagHeadAction(tags.isNotEmpty),
+                  onPressed: scopeThis
+                      ? () => _showSnack(
+                          context,
+                          l.seriesFieldLockedFor(l.tags),
+                        )
+                      : () => _editTags(context, ref, tags),
+                ),
+              ),
+              _TagsRow(
                 tags: tags,
                 l: l,
-                onAdd: () => _editTags(context, ref, tags),
-                onRemove: (tag) => _removeTag(context, ref, tag),
+                mobile: mobile,
+                onRemove: scopeThis ? null : (tag) => _removeTag(context, ref, tag),
               ),
               // The prototype lists every plan segment with its own cancel;
               // a count alone left users unable to release a slot they no
-              // longer meant to hold.
+              // longer meant to hold. Its head action is a bare text link:
+              // `新增` once a block exists, `+ 安排时间` while the list is empty.
               R9SectionHead(
                 label: l.planExecution,
+                // detail.js `.section-h .ct` on an occurrence: `仅 12/6 这一次`.
+                count: scopeThis && occurrenceDate != null
+                    ? l.planHeadOccurrence(l.monthDayShort(occurrenceDate))
+                    : null,
                 action: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    R9Button(
+                    // 建议时间 is a product addition (the prototype has no free
+                    // slot search); it stays a quiet text link beside 新增.
+                    R9TextAction(
                       label: l.suggestTimes,
-                      small: true,
-                      variant: R9ButtonVariant.ghost,
                       onPressed: () => _suggestPlan(context, ref),
                     ),
-                    const SizedBox(width: 4),
-                    R9Button(
-                      label: l.addPlan,
-                      small: true,
+                    const SizedBox(width: 10),
+                    R9TextAction(
+                      label: l.planHeadAction(plans.isNotEmpty),
                       onPressed: () => _arrange(context, ref, due: due),
                     ),
                   ],
@@ -537,11 +735,16 @@ class _TodoDetailBody extends ConsumerWidget {
               _PlansSection(
                 plans: plans,
                 l: l,
+                emptyHint: scopeThis ? l.noPlansThisOccurrence : null,
                 onEdit: (plan) => _reschedulePlan(context, ref, plan),
                 onCancel: (plan) => _cancelPlan(context, ref, plan),
               ),
               // detail.js order: 计划执行 → 内容 → 子任务 → 附件.
-              R9SectionHead(label: l.content),
+              R9SectionHead(
+                label: l.content,
+                // detail.js `.section-h .ct` on an occurrence: `整个系列`.
+                count: scopeThis ? l.seriesContentCount : null,
+              ),
               _NotesBox(
                 notes: todo.description,
                 placeholder: l.notesHint,
@@ -549,36 +752,51 @@ class _TodoDetailBody extends ConsumerWidget {
                 onTap: () => _editNotes(context, ref, todo.description),
               ),
               // Subtasks are real to-dos with a parent; the prototype draws
-              // them below 内容.
+              // them below 内容 with the count in the head (`.section-h .ct`)
+              // and a bare text action.
               R9SectionHead(
                 label: l.subtasks,
+                // detail.js `.section-h .ct`: `0/1` beside the head, not a
+                // separate progress line above the rows.
+                count: subtasks.isEmpty
+                    ? null
+                    : l.subtaskHeadCount(
+                        subtasks.where(r9TodoDone).length,
+                        subtasks.length,
+                      ),
                 action: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (ref.watch(aiConfigProvider).valueOrNull != null) ...[
-                      R9Button(
+                      R9TextAction(
                         label: l.aiBreakdown,
-                        small: true,
-                        variant: R9ButtonVariant.ghost,
                         onPressed: () => _aiBreakdown(context, ref),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 10),
                     ],
-                    R9Button(
+                    R9TextAction(
                       label: l.addSubtask,
-                      small: true,
                       onPressed: () => _addSubtask(context, ref, todo),
                     ),
                   ],
                 ),
               ),
-              _SubtasksSection(parent: todo, l: l),
+              _SubtasksSection(
+                parent: todo,
+                l: l,
+                calendars: calendars,
+              ),
               R9SectionHead(
                 label: l.attachments,
-                action: R9Button(
-                  label: l.add,
-                  small: true,
-                  onPressed: () => _addAttachment(context, ref),
+                action: R9TextAction(
+                  label: l.attachHeadAction,
+                  icon: Icons.add,
+                  onPressed: scopeThis
+                      ? () => _showSnack(
+                          context,
+                          l.seriesFieldLockedFor(l.attachments),
+                        )
+                      : () => _addAttachment(context, ref),
                 ),
               ),
               _AttachmentSection(
@@ -586,8 +804,10 @@ class _TodoDetailBody extends ConsumerWidget {
                 l: l,
                 onOpen: (attachment) =>
                     openR9Attachment(context, ref, attachment),
-                onRemove: (attachment) =>
-                    _removeAttachment(context, ref, attachment),
+                onRemove: scopeThis
+                    ? null
+                    : (attachment) =>
+                          _removeAttachment(context, ref, attachment),
               ),
               const SizedBox(height: 18),
               Text(
@@ -601,16 +821,38 @@ class _TodoDetailBody extends ConsumerWidget {
             ],
           ),
         ),
+        // detail.js keeps the scope note outside `.dp-body`, between the
+        // scroll area and `.dp-foot`: a pinned `.dp-note` strip, so the scope
+        // reminder stays visible no matter how far the body is scrolled. Only
+        // the occurrence carries one — the series entry's own fields already
+        // say what they are.
+        if (occurrenceId != null)
+          _DetailNoteBar(
+            text: l.thisOccurrenceCompletionNote,
+            action: l.switchToSeries,
+            onAction: () =>
+                ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
+          ),
         _TodoDetailFooter(
           done: done,
           mobile: mobile,
+          // detail.js U122: the series entry has no single completion state —
+          // its primary is a neutral 选择实例 that then acts on the chosen
+          // occurrence; only a concrete occurrence shows 完成 / 取消完成.
+          seriesEntry: recurring && occurrenceId == null,
           onToggle: () => _toggle(context, ref, done),
+          onPickOccurrence: () => _pickOccurrenceToComplete(context, ref),
           onArrange: () => _arrange(context, ref, due: due),
           onEdit: () => _edit(context, ref),
           onTrash: () => _delete(context, ref),
           onViewSeries: occurrenceId == null
               ? null
               : () => ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
+          // detail.js `.dp-foot .scope` uses the short day: `完成只作用于 12/6`.
+          scopeNote:
+              occurrenceId == null || occurrenceDate == null
+              ? null
+              : l.completionOnlyThis(l.monthDayShort(occurrenceDate)),
           strings: l,
         ),
       ],
@@ -827,6 +1069,23 @@ class _TodoDetailBody extends ConsumerWidget {
     );
   }
 
+  /// detail.js `pickOccurrence(..., mode: 'complete')`: the series footer's
+  /// 选择实例 asks which date to complete, then completes exactly that one.
+  Future<void> _pickOccurrenceToComplete(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final selected = await showR9OccurrencePicker(context, ref, todo: todo);
+    if (selected == null || !context.mounted) return;
+    await toggleTodoCompletion(
+      context,
+      ref,
+      todo: todo,
+      completed: true,
+      occurrenceId: selected.occurrenceId,
+    );
+  }
+
   Future<void> _arrange(
     BuildContext context,
     WidgetRef ref, {
@@ -995,11 +1254,7 @@ class _TodoDetailBody extends ConsumerWidget {
     }
     String? occurrence;
     if (r9TodoRecurring(todo)) {
-      final selected = await showR9OccurrencePicker(
-        context,
-        ref,
-        todo: todo,
-      );
+      final selected = await showR9OccurrencePicker(context, ref, todo: todo);
       if (selected == null || !context.mounted) return;
       occurrence = selected.occurrenceId;
     }
@@ -1247,25 +1502,40 @@ class _TodoDetailFooter extends StatelessWidget {
     required this.done,
     required this.mobile,
     required this.onToggle,
+    required this.onPickOccurrence,
     required this.onArrange,
     required this.onEdit,
     required this.onTrash,
     required this.onViewSeries,
     required this.strings,
+    this.seriesEntry = false,
+    this.scopeNote,
   });
 
   final bool done;
   final bool mobile;
+
+  /// True on a recurring series opened from its list entry: the primary asks
+  /// which instance to complete instead of claiming a series-wide state.
+  final bool seriesEntry;
   final VoidCallback onToggle;
+  final VoidCallback onPickOccurrence;
   final VoidCallback onArrange;
   final VoidCallback onEdit;
   final VoidCallback onTrash;
   final VoidCallback? onViewSeries;
   final R9EditorStrings strings;
 
+  /// detail.js `.dp-foot .scope`: on an occurrence, `完成只作用于 12/7`.
+  final String? scopeNote;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
+    // `.m-scroll>.dp-foot .btn` is 44px on the phone; `.dp-foot .btn` stays
+    // 32px on desktop. The prototype's 完成 / 取消完成 is a plain label (the
+    // footer already says what the primary does — no check glyph).
+    final height = mobile ? 44.0 : 32.0;
     return Container(
       padding: EdgeInsets.fromLTRB(16, 10, 12, mobile ? 12 : 10),
       decoration: BoxDecoration(
@@ -1275,18 +1545,40 @@ class _TodoDetailFooter extends StatelessWidget {
       child: Row(
         children: [
           R9Button(
-            label: done ? strings.markIncomplete : strings.markComplete,
+            // detail.js U122: a series entry's primary is a neutral
+            // `选择实例`, not a 完成 that cannot apply to the whole series.
+            label: seriesEntry
+                ? strings.chooseOccurrence
+                : (done ? strings.markIncomplete : strings.markComplete),
             variant: R9ButtonVariant.primary,
-            icon: done ? Icons.undo : Icons.check,
-            onPressed: onToggle,
+            height: height,
+            onPressed: seriesEntry ? onPickOccurrence : onToggle,
           ),
           const SizedBox(width: 8),
           R9Button(
             label: strings.arrange,
             icon: Icons.check_box_outlined,
+            height: height,
             onPressed: onArrange,
           ),
           const Spacer(),
+          if (scopeNote != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              // base.css `.scope`: a 10.5px muted pill with a hairline border.
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: ds.surface,
+                  border: Border.all(color: ds.line),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  scopeNote!,
+                  style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.muted),
+                ),
+              ),
+            ),
           PopupMenuButton<String>(
             tooltip: strings.moreActions,
             icon: Icon(Icons.more_horiz, size: 18, color: ds.muted),
@@ -1302,10 +1594,7 @@ class _TodoDetailFooter extends StatelessWidget {
             },
             itemBuilder: (context) => [
               if (onViewSeries != null)
-                PopupMenuItem(
-                  value: 'series',
-                  child: Text(strings.viewSeries),
-                ),
+                PopupMenuItem(value: 'series', child: Text(strings.viewSeries)),
               PopupMenuItem(value: 'edit', child: Text(strings.edit)),
               PopupMenuItem(value: 'trash', child: Text(strings.moveToTrash)),
             ],
@@ -1329,6 +1618,7 @@ class _EventDetailFooter extends StatelessWidget {
     required this.onEditMore,
     required this.onViewSeries,
     required this.strings,
+    this.scopeNote,
   });
 
   final bool mobile;
@@ -1341,6 +1631,10 @@ class _EventDetailFooter extends StatelessWidget {
   final VoidCallback? onViewSeries;
   final R9EditorStrings strings;
 
+  /// detail.js `.dp-foot .scope`: the instance's real span, always shown —
+  /// `12 月 6 日 – 12 月 9 日 · 全天`.
+  final String? scopeNote;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
@@ -1352,18 +1646,38 @@ class _EventDetailFooter extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (onChangeTime != null)
+          // detail.js keeps 改时间 in the footer on an occurrence but disables
+          // it — time belongs to the series.
+          R9Button(
+            label: strings.changeTime,
+            icon: Icons.event_outlined,
+            // `.m-scroll>.dp-foot .btn` lifts the phone action to 44px.
+            height: mobile ? 44 : null,
+            onPressed: onChangeTime,
+          ),
+          if (isOccurrence && onDeleteOccurrence != null) ...[
+            const SizedBox(width: 8),
             R9Button(
-              label: strings.changeTime,
-              icon: Icons.event_outlined,
-              onPressed: onChangeTime,
-            )
-          else
-            Text(
-              strings.thisOccurrence,
-              style: R9Type.meta.copyWith(color: ds.muted),
+              label: strings.deleteThisOccurrence,
+              height: mobile ? 44 : null,
+              onPressed: onDeleteOccurrence,
             ),
+          ],
           const Spacer(),
+          if (scopeNote != null)
+            // base.css `.scope`: a 10.5px muted pill with a hairline border.
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: ds.surface,
+                border: Border.all(color: ds.line),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                scopeNote!,
+                style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.muted),
+              ),
+            ),
           PopupMenuButton<String>(
             tooltip: strings.moreActions,
             icon: Icon(Icons.more_horiz, size: 18, color: ds.muted),
@@ -1483,8 +1797,19 @@ class _EventDetailBody extends ConsumerWidget {
     return Column(
       children: [
         _DetailHeader(
-          label: isOccurrence ? '${l.event} · ${l.thisOccurrence}' : l.event,
+          label: !recurring
+              ? l.event
+              : isOccurrence
+              ? '${l.event} · ${l.thisOccurrence}'
+              : '${l.event} · ${l.series}',
           kindLabel: l.event,
+          // detail.js scopeBadge: `系列` on the series entry, `本次 · 12/6` on
+          // one occurrence.
+          badge: !recurring
+              ? null
+              : (isOccurrence
+                    ? l.occurrenceBadgeShort(l.monthDayShort(start))
+                    : l.seriesShort),
           mobile: mobile,
           onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
           onEdit: () {},
@@ -1502,69 +1827,112 @@ class _EventDetailBody extends ConsumerWidget {
               20,
             ),
             children: [
-              Row(
-                children: [
-                  R9Dot(color: color, size: 9),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: InkWell(
-                      onTap: isOccurrence
-                          ? null
-                          : () => _rename(context, ref, event.title),
-                      borderRadius: BorderRadius.circular(R9Size.r3),
-                      child: Text(
-                        event.title,
-                        style:
-                            (mobile
-                                    ? R9Type.detailTitleMobile
-                                    : R9Type.detailTitle)
-                                .copyWith(color: ds.ink),
+              // detail.js `.dp-title{padding-top:14px}`: the event title sits
+              // on its own line, led by a 9px calendar-colour dot (the
+              // prototype paints `.dp-title textarea` without a dot, but the
+              // event needs its calendar identity at the top; the dot is the
+              // same `.sw` mark the calendar row uses).
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 9),
+                      child: R9Dot(color: color, size: 9),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: InkWell(
+                        onTap: isOccurrence
+                            ? null
+                            : () => _rename(context, ref, event.title),
+                        borderRadius: BorderRadius.circular(R9Size.r3),
+                        child: Text(
+                          event.title,
+                          style:
+                              (mobile
+                                      ? R9Type.detailTitleMobile
+                                      : R9Type.detailTitle)
+                                  .copyWith(color: ds.ink),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                    // detail.js `.lockhint` on an occurrence: `本次只读`.
+                    if (isOccurrence)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 18, left: 8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: ds.line),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.lock_outline,
+                                size: 9,
+                                color: ds.faint,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                l.occurrenceReadOnly,
+                                style: R9Type.micro.copyWith(
+                                  fontSize: 10,
+                                  color: ds.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  R9Chip(
-                    label: _calendarName(calendars, event.calendarId, l),
-                    leading: R9Dot(color: color, size: 6),
+              // `.dp-sub`: the relative day and duration — `今天 · 1 小时 30
+              // 分钟`; indented 32px on desktop (`.padl0` drops it on the
+              // phone). The prototype has no chip row here: the series state
+              // lives in the head badge and the 时间 section's scopeline, and
+              // calendar / all-day / location each have their own field.
+              Padding(
+                padding: EdgeInsets.only(top: 6, left: mobile ? 0 : 32),
+                child: Text(
+                  l.detailSubEvent(
+                    start,
+                    today,
+                    event.isAllDay
+                        ? l.allDay
+                        : r9DurationText(start, end),
                   ),
-                  if (event.isAllDay) R9Chip(label: l.allDay),
-                  if (recurring)
-                    R9Chip(
-                      label: l.repeatSummary(event.rrule),
-                      icon: Icons.repeat,
-                    ),
-                  if (isOccurrence)
-                    R9Chip(
-                      label: l.occurrenceBadge(l.monthDay(start)),
-                      soft: true,
-                    ),
-                  if (event.location != null && event.location!.isNotEmpty)
-                    R9Chip(label: event.location!, icon: Icons.place_outlined),
-                ],
+                  style: R9Type.meta.copyWith(fontSize: 11.5, color: ds.muted),
+                ),
               ),
-              if (isOccurrence) ...[
-                const SizedBox(height: 12),
-                _InfoNote(l.eventOccurrenceNote),
-              ] else if (recurring) ...[
-                const SizedBox(height: 12),
-                _InfoNote(l.eventSeriesNote),
-              ],
               R9SectionHead(label: l.timeSection),
+              // detail.js `.scopeline`: the repeat rule leads 时间, and an
+              // occurrence adds `本次日期 12 月 6 日` after it.
+              if (recurring)
+                _ScopeLine(
+                  badge: l.repeatSummary(event.rrule),
+                  text: isOccurrence ? l.occurrenceDateLine(l.monthDay(start)) : null,
+                ),
               // SPEC §12.4: the same Event Time Picker used by the composer —
               // never a Material DatePicker followed by a second TimePicker.
+              // detail.js disables both fields on an occurrence: time belongs
+              // to the series.
               _DetailField(
                 label: l.start,
                 value: event.isAllDay
                     ? l.monthDay(start)
                     : '${l.monthDay(start)} ${l.clock(start)}',
                 icon: Icons.event_outlined,
-                onTap: isOccurrence ? null : () => _changeTime(context, ref),
+                onTap: isOccurrence
+                    ? () => _showSnack(context, l.seriesFieldLocked)
+                    : () => _changeTime(context, ref),
               ),
               _DetailField(
                 label: l.end,
@@ -1572,23 +1940,37 @@ class _EventDetailBody extends ConsumerWidget {
                     ? l.monthDay(end)
                     : '${l.monthDay(end)} ${l.clock(end)}',
                 icon: Icons.schedule,
-                onTap: isOccurrence ? null : () => _changeTime(context, ref),
+                onTap: isOccurrence
+                    ? () => _showSnack(context, l.seriesFieldLocked)
+                    : () => _changeTime(context, ref),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+              // detail.js `.field` with `I('sun', 12) 全天` and a `.sw`
+              // switch at the right edge — the same 48px row as the fields
+              // above it, not a separate padded block.
+              Container(
+                constraints: BoxConstraints(
+                  minHeight: MediaQuery.sizeOf(context).width <
+                          R9Size.desktopBreakpoint
+                      ? 52
+                      : 48,
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: ds.lineSoft)),
+                ),
                 child: Row(
                   children: [
-                    Icon(Icons.wb_sunny_outlined, size: 15, color: ds.muted),
-                    const SizedBox(width: 8),
+                    Icon(Icons.wb_sunny_outlined, size: 12, color: ds.faint),
+                    const SizedBox(width: 6),
                     Text(
                       l.allDay,
-                      style: R9Type.body.copyWith(color: ds.ink2),
+                      style: R9Type.fieldLabel.copyWith(color: ds.muted),
                     ),
                     const Spacer(),
-                    Switch(
+                    R9Switch(
                       value: event.isAllDay,
                       onChanged: isOccurrence
-                          ? null
+                          ? (_) => _showSnack(context, l.seriesFieldLocked)
                           : (value) => _setAllDay(context, ref, value),
                     ),
                   ],
@@ -1599,7 +1981,9 @@ class _EventDetailBody extends ConsumerWidget {
                 value: recurring ? l.repeatSummary(event.rrule) : l.repeatNever,
                 icon: Icons.repeat,
                 mutedValue: !recurring,
-                onTap: isOccurrence ? null : () => _edit(context, ref),
+                onTap: isOccurrence
+                    ? () => _showSnack(context, l.seriesFieldLocked)
+                    : () => _edit(context, ref),
               ),
               _DetailField(
                 label: l.reminders,
@@ -1608,6 +1992,8 @@ class _EventDetailBody extends ConsumerWidget {
                     : _reminderLine(l, reminders, today),
                 icon: Icons.notifications_none,
                 mutedValue: reminders.isEmpty,
+                // detail.js keeps the reminder editor reachable on an occurrence
+                // (reminders hang on the series; the editor states that).
                 onTap: () => _edit(context, ref),
               ),
               R9SectionHead(label: l.organizer),
@@ -1615,7 +2001,7 @@ class _EventDetailBody extends ConsumerWidget {
                 label: l.calendar,
                 value: _calendarName(calendars, event.calendarId, l),
                 icon: Icons.folder_outlined,
-                onTap: () => _pickCalendar(context, ref),
+                onTap: isOccurrence ? null : () => _pickCalendar(context, ref),
               ),
               _DetailField(
                 label: l.location,
@@ -1625,28 +2011,44 @@ class _EventDetailBody extends ConsumerWidget {
                 icon: Icons.place_outlined,
                 mutedValue: event.location == null || event.location!.isEmpty,
                 onTap: isOccurrence
-                    ? null
+                    ? () => _showSnack(context, l.seriesFieldLocked)
                     : () => _editLocation(context, ref, event.location),
               ),
-              _TagsSection(
+              R9SectionHead(
+                label: l.tags,
+                topPadding: 10,
+                action: R9TextAction(
+                  label: l.tagHeadAction(tags.isNotEmpty),
+                  onPressed: isOccurrence
+                      ? () => _showSnack(context, l.seriesFieldLocked)
+                      : () => _editTags(context, ref, tags),
+                ),
+              ),
+              _TagsRow(
                 tags: tags,
                 l: l,
-                onAdd: () => _editTags(context, ref, tags),
-                onRemove: (tag) => _removeTag(context, ref, tag),
+                mobile: mobile,
+                onRemove: isOccurrence
+                    ? null
+                    : (tag) => _removeTag(context, ref, tag),
               ),
               R9SectionHead(label: l.content),
               _NotesBox(
                 notes: event.description,
                 placeholder: l.notesHint,
                 enabled: !isOccurrence,
-                onTap: () => _editNotes(context, ref, event.description),
+                onTap: () => isOccurrence
+                    ? _showSnack(context, l.seriesFieldLocked)
+                    : _editNotes(context, ref, event.description),
               ),
               R9SectionHead(
                 label: l.attachments,
-                action: R9Button(
-                  label: l.add,
-                  small: true,
-                  onPressed: () => _edit(context, ref),
+                action: R9TextAction(
+                  label: l.attachHeadAction,
+                  icon: Icons.add,
+                  onPressed: isOccurrence
+                      ? () => _showSnack(context, l.seriesFieldLocked)
+                      : () => _edit(context, ref),
                 ),
               ),
               _AttachmentSection(
@@ -1654,29 +2056,56 @@ class _EventDetailBody extends ConsumerWidget {
                 l: l,
                 onOpen: (attachment) =>
                     openR9Attachment(context, ref, attachment),
-                onRemove: (attachment) =>
-                    _removeAttachment(context, ref, attachment),
+                onRemove: isOccurrence
+                    ? null
+                    : (attachment) =>
+                          _removeAttachment(context, ref, attachment),
               ),
               const SizedBox(height: 8),
             ],
           ),
         ),
+        // detail.js `note + foot`: the series/occurrence note is a pinned
+        // `.dp-note` strip above the footer, not part of the scrolling body.
+        // Its link toggles scope (`data-series`), remembering the instance
+        // last viewed so 回到本次 lands on the same date.
+        if (isOccurrence)
+          _DetailNoteBar(
+            text: l.eventOccurrenceNote,
+            // detail.js: both event notes use the warm `.dp-note` strip
+            // (only the todo occurrence note is `.info`).
+            tone: _DetailNoteTone.warn,
+            action: l.switchToSeriesSettings,
+            onAction: () => ref
+                .read(r9WorkspaceProvider.notifier)
+                .toggleEventSeries(event.drifId),
+          )
+        else if (recurring)
+          _DetailNoteBar(
+            text: l.eventSeriesNote,
+            tone: _DetailNoteTone.warn,
+            action: l.backToOccurrence,
+            onAction: () => ref
+                .read(r9WorkspaceProvider.notifier)
+                .toggleEventSeries(event.drifId, fallbackOccurrence: start),
+          ),
         _EventDetailFooter(
           mobile: mobile,
           recurring: recurring,
           isOccurrence: isOccurrence,
-          onChangeTime: isOccurrence
-              ? null
-              : () => _changeTime(context, ref),
+          // detail.js `.dp-foot .scope`: the instance's real span, always
+          // visible — `12 月 6 日 – 12 月 9 日 · 全天`.
+          scopeNote: l.eventFootScope(start, end, event.isAllDay),
+          onChangeTime: isOccurrence ? null : () => _changeTime(context, ref),
           onDeleteOccurrence: isOccurrence
               ? () => _deleteOccurrence(context, ref, start)
               : null,
           onDeleteSeries: () => _deleteSeries(context, ref),
           onEditMore: () => _edit(context, ref),
           onViewSeries: isOccurrence
-              ? () => ref.read(r9WorkspaceProvider.notifier).openEvent(
-                  event.drifId,
-                )
+              ? () => ref
+                    .read(r9WorkspaceProvider.notifier)
+                    .toggleEventSeries(event.drifId)
               : null,
           strings: l,
         ),
@@ -1796,9 +2225,7 @@ class _EventDetailBody extends ConsumerWidget {
     await _writeEvent(
       context,
       ref,
-      EventsCompanion(
-        location: Value(location.isEmpty ? null : location),
-      ),
+      EventsCompanion(location: Value(location.isEmpty ? null : location)),
     );
   }
 
@@ -1833,11 +2260,7 @@ class _EventDetailBody extends ConsumerWidget {
     if (!context.mounted || picked == null || picked == event.calendarId) {
       return;
     }
-    await _writeEvent(
-      context,
-      ref,
-      EventsCompanion(calendarId: Value(picked)),
-    );
+    await _writeEvent(context, ref, EventsCompanion(calendarId: Value(picked)));
   }
 
   Future<void> _editTags(
@@ -1856,10 +2279,7 @@ class _EventDetailBody extends ConsumerWidget {
         );
       }
       for (final id in picked.difference(initial)) {
-        await ref.read(addTagToEventProvider)(
-          eventId: event.drifId,
-          tagId: id,
-        );
+        await ref.read(addTagToEventProvider)(eventId: event.drifId, tagId: id);
       }
     } catch (error) {
       debugPrint('r9 event detail: tags failed: $error');
@@ -1964,6 +2384,8 @@ class _DetailField extends StatelessWidget {
     this.onTap,
     this.valueColor,
     this.mutedValue = false,
+    this.valueTag,
+    this.valueTagColor,
   });
 
   final String label;
@@ -1972,6 +2394,8 @@ class _DetailField extends StatelessWidget {
   final VoidCallback? onTap;
   final Color? valueColor;
   final bool mutedValue;
+  final String? valueTag;
+  final Color? valueTagColor;
 
   @override
   Widget build(BuildContext context) {
@@ -1983,6 +2407,11 @@ class _DetailField extends StatelessWidget {
       onTap: onTap,
       valueColor: valueColor,
       mutedValue: mutedValue,
+      valueTag: valueTag,
+      valueTagColor: valueTagColor,
+      // `.m-scroll>.dp-body .field{min-height:52px}`.
+      minHeight:
+          MediaQuery.sizeOf(context).width < R9Size.desktopBreakpoint ? 52 : 48,
       trailing: onTap == null
           ? null
           : Icon(Icons.chevron_right, size: 14, color: ds.faint),
@@ -1990,29 +2419,135 @@ class _DetailField extends StatelessWidget {
   }
 }
 
-class _InfoNote extends StatelessWidget {
-  const _InfoNote(this.text);
+/// `base.css .scopeline`: `display:flex; align-items:center; gap:8px;
+/// margin:4px 0 10px; font-size:11.5px; color:var(--muted)` — the series
+/// repeat rule under 时间, led by the same quiet `.badge.series` pill the head
+/// uses, not by a chip row under the title.
+class _ScopeLine extends StatelessWidget {
+  const _ScopeLine({required this.badge, this.text});
 
-  final String text;
+  final String badge;
+  final String? text;
 
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 10),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Container(
+            height: 17,
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            decoration: BoxDecoration(
+              border: Border.all(color: ds.line),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.repeat, size: 10, color: ds.faint),
+                const SizedBox(width: 3),
+                Text(
+                  badge,
+                  style: R9Type.micro.copyWith(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: ds.faint,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (text != null)
+            Text(
+              text!,
+              style: R9Type.meta.copyWith(fontSize: 11.5, color: ds.muted),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// detail.js `.dp-note`: a pinned strip between the scrolling body and the
+/// footer. `flex:none; padding:9px 16px; border-top:1px solid var(--border);
+/// font-size:11.5px; line-height:1.5`; the series variant uses the warm
+/// `--warn-soft` / `--warn` pair, the occurrence variant `.info` uses
+/// `--surf2` / `--muted`. The optional `linkbtn` switches scope.
+enum _DetailNoteTone { warn, info }
+
+class _DetailNoteBar extends StatelessWidget {
+  const _DetailNoteBar({
+    required this.text,
+    this.tone = _DetailNoteTone.info,
+    this.action,
+    this.onAction,
+  });
+
+  final String text;
+  final _DetailNoteTone tone;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    final warn = tone == _DetailNoteTone.warn;
+    final color = warn ? ds.warn : ds.muted;
     return Container(
-      padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
       decoration: BoxDecoration(
-        color: ds.surface2,
-        borderRadius: BorderRadius.circular(R9Size.r4),
+        color: warn ? ds.warnSoft : ds.surface2,
+        border: Border(top: BorderSide(color: ds.line)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline, size: 13, color: ds.muted),
-          const SizedBox(width: 7),
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Icon(Icons.repeat, size: 11, color: color),
+          ),
+          const SizedBox(width: 6),
           Expanded(
-            child: Text(
-              text,
-              style: R9Type.meta.copyWith(color: ds.muted, height: 1.55),
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: text),
+                  if (action != null && onAction != null)
+                    WidgetSpan(
+                      alignment: PlaceholderAlignment.baseline,
+                      baseline: TextBaseline.alphabetic,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: InkWell(
+                          onTap: onAction,
+                          borderRadius: BorderRadius.circular(R9Size.r3),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Text(
+                              action!,
+                              style: R9Type.meta.copyWith(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: ds.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              style: R9Type.meta.copyWith(
+                fontSize: 11.5,
+                color: color,
+                height: 1.5,
+              ),
             ),
           ),
         ],
@@ -2078,51 +2613,48 @@ class _NotesBox extends StatelessWidget {
   }
 }
 
-class _TagsSection extends StatelessWidget {
-  const _TagsSection({
+/// detail.js `.tagrow`: a bare wrap of chips, with no head of its own — the
+/// 标签 `.section-h` (label + 编辑 text action) is drawn by the body above it.
+/// On the phone `.m-scroll .chip` lifts the chips to 32px.
+class _TagsRow extends StatelessWidget {
+  const _TagsRow({
     required this.tags,
     required this.l,
-    required this.onAdd,
-    required this.onRemove,
+    required this.mobile,
+    this.onRemove,
   });
 
   final List<Tag> tags;
   final R9EditorStrings l;
-  final VoidCallback onAdd;
-  final ValueChanged<Tag> onRemove;
+  final bool mobile;
+
+  /// Null on a series occurrence: the chip still renders, but its `×` is
+  /// disabled — tags belong to the whole series (`detail.js scopeThis`).
+  final ValueChanged<Tag>? onRemove;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Text(
-              l.tags,
-              style: R9Type.fieldValue.copyWith(color: context.r9.ink2),
+    if (tags.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: _EmptyHint(l.noTags),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 2),
+      child: Wrap(
+        spacing: 5,
+        runSpacing: 5,
+        children: [
+          for (final tag in tags)
+            R9Chip(
+              label: tag.name,
+              large: mobile,
+              leading: R9Dot(color: r9ColorFromHex(tag.color), size: 6),
+              onRemove: onRemove == null ? null : () => onRemove!(tag),
             ),
-            const Spacer(),
-            R9Button(label: l.add, small: true, onPressed: onAdd),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (tags.isEmpty)
-          _EmptyHint(l.noTags)
-        else
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final tag in tags)
-                R9Chip(
-                  label: tag.name,
-                  leading: R9Dot(color: r9ColorFromHex(tag.color), size: 6),
-                  onRemove: () => onRemove(tag),
-                ),
-            ],
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -2132,23 +2664,31 @@ class _AttachmentSection extends StatelessWidget {
     required this.attachments,
     required this.l,
     required this.onOpen,
-    required this.onRemove,
+    this.onRemove,
   });
 
   final List<Attachment> attachments;
   final R9EditorStrings l;
   final ValueChanged<Attachment> onOpen;
-  final ValueChanged<Attachment> onRemove;
+
+  /// Null on a series occurrence: attachments belong to the whole series, so
+  /// the row keeps 打开 but loses its trash button (`detail.js readOnlyThis`).
+  final ValueChanged<Attachment>? onRemove;
 
   @override
   Widget build(BuildContext context) {
     if (attachments.isEmpty) return _EmptyHint(l.noAttachments);
     final ds = context.r9;
+    final mobile = MediaQuery.sizeOf(context).width < R9Size.desktopBreakpoint;
+    // `.att` pads 9px vertically; `.m-scroll .att` lifts that to 12 and the
+    // icon buttons to 40px.
+    final actionSize = mobile ? 40.0 : 32.0;
     return Column(
       children: [
         for (final attachment in attachments)
           Container(
-            constraints: const BoxConstraints(minHeight: 50),
+            constraints: BoxConstraints(minHeight: mobile ? 56 : 50),
+            padding: EdgeInsets.symmetric(vertical: mobile ? 12 : 9),
             decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: ds.lineSoft)),
             ),
@@ -2195,15 +2735,18 @@ class _AttachmentSection extends StatelessWidget {
                 R9IconButton(
                   icon: Icons.open_in_new,
                   iconSize: 15,
+                  size: actionSize,
                   tooltip: l.openAttachment,
                   onPressed: () => onOpen(attachment),
                 ),
-                R9IconButton(
-                  icon: Icons.delete_outline,
-                  iconSize: 15,
-                  tooltip: l.removeAttachment,
-                  onPressed: () => onRemove(attachment),
-                ),
+                if (onRemove != null)
+                  R9IconButton(
+                    icon: Icons.delete_outline,
+                    iconSize: 15,
+                    size: actionSize,
+                    tooltip: l.removeAttachment,
+                    onPressed: () => onRemove!(attachment),
+                  ),
               ],
             ),
           ),
@@ -2232,6 +2775,23 @@ TaskInstanceState? _stateForOccurrence(
     return state;
   }
   return null;
+}
+
+/// Reads the nominal day (and clock, when the id carries one) out of a
+/// canonical occurrence id: `v2:DATE:2026-12-06`,
+/// `v1:DT:2026-12-06T21:00:00@Asia/Shanghai`, or the legacy
+/// `v1:DATE:2026-12-06@Asia/Shanghai`. Returns null for anything malformed so
+/// callers fall back to the series values instead of printing a raw id.
+DateTime? _occurrenceDateFromId(String occurrenceId) {
+  final match = RegExp(
+    r'^v[12]:(?:DATE:|DT:)(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}):(\d{2}))?',
+  ).firstMatch(occurrenceId);
+  if (match == null) return null;
+  final day = DateTime.tryParse(match.group(1)!);
+  if (day == null) return null;
+  final hour = int.tryParse(match.group(2) ?? '') ?? 0;
+  final minute = int.tryParse(match.group(3) ?? '') ?? 0;
+  return DateTime(day.year, day.month, day.day, hour, minute);
 }
 
 DateTime? _occurrenceDue(Todo todo, String? occurrenceId) {
@@ -2400,6 +2960,7 @@ class _PlansSection extends StatelessWidget {
     required this.l,
     required this.onEdit,
     required this.onCancel,
+    this.emptyHint,
   });
 
   final List<TaskAllocation> plans;
@@ -2407,77 +2968,115 @@ class _PlansSection extends StatelessWidget {
   final ValueChanged<TaskAllocation> onEdit;
   final ValueChanged<TaskAllocation> onCancel;
 
+  /// detail.js gives an occurrence with no block of its own its own copy.
+  final String? emptyHint;
+
   @override
   Widget build(BuildContext context) {
-    if (plans.isEmpty) return _EmptyHint(l.noPlans);
+    if (plans.isEmpty) return _EmptyHint(emptyHint ?? l.noPlans);
     final ds = context.r9;
-    final ordered = [...plans]
-      ..sort((a, b) => a.startAt.compareTo(b.startAt));
-    return Column(
-      children: [
-        for (final plan in ordered)
-          Builder(
-            builder: (context) {
-              final start = plan.startAt.toLocal();
-              final end = plan.endAt.toLocal();
-              return Container(
-                constraints: const BoxConstraints(minHeight: 46),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: ds.lineSoft)),
-                ),
-                child: Row(
-                  children: [
-                    const SizedBox(width: 2),
-                    Icon(
-                      Icons.schedule,
-                      size: 14,
-                      color: ds.muted,
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => onEdit(plan),
-                        borderRadius: BorderRadius.circular(R9Size.r3),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            l.planRange(start, end),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: R9Type.body.copyWith(
-                              fontSize: 13,
-                              color: ds.ink2,
+    final ordered = [...plans]..sort((a, b) => a.startAt.compareTo(b.startAt));
+    // `.m-scroll .alloc-row` lifts the row to 52px on the phone.
+    final mobile = MediaQuery.sizeOf(context).width < R9Size.desktopBreakpoint;
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: ds.lineSoft)),
+      ),
+      child: Column(
+        children: [
+          for (final plan in ordered)
+            Builder(
+              builder: (context) {
+                final start = plan.startAt.toLocal();
+                final end = plan.endAt.toLocal();
+                final crossesDay = !r9SameDay(start, end);
+                // detail.js `.alloc-row`: a two-line block — the date in 12px
+                // semibold above the clock range in 10.5px muted — with the
+                // duration and a cancel at the right edge. `.alloc-list` opens
+                // with a hairline above the first row; `.m-scroll` lifts the
+                // row to 52px on the phone.
+                return Container(
+                  constraints: BoxConstraints(minHeight: mobile ? 52 : 44),
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: ds.lineSoft)),
+                  ),
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 2),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => onEdit(plan),
+                          borderRadius: BorderRadius.circular(R9Size.r3),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  l.monthDay(start),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: R9Type.button.copyWith(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: ds.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  '${l.clock(start)}–${l.clock(end)}'
+                                  '${crossesDay ? ' · ${l.monthDayShort(end)}' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: R9Type.micro.copyWith(
+                                    fontSize: 10.5,
+                                    color: ds.muted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    Text(
-                      r9DurationText(start, end),
-                      style: R9Type.micro.copyWith(color: ds.faint),
-                    ),
-                    const SizedBox(width: 2),
-                    R9IconButton(
-                      icon: Icons.close,
-                      iconSize: 14,
-                      tooltip: l.cancelPlan,
-                      onPressed: () => onCancel(plan),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-      ],
+                      const SizedBox(width: 8),
+                      Text(
+                        r9DurationText(start, end),
+                        style: R9Type.micro.copyWith(
+                          fontSize: 10.5,
+                          color: ds.muted,
+                        ),
+                      ),
+                      R9IconButton(
+                        icon: Icons.close,
+                        iconSize: 14,
+                        tooltip: l.cancelPlan,
+                        onPressed: () => onCancel(plan),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
     );
   }
 }
 
 class _SubtasksSection extends ConsumerWidget {
-  const _SubtasksSection({required this.parent, required this.l});
+  const _SubtasksSection({
+    required this.parent,
+    required this.l,
+    required this.calendars,
+  });
 
   final Todo parent;
   final R9EditorStrings l;
+  final Map<int, Calendar> calendars;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2485,20 +3084,18 @@ class _SubtasksSection extends ConsumerWidget {
     final subtasks =
         ref.watch(subtasksProvider(parent.id)).valueOrNull ?? const <Todo>[];
     if (subtasks.isEmpty) return _EmptyHint(l.noSubtasks);
-    final done = subtasks.where(r9TodoDone).length;
+    // `.sub-row{min-height:42px}` on desktop; `.m-scroll .sub-row` lifts the
+    // phone row to 48px. `.sub-row` rows carry a bottom hairline.
+    final mobile = MediaQuery.sizeOf(context).width < R9Size.desktopBreakpoint;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 2),
-          child: Text(
-            l.subtaskProgress(done, subtasks.length),
-            style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.faint),
-          ),
-        ),
         for (final subtask in subtasks)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 1),
+          Container(
+            constraints: BoxConstraints(minHeight: mobile ? 48 : 42),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: ds.lineSoft)),
+            ),
             child: Row(
               children: [
                 R9Check(
@@ -2527,13 +3124,29 @@ class _SubtasksSection extends ConsumerWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: R9Type.body.copyWith(
-                          fontSize: 13,
-                          color: r9TodoDone(subtask) ? ds.muted : ds.ink,
+                          fontSize: 12.5,
+                          color: r9TodoDone(subtask) ? ds.faint : ds.ink,
                           decoration: r9TodoDone(subtask)
                               ? TextDecoration.lineThrough
                               : null,
                         ),
                       ),
+                    ),
+                  ),
+                ),
+                // `.sub-row .w3`: a 10.5px faint meta trailing the title —
+                // `子待办 · 继承「日历」` or the repeating variant, which names
+                // its own rule (detail.js sub-row).
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    _subtaskMeta(subtask),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: R9Type.micro.copyWith(
+                      fontSize: 10.5,
+                      color: ds.faint,
                     ),
                   ),
                 ),
@@ -2546,8 +3159,30 @@ class _SubtasksSection extends ConsumerWidget {
               ],
             ),
           ),
+        // detail.js `.ok-note` after the list: what a subtask does and does not
+        // inherit from its parent.
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Text(
+            l.subtaskInheritNote,
+            style: R9Type.meta.copyWith(
+              fontSize: 11,
+              height: 1.6,
+              color: ds.muted,
+            ),
+          ),
+        ),
       ],
     );
+  }
+
+  String _subtaskMeta(Todo subtask) {
+    final calendar = _calendarName(calendars, subtask.calendarId, l);
+    final rule = subtask.recurrenceRule ?? subtask.rrule;
+    if (rule != null && rule.isNotEmpty) {
+      return l.subtaskMetaRepeating(r9RepeatLabel(rule), calendar);
+    }
+    return l.subtaskMeta(calendar);
   }
 }
 
@@ -2610,7 +3245,6 @@ class _SubtaskDialogState extends State<_SubtaskDialog> {
     );
   }
 }
-
 
 Future<String?> _textInputDialog(
   BuildContext context, {

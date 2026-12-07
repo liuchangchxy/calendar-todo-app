@@ -1,3 +1,4 @@
+import 'package:dayspark/l10n/r9_editor_strings.dart';
 import 'package:dayspark/l10n/r9_locale.dart';
 import 'package:dayspark/l10n/r9_strings.dart';
 import 'package:dayspark/ui/r9/format.dart';
@@ -48,6 +49,34 @@ void main() {
       'Weekly · Mon, Wed · 8 times',
     );
     expect(r9PriorityLabel(3), 'High');
+  });
+
+  test('event footer scope names the span and never prints a bool', () {
+    final strings = R9EditorStrings.language('zh');
+    expect(
+      strings.eventFootScope(
+        DateTime(2026, 12, 4),
+        DateTime(2026, 12, 7),
+        true,
+      ),
+      '12 月 4 日 – 12 月 7 日 · 全天',
+    );
+    expect(
+      strings.eventFootScope(
+        DateTime(2026, 12, 7, 10),
+        DateTime(2026, 12, 7, 11),
+        false,
+      ),
+      '12 月 7 日 10:00–11:00',
+    );
+    expect(
+      R9EditorStrings.language('en').eventFootScope(
+        DateTime(2026, 12, 4),
+        DateTime(2026, 12, 7),
+        true,
+      ),
+      'Dec 4 – Dec 7 · All day',
+    );
   });
 
   test('duration and deadline text localize as a unit', () {

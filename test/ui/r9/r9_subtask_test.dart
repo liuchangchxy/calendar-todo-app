@@ -25,6 +25,12 @@ void main() {
       await tester.drag(find.text('内容').first, const Offset(0, -220));
       await tester.pumpAndSettle();
     }
+    // The detail keeps a fixed footer; a row that exists but sits beneath it
+    // cannot receive the tap. Scroll it fully into view.
+    if (target.evaluate().isNotEmpty) {
+      await tester.ensureVisible(target.first);
+      await tester.pumpAndSettle();
+    }
   }
 
   r9TestWidgets('a subtask can be added and lands under its parent', (
@@ -51,7 +57,8 @@ void main() {
     expect(subtasks.single.summary, '查资料');
     await scrollDetailTo(tester, find.text('查资料'));
     expect(find.text('查资料'), findsOneWidget);
-    expect(find.text('0/1 已完成'), findsOneWidget);
+    // detail.js `.section-h .ct`: the head carries the bare `done/total`.
+    expect(find.text('0/1'), findsOneWidget);
   });
 
   r9TestWidgets('a subtask completes and deletes with undo', (tester) async {
