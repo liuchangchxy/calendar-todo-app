@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Value;
-import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -1754,36 +1753,19 @@ class _CalendarModel {
             // A completed or skipped instance is not a pending deadline; the
             // calendar must read the same sparse state Today does.
             final state = stateFor(todo, occurrence.occurrenceId);
-            if (state?.status == 'completed' || state?.status == 'skipped') {
-              continue;
-            }
-            final nominal = occurrence.nominalAnchor;
-            if (nominal is LocalDate) {
-              // DATE recurrence has no instant; its real day is the nominal
-              // civil date. Skipping it dropped every date-only series.
-              add(
-                DateTime(nominal.year, nominal.month, nominal.day),
-                _DueItem(
-                  todo: todo,
-                  occurrenceId: occurrence.occurrenceId,
-                  at: DateTime(nominal.year, nominal.month, nominal.day),
-                  hasTime: false,
-                ),
-              );
-              continue;
-            }
-            final instant = occurrence.resolvedStartInstant;
-            if (instant == null) continue;
-            final local = instant.toLocal();
-            // The instance carries its own instant. Rebuilding a clock from
-            // the series' original hour would break a zone or DST change.
+            if (r9InstanceSettled(state)) continue;
+            // The instance owns both its day and its nominal type. Rebuilding
+            // either from the series (`todo.dueDate`, `dueHasTime`) loses a
+            // DATE series and shifts a DATE-TIME series across zones.
+            final at = r9OccurrenceDue(occurrence);
+            if (at == null) continue;
             add(
-              local,
+              at,
               _DueItem(
                 todo: todo,
                 occurrenceId: occurrence.occurrenceId,
-                at: hasTime ? local : r9Day(local),
-                hasTime: hasTime,
+                at: at,
+                hasTime: r9OccurrenceHasTime(occurrence),
               ),
             );
           }

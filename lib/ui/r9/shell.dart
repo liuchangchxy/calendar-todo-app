@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,9 +8,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/providers/account_provider.dart';
 import '../../domain/providers/calendar_view_provider.dart';
+import '../../domain/providers/database_provider.dart';
 import '../../domain/providers/feature_flags_provider.dart';
 import '../../domain/providers/sync_client_provider.dart';
 import '../../domain/providers/theme_provider.dart';
+import '../../domain/providers/todos_provider.dart';
+import '../../infrastructure/platform/notification_service.dart';
 import '../../l10n/r9_locale.dart';
 import '../../l10n/r9_strings.dart';
 import 'composer_draft.dart';
@@ -57,19 +61,49 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
       if (!mounted) return;
       ref.read(r9ClockProvider.notifier).state = DateTime.now();
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _applyInitial());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _applyInitial();
+      _wireNativeEntryPoints();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant R9AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A second deep link while the app is already running updates the existing
+    // shell's query. Without this, only the first link of a session worked.
+    if (!mapEquals(oldWidget.initialQuery, widget.initialQuery)) {
+      _launchSearchQuery = widget.initialQuery['q'];
+      _aiStartInChat = widget.initialQuery['aimode'] == 'chat';
+      // Applying a link mutates providers, which is illegal during a widget
+      // life-cycle callback. Defer one microtask so the tree finishes
+      // building first; consecutive links each apply in order.
+      final next = widget.initialQuery;
+      Future.microtask(() {
+        if (mounted) _applyQuery(next, first: false);
+      });
+    }
   }
 
   @override
   void dispose() {
     _ticker?.cancel();
+    // Only clear the singleton if this shell is still its owner; a newer
+    // shell may already have replaced the callbacks.
+    final service = NotificationService();
+    service.onNotificationTapped = null;
+    service.onNotificationAction = null;
     super.dispose();
   }
 
   void _applyInitial() {
     if (_applied || !mounted) return;
     _applied = true;
-    final query = widget.initialQuery;
+    _applyQuery(widget.initialQuery, first: true);
+  }
+
+  void _applyQuery(Map<String, String> query, {required bool first}) {
+    if (!mounted) return;
     final workspace = ref.read(r9WorkspaceProvider.notifier);
 
     final tab = query['tab'];
@@ -82,7 +116,8 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
     };
     if (view != null) {
       workspace.setView(view);
-    } else if (tab == null &&
+    } else if (first &&
+        tab == null &&
         query['open'] == null &&
         query['composer'] == null) {
       // The saved start page is read straight from preferences: the provider
@@ -133,12 +168,14 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
     if (open == 'todo') {
       final id = int.tryParse(query['id'] ?? '');
       if (id != null) {
+        workspace.setView(R9View.todo);
         workspace.openTodo(id, occurrence: query['occurrence']);
       }
     } else if (open == 'event') {
       final id = int.tryParse(query['id'] ?? '');
       if (id != null) {
         final occurrence = int.tryParse(query['occurrenceStart'] ?? '');
+        workspace.setView(R9View.calendar);
         workspace.openEvent(
           id,
           occurrenceStart: occurrence == null
@@ -178,10 +215,96 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
           calendarId: int.tryParse(query['calendarId'] ?? ''),
           due: due,
           dueHasTime: query['dueHasTime'] == 'true',
-          fresh: true,
+          fresh: query['fresh'] == 'true' || first,
         ),
       );
     }
+  }
+
+  /// Notification taps and actions are native entry points like deep links.
+  /// NotificationService keeps one set of callbacks, so the live shell owns
+  /// them for its whole lifetime.
+  void _wireNativeEntryPoints() {
+    final service = NotificationService();
+    service.onNotificationTapped = (
+      parentId,
+      parentType, {
+      occurrenceId,
+    }) {
+      if (!mounted) return;
+      final workspace = ref.read(r9WorkspaceProvider.notifier);
+      if (parentType == 'event') {
+        workspace.setView(R9View.calendar);
+        workspace.openEvent(
+          parentId,
+          occurrenceStart: _r9ParseInstant(occurrenceId),
+        );
+      } else if (parentType == 'todo') {
+        workspace.setView(R9View.todo);
+        workspace.openTodo(parentId, occurrence: occurrenceId);
+      }
+    };
+    service.onNotificationAction = (
+      actionId,
+      parentId,
+      parentType,
+      reminderId, {
+      occurrenceId,
+    }) async {
+      if (!mounted) return;
+      if (actionId == NotificationActions.markComplete &&
+          parentType == 'todo') {
+        final db = ref.read(databaseProvider);
+        final todo = await (db.select(
+          db.todos,
+        )..where((row) => row.id.equals(parentId))).getSingleOrNull();
+        if (!mounted) return;
+        if (todo == null) return;
+        final recurring =
+            (todo.rrule != null && todo.rrule!.isNotEmpty) ||
+            (todo.recurrenceRule != null && todo.recurrenceRule!.isNotEmpty);
+        if (recurring && (occurrenceId == null || occurrenceId.isEmpty)) {
+          // An old notification or a series-level reminder has no instance
+          // identity; completing the series would be a guess.
+          ref.read(r9WorkspaceProvider.notifier)
+            ..setView(R9View.todo)
+            ..openTodo(parentId);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(r9s.chooseOccurrenceToComplete)),
+          );
+          return;
+        }
+        try {
+          await ref.read(toggleTodoProvider)(
+            id: parentId,
+            isCompleted: true,
+            occurrenceId: recurring ? occurrenceId : null,
+          );
+        } catch (error) {
+          debugPrint('shell: notification complete failed: $error');
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(r9s.completionFailed)),
+            );
+          }
+        }
+      } else if (actionId == NotificationActions.snooze) {
+        if (reminderId == null) return;
+        final newTime = DateTime.now().add(const Duration(hours: 1));
+        await NotificationService().snooze(
+          id: reminderId,
+          title: parentType == 'event' ? r9s.event : r9s.todo,
+          body: r9s.snoozedReminder,
+          scheduledTime: newTime,
+          payload: NotificationPayload(
+            parentType: parentType,
+            parentId: parentId,
+            reminderId: reminderId,
+            occurrenceId: occurrenceId,
+          ).encode(),
+        );
+      }
+    };
   }
 
   @override

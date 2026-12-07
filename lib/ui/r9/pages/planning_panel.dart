@@ -244,6 +244,7 @@ class _R9PlanningPanelState extends ConsumerState<R9PlanningPanel> {
                               key: ValueKey('plan-${todo.id}'),
                               todo: todo,
                               today: widget.today,
+                              todayInstance: todayInstances[todo.id],
                               calendars: calendars,
                               strings: s,
                               onOpen: () => widget.onOpenTodo(todo),
@@ -251,6 +252,8 @@ class _R9PlanningPanelState extends ConsumerState<R9PlanningPanel> {
                                 context,
                                 ref,
                                 todo: todo,
+                                occurrenceId:
+                                    todayInstances[todo.id]?.occurrenceId,
                                 date: widget.today,
                               ),
                             ),
@@ -289,6 +292,7 @@ class _PlanRow extends StatelessWidget {
     required this.strings,
     required this.onOpen,
     required this.onArrange,
+    this.todayInstance,
   });
 
   final Todo todo;
@@ -297,6 +301,10 @@ class _PlanRow extends StatelessWidget {
   final R9CalendarStrings strings;
   final VoidCallback onOpen;
   final VoidCallback onArrange;
+
+  /// Today's real instance when the series has one. The row's group already
+  /// uses it; the deadline it prints must too, instead of the series anchor.
+  final ProjectedTaskInstance? todayInstance;
 
   @override
   Widget build(BuildContext context) {
@@ -312,8 +320,13 @@ class _PlanRow extends StatelessWidget {
 
   Widget _row(BuildContext context, Color color) {
     final ds = context.r9;
-    final due = todo.dueDate;
-    final overdue = r9TodoOverdue(todo, today);
+    final instance = todayInstance;
+    final due = instance == null
+        ? todo.dueDate
+        : r9OccurrenceDue(instance.occurrence);
+    final overdue = instance == null
+        ? r9TodoOverdue(todo, today)
+        : r9OccurrenceOverdue(instance.occurrence, today);
     final meta = [
       r9CalendarName(calendars, todo.calendarId),
       if (r9TodoRecurring(todo))
@@ -630,6 +643,8 @@ class _PlanningSheetBodyState extends ConsumerState<_PlanningSheetBody> {
                                 context,
                                 ref,
                                 todo: todo,
+                                occurrenceId:
+                                    todayInstances[todo.id]?.occurrenceId,
                                 date: widget.today,
                               ),
                               borderRadius: BorderRadius.circular(R9Size.r3),

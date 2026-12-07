@@ -138,13 +138,13 @@ abstract final class AppRouter {
         path: '/quick-add',
         name: 'quickAdd',
         pageBuilder: (context, state) {
-          final date = state.uri.queryParameters['date'];
-          final isEvent = state.uri.queryParameters['type'] == 'event';
+          final params = Map<String, String>.from(state.uri.queryParameters);
+          final isEvent = params['type'] == 'event';
           return _page(
             R9AppShell(
               initialQuery: {
+                ...params,
                 'composer': isEvent ? 'event' : 'todo',
-                if (date != null) 'date': date,
               },
             ),
           );

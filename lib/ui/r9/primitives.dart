@@ -933,7 +933,12 @@ class R9SectionHead extends StatelessWidget {
               Expanded(
                 child: Text(
                   label.toUpperCase(),
-                  maxLines: 1,
+                  // The frozen prototype is Chinese and always fits on one
+                  // line. English section titles ("Planned execution") are
+                  // longer and must wrap inside a narrow detail pane instead
+                  // of being truncated to "PLANNED EXECUTI…".
+                  maxLines: 2,
+                  softWrap: true,
                   overflow: TextOverflow.ellipsis,
                   style: R9Type.groupLabel.copyWith(
                     fontSize: 11,

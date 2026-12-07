@@ -162,7 +162,7 @@ Future<void> _seed(ProviderContainer container, AppDatabase db) async {
     // The fallback still keeps the seed's absolute dates correct.
   }
   final medicationAnchor = day(-1, 21);
-  await createTodo(
+  final medication = await createTodo(
     calendarId: health,
     summary: '服药记录',
     priority: 1,
@@ -186,6 +186,18 @@ Future<void> _seed(ProviderContainer container, AppDatabase db) async {
       rrule: 'FREQ=DAILY',
     ),
   );
+  // The prototype's t4 carries an absolute reminder at today 21:00. Without
+  // it the occurrence detail reads `还没有提醒。` while the reference reads
+  // `1 条 · 今天 21:00`, which is a fixture gap rather than a product gap.
+  await db
+      .into(db.reminders)
+      .insert(
+        RemindersCompanion.insert(
+          parentType: 'todo',
+          parentId: medication,
+          triggerTime: at(21),
+        ),
+      );
 
   // t5 缴电费
   await todo('缴电费', calendarId: home, due: day(-3), priority: 2);

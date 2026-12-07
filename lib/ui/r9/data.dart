@@ -181,6 +181,43 @@ DateTime? r9OccurrenceDue(TodoOccurrence occurrence) {
 bool r9OccurrenceHasTime(TodoOccurrence occurrence) =>
     occurrence.nominalAnchor.valueType == RecurrenceValueType.dateTime;
 
+/// The sparse instance-state key every surface must use. Today, Calendar,
+/// Todo and the planning rail previously each rebuilt this string (or forgot
+/// to), which is how a skipped instance stayed "pending" on some pages.
+String r9OccurrenceStateKey(String? todoSyncId, String occurrenceId) =>
+    '${todoSyncId ?? ''}:$occurrenceId';
+
+String r9TodoOccurrenceKey(Todo todo, String occurrenceId) =>
+    r9OccurrenceStateKey(todo.syncId, occurrenceId);
+
+TaskInstanceState? r9InstanceStateFor(
+  Map<String, TaskInstanceState> states,
+  Todo todo,
+  String? occurrenceId,
+) {
+  if (occurrenceId == null) return null;
+  return states[r9TodoOccurrenceKey(todo, occurrenceId)];
+}
+
+bool r9InstanceCompleted(TaskInstanceState? state) =>
+    state?.status == 'completed';
+
+bool r9InstanceSkipped(TaskInstanceState? state) =>
+    state?.status == 'skipped';
+
+/// A completed OR skipped instance is settled: it is no longer a pending
+/// deadline and must not be counted, grouped or drawn as one.
+bool r9InstanceSettled(TaskInstanceState? state) =>
+    r9InstanceCompleted(state) || r9InstanceSkipped(state);
+
+/// The one overdue rule for a recurring instance, judged by the instance's
+/// own date/clock rather than the series' historical anchor.
+bool r9OccurrenceOverdue(TodoOccurrence occurrence, DateTime today) {
+  final due = r9OccurrenceDue(occurrence);
+  return due != null &&
+      r9DueOverdue(due, today, hasTime: r9OccurrenceHasTime(occurrence));
+}
+
 /// Expanded event instances for a visible window, with calendar colours.
 List<CalendaEventAdapter> r9ExpandEvents(
   List<Event> rows,

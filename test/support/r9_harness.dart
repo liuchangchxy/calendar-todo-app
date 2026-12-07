@@ -1,8 +1,11 @@
 import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
+import 'package:dayspark/domain/records/record_scope.dart';
+import 'package:dayspark/domain/records/writers/todo_writer.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/r9/shell.dart';
+import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +14,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
+
+/// Rebuilds the live shell with a new deep-link query so tests can exercise
+/// consecutive links (the app itself uses one shell and `didUpdateWidget`).
+Future<void> updateR9Query(
+  WidgetTester tester,
+  AppDatabase db,
+  Map<String, String> initialQuery, {
+  Locale locale = const Locale('zh'),
+  Map<String, Object> preferences = const {},
+  List<Override> overrides = const [],
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [databaseProvider.overrideWithValue(db), ...overrides],
+      child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        home: R9AppShell(initialQuery: initialQuery),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
 
 /// Pumps the real R9 shell against an in-memory database.
 ///
@@ -114,4 +143,52 @@ Future<int> seedTodo(
           dueHasTime: Value(dueHasTime),
         ),
       );
+}
+
+/// Inserts a real recurring series (complete RecurrenceSpec) and returns its
+/// id. [start] is the series anchor; pass a DATE-only [dueHasTime] false to
+/// exercise a pure-date series.
+Future<int> seedRecurringTodo(
+  AppDatabase db, {
+  required String summary,
+  required DateTime start,
+  String rrule = 'FREQ=DAILY;COUNT=7',
+  bool dueHasTime = true,
+  int? calendarId,
+  String timeZone = 'Asia/Shanghai',
+}) async {
+  final calendar = calendarId ?? (await db.select(db.calendars).get()).first.id;
+  final local = start.toLocal();
+  final anchorValue = dueHasTime
+      ? LocalDateTime(
+          local.year,
+          local.month,
+          local.day,
+          local.hour,
+          local.minute,
+          0,
+        )
+      : LocalDate(local.year, local.month, local.day);
+  return RecordScope.run(
+    db,
+    (tx) => TodoWriter.create(
+      db,
+      tx,
+      TodosCompanion.insert(
+        calendarId: calendar,
+        summary: summary,
+        dueDate: Value(start),
+        dueHasTime: Value(dueHasTime),
+        rrule: Value(rrule),
+      ),
+      recurrenceSpec: RecurrenceSpec.parse(
+        anchor: RecurrenceAnchor(
+          source: RecurrenceAnchorSource.due,
+          value: anchorValue,
+        ),
+        timeZone: timeZone,
+        rrule: rrule,
+      ),
+    ),
+  );
 }

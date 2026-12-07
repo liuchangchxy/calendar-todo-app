@@ -362,14 +362,29 @@ class _TodoDetailBody extends ConsumerWidget {
         )
         .toList();
 
+    final occurrence = occurrenceId == null
+        ? null
+        : resolveTodoOccurrence(todo, occurrenceId!);
     final occurrenceState = _stateForOccurrence(states, todo, occurrenceId);
+    final skipped = r9InstanceSkipped(occurrenceState);
     final done = occurrenceId != null
-        ? occurrenceState?.status == 'completed'
+        ? r9InstanceCompleted(occurrenceState)
         : r9TodoDone(todo);
     final cancelled = r9TodoCancelled(todo);
-    final due = _occurrenceDue(todo, occurrenceId);
-    final hasTime = r9TodoHasTime(todo);
-    final overdue = _isOverdue(due, hasTime, today, done, cancelled);
+    // The occurrence owns its deadline and value type. Falling back to the
+    // series' `dueDate`/`dueHasTime` rebuilt a wall clock in the device zone
+    // and made DATE instances look timed.
+    final due = occurrence != null ? r9OccurrenceDue(occurrence) : todo.dueDate;
+    final hasTime = occurrence != null
+        ? r9OccurrenceHasTime(occurrence)
+        : r9TodoHasTime(todo);
+    final overdue = _isOverdue(
+      due,
+      hasTime,
+      today,
+      done || skipped,
+      cancelled,
+    );
     final recurring = r9TodoRecurring(todo);
     final shownRule = todo.recurrenceRule ?? todo.rrule;
     // detail.js `scopeThis`: an occurrence is opened from one instance, so the
@@ -504,7 +519,7 @@ class _TodoDetailBody extends ConsumerWidget {
                   style: R9Type.meta.copyWith(fontSize: 11.5, color: ds.muted),
                 ),
               ),
-              if (done || cancelled) ...[
+              if (done || cancelled || skipped) ...[
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
@@ -512,6 +527,7 @@ class _TodoDetailBody extends ConsumerWidget {
                   children: [
                     if (done)
                       R9Chip(label: l.completedBadge, tone: R9ChipTone.warn),
+                    if (skipped) R9Chip(label: l.skippedBadge),
                     if (cancelled) R9Chip(label: l.cancelledBadge),
                   ],
                 ),
@@ -724,7 +740,7 @@ class _TodoDetailBody extends ConsumerWidget {
                       label: l.suggestTimes,
                       onPressed: () => _suggestPlan(context, ref),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 16),
                     R9TextAction(
                       label: l.planHeadAction(plans.isNotEmpty),
                       onPressed: () => _arrange(context, ref, due: due),
@@ -845,6 +861,11 @@ class _TodoDetailBody extends ConsumerWidget {
           onArrange: () => _arrange(context, ref, due: due),
           onEdit: () => _edit(context, ref),
           onTrash: () => _delete(context, ref),
+          isOccurrence: occurrenceId != null,
+          recurring: recurring,
+          onSkipOccurrence: occurrenceId == null
+              ? null
+              : () => _skipOccurrence(context, ref, occurrenceId!),
           onViewSeries: occurrenceId == null
               ? null
               : () => ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
@@ -1451,6 +1472,41 @@ class _TodoDetailBody extends ConsumerWidget {
     }
   }
 
+  /// On an occurrence, the destructive action settles that instance only.
+  /// The series row, its rule and every other date are untouched.
+  Future<void> _skipOccurrence(
+    BuildContext context,
+    WidgetRef ref,
+    String occurrenceId,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    final skip = ref.read(skipTodoInstanceProvider);
+    try {
+      await skip(
+        todoId: todo.id,
+        occurrenceId: occurrenceId,
+        skipped: true,
+      );
+      if (!context.mounted) return;
+      ref.read(r9WorkspaceProvider.notifier).closeDetail();
+      _showUndoSnack(
+        context,
+        l.skippedThisOccurrence(todo.summary),
+        l.undo,
+        () => unawaited(
+          skip(
+            todoId: todo.id,
+            occurrenceId: occurrenceId,
+            skipped: false,
+          ),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: skip occurrence failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
   Future<void> _removeTag(BuildContext context, WidgetRef ref, Tag tag) async {
     final l = R9EditorStrings.of(context);
     if (occurrenceId != null) {
@@ -1508,12 +1564,21 @@ class _TodoDetailFooter extends StatelessWidget {
     required this.onTrash,
     required this.onViewSeries,
     required this.strings,
+    this.isOccurrence = false,
+    this.recurring = false,
+    this.onSkipOccurrence,
     this.seriesEntry = false,
     this.scopeNote,
   });
 
   final bool done;
   final bool mobile;
+
+  /// True on a concrete occurrence: the destructive action settles that
+  /// instance ("skip") while the series-delete label names the whole series.
+  final bool isOccurrence;
+  final bool recurring;
+  final VoidCallback? onSkipOccurrence;
 
   /// True on a recurring series opened from its list entry: the primary asks
   /// which instance to complete instead of claiming a series-wide state.
@@ -1536,70 +1601,121 @@ class _TodoDetailFooter extends StatelessWidget {
     // 32px on desktop. The prototype's 完成 / 取消完成 is a plain label (the
     // footer already says what the primary does — no check glyph).
     final height = mobile ? 44.0 : 32.0;
+    final primary = R9Button(
+      // detail.js U122: a series entry's primary is a neutral
+      // `选择实例`, not a 完成 that cannot apply to the whole series.
+      label: seriesEntry
+          ? strings.chooseOccurrence
+          : (done ? strings.markIncomplete : strings.markComplete),
+      variant: R9ButtonVariant.primary,
+      height: height,
+      onPressed: seriesEntry ? onPickOccurrence : onToggle,
+    );
+    final arrange = R9Button(
+      label: strings.arrange,
+      icon: Icons.check_box_outlined,
+      height: height,
+      onPressed: onArrange,
+    );
+    final menu = PopupMenuButton<String>(
+      tooltip: strings.moreActions,
+      icon: Icon(Icons.more_horiz, size: 18, color: ds.muted),
+      onSelected: (value) {
+        switch (value) {
+          case 'series':
+            onViewSeries?.call();
+          case 'skip':
+            onSkipOccurrence?.call();
+          case 'edit':
+            onEdit();
+          case 'trash':
+            onTrash();
+        }
+      },
+      itemBuilder: (context) => [
+        if (onViewSeries != null)
+          PopupMenuItem(value: 'series', child: Text(strings.viewSeries)),
+        if (isOccurrence)
+          PopupMenuItem(
+            value: 'skip',
+            child: Text(strings.skipThisOccurrence),
+          ),
+        PopupMenuItem(value: 'edit', child: Text(strings.edit)),
+        PopupMenuItem(
+          value: 'trash',
+          child: Text(
+            // An occurrence's trash action can only mean the whole series;
+            // say so instead of letting "Move to trash" imply this date.
+            recurring ? strings.deleteSeries : strings.moveToTrash,
+          ),
+        ),
+      ],
+    );
+    final scope = scopeNote == null
+        ? null
+        : Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: ds.surface,
+              border: Border.all(color: ds.line),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              scopeNote!,
+              style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.muted),
+            ),
+          );
+    // The action pair is scaled down only when it genuinely cannot fit. The
+    // frozen prototype's Chinese labels fit the 400px pane, but English
+    // ("Choose occurrence", "Arrange") can outgrow it; a FittedBox keeps the
+    // buttons on one row instead of letting the RenderFlex overflow.
+    final actions = Align(
+      alignment: Alignment.centerLeft,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [primary, const SizedBox(width: 8), arrange],
+        ),
+      ),
+    );
+
     return Container(
       padding: EdgeInsets.fromLTRB(16, 10, 12, mobile ? 12 : 10),
       decoration: BoxDecoration(
         color: ds.bg,
         border: Border(top: BorderSide(color: ds.line)),
       ),
-      child: Row(
-        children: [
-          R9Button(
-            // detail.js U122: a series entry's primary is a neutral
-            // `选择实例`, not a 完成 that cannot apply to the whole series.
-            label: seriesEntry
-                ? strings.chooseOccurrence
-                : (done ? strings.markIncomplete : strings.markComplete),
-            variant: R9ButtonVariant.primary,
-            height: height,
-            onPressed: seriesEntry ? onPickOccurrence : onToggle,
-          ),
-          const SizedBox(width: 8),
-          R9Button(
-            label: strings.arrange,
-            icon: Icons.check_box_outlined,
-            height: height,
-            onPressed: onArrange,
-          ),
-          const Spacer(),
-          if (scopeNote != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              // base.css `.scope`: a 10.5px muted pill with a hairline border.
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(
-                  color: ds.surface,
-                  border: Border.all(color: ds.line),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  scopeNote!,
-                  style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.muted),
-                ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // English labels are wider than the frozen Chinese prototype. In a
+          // 400px pane the scope pill squeezed the buttons into overflow, so
+          // the pill moves to its own line while the actions keep the row.
+          if (scope == null || constraints.maxWidth >= 420) {
+            return Row(
+              children: [
+                Expanded(child: actions),
+                if (scope != null) ...[scope, const SizedBox(width: 4)],
+                menu,
+              ],
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(alignment: Alignment.centerRight, child: scope),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(child: actions),
+                  menu,
+                ],
               ),
-            ),
-          PopupMenuButton<String>(
-            tooltip: strings.moreActions,
-            icon: Icon(Icons.more_horiz, size: 18, color: ds.muted),
-            onSelected: (value) {
-              switch (value) {
-                case 'series':
-                  onViewSeries?.call();
-                case 'edit':
-                  onEdit();
-                case 'trash':
-                  onTrash();
-              }
-            },
-            itemBuilder: (context) => [
-              if (onViewSeries != null)
-                PopupMenuItem(value: 'series', child: Text(strings.viewSeries)),
-              PopupMenuItem(value: 'edit', child: Text(strings.edit)),
-              PopupMenuItem(value: 'trash', child: Text(strings.moveToTrash)),
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1638,79 +1754,106 @@ class _EventDetailFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
+    final changeTime = R9Button(
+      label: strings.changeTime,
+      icon: Icons.event_outlined,
+      // `.m-scroll>.dp-foot .btn` lifts the phone action to 44px.
+      height: mobile ? 44 : null,
+      onPressed: onChangeTime,
+    );
+    final deleteOccurrence = isOccurrence && onDeleteOccurrence != null
+        ? R9Button(
+            label: strings.deleteThisOccurrence,
+            height: mobile ? 44 : null,
+            onPressed: onDeleteOccurrence,
+          )
+        : null;
+    final menu = PopupMenuButton<String>(
+      tooltip: strings.moreActions,
+      icon: Icon(Icons.more_horiz, size: 18, color: ds.muted),
+      onSelected: (value) {
+        switch (value) {
+          case 'series':
+            onViewSeries?.call();
+          case 'occurrence':
+            onDeleteOccurrence?.call();
+          case 'more':
+            onEditMore();
+          case 'delete':
+            onDeleteSeries();
+        }
+      },
+      itemBuilder: (context) => [
+        if (onViewSeries != null)
+          PopupMenuItem(value: 'series', child: Text(strings.viewSeries)),
+        if (onDeleteOccurrence != null)
+          PopupMenuItem(
+            value: 'occurrence',
+            child: Text(strings.deleteThisOccurrence),
+          ),
+        PopupMenuItem(value: 'more', child: Text(strings.editMoreFields)),
+        PopupMenuItem(
+          value: 'delete',
+          child: Text(
+            recurring ? strings.deleteSeries : strings.moveToTrash,
+          ),
+        ),
+      ],
+    );
+    final scope = scopeNote == null
+        ? null
+        : Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: ds.surface,
+              border: Border.all(color: ds.line),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              scopeNote!,
+              style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.muted),
+            ),
+          );
+    final actions = <Widget>[
+      // detail.js keeps 改时间 in the footer on an occurrence but disables
+      // it — time belongs to the series.
+      changeTime,
+      if (deleteOccurrence != null) ...[
+        const SizedBox(width: 8),
+        deleteOccurrence,
+      ],
+    ];
+
     return Container(
       padding: EdgeInsets.fromLTRB(16, 10, 12, mobile ? 12 : 10),
       decoration: BoxDecoration(
         color: ds.bg,
         border: Border(top: BorderSide(color: ds.line)),
       ),
-      child: Row(
-        children: [
-          // detail.js keeps 改时间 in the footer on an occurrence but disables
-          // it — time belongs to the series.
-          R9Button(
-            label: strings.changeTime,
-            icon: Icons.event_outlined,
-            // `.m-scroll>.dp-foot .btn` lifts the phone action to 44px.
-            height: mobile ? 44 : null,
-            onPressed: onChangeTime,
-          ),
-          if (isOccurrence && onDeleteOccurrence != null) ...[
-            const SizedBox(width: 8),
-            R9Button(
-              label: strings.deleteThisOccurrence,
-              height: mobile ? 44 : null,
-              onPressed: onDeleteOccurrence,
-            ),
-          ],
-          const Spacer(),
-          if (scopeNote != null)
-            // base.css `.scope`: a 10.5px muted pill with a hairline border.
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: ds.surface,
-                border: Border.all(color: ds.line),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                scopeNote!,
-                style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.muted),
-              ),
-            ),
-          PopupMenuButton<String>(
-            tooltip: strings.moreActions,
-            icon: Icon(Icons.more_horiz, size: 18, color: ds.muted),
-            onSelected: (value) {
-              switch (value) {
-                case 'series':
-                  onViewSeries?.call();
-                case 'occurrence':
-                  onDeleteOccurrence?.call();
-                case 'more':
-                  onEditMore();
-                case 'delete':
-                  onDeleteSeries();
-              }
-            },
-            itemBuilder: (context) => [
-              if (onViewSeries != null)
-                PopupMenuItem(value: 'series', child: Text(strings.viewSeries)),
-              if (onDeleteOccurrence != null)
-                PopupMenuItem(
-                  value: 'occurrence',
-                  child: Text(strings.deleteThisOccurrence),
-                ),
-              PopupMenuItem(value: 'more', child: Text(strings.editMoreFields)),
-              PopupMenuItem(
-                value: 'delete',
-                child: Text(
-                  recurring ? strings.deleteSeries : strings.moveToTrash,
-                ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (scope == null || constraints.maxWidth >= 420) {
+            return Row(
+              children: [
+                ...actions,
+                const Spacer(),
+                if (scope != null) ...[scope, const SizedBox(width: 4)],
+                menu,
+              ],
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(alignment: Alignment.centerRight, child: scope),
+              const SizedBox(height: 6),
+              Row(
+                children: [...actions, const Spacer(), menu],
               ),
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -2792,36 +2935,6 @@ DateTime? _occurrenceDateFromId(String occurrenceId) {
   final hour = int.tryParse(match.group(2) ?? '') ?? 0;
   final minute = int.tryParse(match.group(3) ?? '') ?? 0;
   return DateTime(day.year, day.month, day.day, hour, minute);
-}
-
-DateTime? _occurrenceDue(Todo todo, String? occurrenceId) {
-  if (occurrenceId == null) return todo.dueDate;
-  try {
-    final occurrence = resolveTodoOccurrence(todo, occurrenceId);
-    final nominal = occurrence?.nominalAnchor;
-    final base = todo.dueDate;
-    if (nominal is LocalDate) {
-      return DateTime(
-        nominal.year,
-        nominal.month,
-        nominal.day,
-        base?.hour ?? 0,
-        base?.minute ?? 0,
-      );
-    }
-    if (nominal is LocalDateTime) {
-      return DateTime(
-        nominal.year,
-        nominal.month,
-        nominal.day,
-        nominal.hour,
-        nominal.minute,
-      );
-    }
-  } catch (_) {
-    // A malformed occurrence id falls back to the series deadline.
-  }
-  return todo.dueDate;
 }
 
 DateTime? _occurrenceDate(ProjectedTaskInstance item) {

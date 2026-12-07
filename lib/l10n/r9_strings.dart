@@ -37,6 +37,9 @@ class R9Strings {
   String get openDetail => zh ? '打开详情' : 'Open details';
   String get arrangeToTime => zh ? '安排到时间' : 'Schedule a time';
   String get moveToTrash => zh ? '移到回收站' : 'Move to trash';
+  String get skipThisOccurrence => zh ? '跳过本次' : 'Skip this occurrence';
+  String get deleteWholeSeries => zh ? '删除整个系列' : 'Delete whole series';
+  String get skipFailed => zh ? '跳过失败，请重试' : 'Could not skip. Try again.';
   String get overdueNoTimeline => zh ? '逾期 · 不占时间轴' : 'Overdue · off timeline';
   String get dueNoTimeline => zh ? '截止 · 不占时间轴' : 'Due · off timeline';
   String get addTodoOrEvent => zh ? '记一件事……' : 'Jot something down…';
@@ -143,6 +146,8 @@ class R9Strings {
       zh ? '已恢复「$summary」' : 'Reopened “$summary”';
   String get completionFailed =>
       zh ? '完成状态没有写入，请重试' : 'Completion could not be saved. Retry.';
+  String get snoozedReminder =>
+      zh ? '已稍后提醒：1 小时后' : 'Snoozed for 1 hour';
   String movedToTrash(String summary) =>
       zh ? '已移到回收站：$summary' : 'Moved to trash: $summary';
   String skippedInstance(String summary) =>

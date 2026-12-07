@@ -26,9 +26,17 @@ String? widgetDeepLinkLocation(Uri? uri) {
 }
 
 String? _quickAddLocation(Uri uri) {
-  final date = _validDate(uri.queryParameters['date']);
   final type = uri.queryParameters['type'] == 'event' ? 'event' : 'todo';
-  final query = <String, String>{if (date != null) 'date': date, 'type': type};
+  // Preserve every composer field a native entry may carry (due, summary,
+  // start/end, calendarId…). Keeping only `date` silently dropped the quick
+  // create's content.
+  final query = <String, String>{...uri.queryParameters, 'type': type};
+  final date = _validDate(query['date']);
+  if (date == null) {
+    query.remove('date');
+  } else {
+    query['date'] = date;
+  }
   return '$quickAddLocation?${Uri(queryParameters: query).query}';
 }
 
@@ -56,16 +64,24 @@ String? _widgetPathLocation(Uri uri) {
     return '$todosLocation&view=$view';
   }
   if (segments.length == 1 && segments.first == 'new-todo') {
-    final date = _validDate(query['date']);
-    return date == null
-        ? '$quickAddLocation?type=todo'
-        : '$quickAddLocation?date=$date&type=todo';
+    final params = <String, String>{...query, 'type': 'todo'};
+    final date = _validDate(params['date']);
+    if (date == null) {
+      params.remove('date');
+    } else {
+      params['date'] = date;
+    }
+    return '$quickAddLocation?${Uri(queryParameters: params).query}';
   }
   if (segments.length == 1 && segments.first == 'new-event') {
-    final date = _validDate(query['date']);
-    return date == null
-        ? '$quickAddLocation?type=event'
-        : '$quickAddLocation?date=$date&type=event';
+    final params = <String, String>{...query, 'type': 'event'};
+    final date = _validDate(params['date']);
+    if (date == null) {
+      params.remove('date');
+    } else {
+      params['date'] = date;
+    }
+    return '$quickAddLocation?${Uri(queryParameters: params).query}';
   }
   if (segments.length == 1 && segments.first == 'todo') {
     final id = _positiveInt(query['id']);
@@ -116,5 +132,8 @@ Future<void> widgetInteractivityCallback(Uri? uri) async {
     debugPrint('home_widget: ignored interactivity uri: $uri');
     return;
   }
-  AppRouter.router.push(location);
+  // `go`, not `push`: a second link in the same session updates the live
+  // shell (didUpdateWidget applies the new query) instead of stacking another
+  // shell page on top of the first.
+  AppRouter.router.go(location);
 }

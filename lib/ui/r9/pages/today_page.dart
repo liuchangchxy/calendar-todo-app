@@ -260,12 +260,12 @@ class TodayPage extends ConsumerWidget {
       // the series' historical anchor.
       for (final item in instances)
         if (item.isPending &&
-            r9TodoHasTime(item.todo) &&
-            r9OccurrenceTime(item.occurrence) != null)
+            r9OccurrenceHasTime(item.occurrence) &&
+            r9OccurrenceDue(item.occurrence) != null)
           _AgendaEntry.due(
             item.todo,
             today,
-            at: r9OccurrenceTime(item.occurrence),
+            at: r9OccurrenceDue(item.occurrence),
             occurrenceId: item.occurrenceId,
           ),
     ];
@@ -1135,12 +1135,12 @@ class TodayPage extends ConsumerWidget {
       // the series' historical anchor.
       for (final item in instances)
         if (item.isPending &&
-            r9TodoHasTime(item.todo) &&
-            r9OccurrenceTime(item.occurrence) != null)
+            r9OccurrenceHasTime(item.occurrence) &&
+            r9OccurrenceDue(item.occurrence) != null)
           _AgendaEntry.due(
             item.todo,
             today,
-            at: r9OccurrenceTime(item.occurrence),
+            at: r9OccurrenceDue(item.occurrence),
             occurrenceId: item.occurrenceId,
           ),
     ];

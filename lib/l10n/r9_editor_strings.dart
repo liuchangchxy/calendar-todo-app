@@ -500,6 +500,7 @@ final class R9EditorStrings {
       zh ? '本次 · $day' : 'This · $day';
   String get seriesBadge => repeatingSeries;
   String get completedBadge => zh ? '已完成' : 'Done';
+  String get skippedBadge => zh ? '已跳过' : 'Skipped';
   String get cancelledBadge => zh ? '已取消' : 'Cancelled';
 
   // ── Scope line / header badge (detail.js `scopeBadge`, `.dp-sub`) ────────
@@ -646,6 +647,9 @@ final class R9EditorStrings {
   String get moveToTrash => zh ? '移到回收站' : 'Move to trash';
   String get deleteSeries => zh ? '删除整个系列' : 'Delete whole series';
   String get deleteThisOccurrence => zh ? '删除本次' : 'Delete this occurrence';
+  String get skipThisOccurrence => zh ? '跳过本次' : 'Skip this occurrence';
+  String skippedThisOccurrence(String summary) =>
+      zh ? '已跳过本次：$summary' : 'Skipped this instance: $summary';
   String get deleteSeriesBody => zh
       ? '整个重复系列会移到回收站，所有日期都不再显示。'
       : 'The whole repeating series moves to Trash; every occurrence disappears.';

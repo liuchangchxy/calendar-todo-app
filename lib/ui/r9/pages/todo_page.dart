@@ -7,6 +7,7 @@ import '../../../domain/providers/calendar_view_provider.dart';
 import '../../../domain/providers/task_allocations_provider.dart';
 import '../../../domain/providers/todos_provider.dart';
 import '../../../domain/providers/todos_ui_prefs_provider.dart';
+import '../../../domain/records/todo_occurrence.dart';
 import '../../../l10n/r9_calendar_strings.dart';
 import '../../../l10n/r9_strings.dart';
 import '../composer_draft.dart';
@@ -152,7 +153,7 @@ class TodoPage extends ConsumerWidget {
         if (context.r9Desktop
             ? workspace.todoMode != R9TodoMode.unscheduled
             : false)
-          _rail(context, ref, today, workspace, calendars),
+          _rail(context, ref, today, workspace, calendars, stateMap),
         if (workspace.calendarFilterId != null || workspace.tagFilterId != null)
           _filterLine(context, ref, workspace, calendars),
         body,
@@ -186,7 +187,14 @@ class TodoPage extends ConsumerWidget {
           if (workspace.todoMode == R9TodoMode.due)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: _rail(context, ref, today, workspace, calendars),
+              child: _rail(
+                context,
+                ref,
+                today,
+                workspace,
+                calendars,
+                stateMap,
+              ),
             ),
           Expanded(
             child: Align(
@@ -339,6 +347,7 @@ class TodoPage extends ConsumerWidget {
     DateTime today,
     R9Workspace workspace,
     Map<int, Calendar> calendars,
+    Map<String, TaskInstanceState> stateMap,
   ) {
     final ds = context.r9;
     final length = context.r9Desktop ? 7 : 5;
@@ -352,7 +361,16 @@ class TodoPage extends ConsumerWidget {
         if (hidden.contains(todo.calendarId) || todo.parentId != null) continue;
         if (r9TodoDone(todo) || r9TodoCancelled(todo)) continue;
         if (r9TodoRecurring(todo)) {
-          if (r9OccurrenceOn(todo, day) != null) count++;
+          final occurrence = r9OccurrenceOn(todo, day);
+          if (occurrence == null) continue;
+          // A settled instance is not a pending deadline: the day strip must
+          // count exactly the rows the due list will show.
+          final state = stateMap[r9TodoOccurrenceKey(
+            todo,
+            occurrence.occurrenceId,
+          )];
+          if (r9InstanceSettled(state)) continue;
+          count++;
         } else if (todo.dueDate != null && r9SameDay(todo.dueDate!, day)) {
           count++;
         }
@@ -844,28 +862,41 @@ class TodoPage extends ConsumerWidget {
           ? r9OccurrenceOn(todo, today)
           : null;
       final occurrenceId = occurrence?.occurrenceId;
+      final state = occurrenceId == null
+          ? null
+          : stateMap[r9TodoOccurrenceKey(todo, occurrenceId)];
+      final skipped = r9InstanceSkipped(state);
+      // A skipped instance no longer represents today. Keep the series row
+      // neutral (it still needs future planning) but never bind it to the
+      // skipped date's occurrence id, and never print that date as a deadline.
+      final rowOccurrenceId = skipped ? null : occurrenceId;
+      final rowOccurrence = skipped ? null : occurrence;
       // U181: a series-level row has no single completion state — it stays
       // neutral and its check asks which instance instead of claiming one.
-      final neutral = r9TodoRecurring(todo) && occurrenceId == null;
-      final doneState = occurrenceId == null
+      final neutral = r9TodoRecurring(todo) && rowOccurrenceId == null;
+      final doneState = rowOccurrenceId == null
           ? null
-          : stateMap['${todo.syncId ?? ''}:$occurrenceId']?.status ==
-                'completed';
+          : r9InstanceCompleted(state);
       return R9TodoRow(
         todo: todo,
         today: today,
         calendars: calendars,
-        occurrenceId: occurrenceId,
-        occurrenceDue: occurrence == null ? null : r9OccurrenceDue(occurrence),
-        occurrenceHasTime: occurrence == null
+        occurrenceId: rowOccurrenceId,
+        occurrenceDue: rowOccurrence == null
             ? null
-            : r9OccurrenceHasTime(occurrence),
+            : r9OccurrenceDue(rowOccurrence),
+        occurrenceHasTime: rowOccurrence == null
+            ? null
+            : r9OccurrenceHasTime(rowOccurrence),
         done: neutral ? false : doneState,
         neutral: neutral,
+        // A skipped instance has no deadline to report; the next live
+        // occurrence will supply one.
+        showDue: skipped ? false : null,
         compact: !context.r9Desktop,
         plannedAt: _plannedAt(
           allocationMap[todo.id],
-          occurrenceId: occurrenceId,
+          occurrenceId: rowOccurrenceId,
           recurring: r9TodoRecurring(todo),
         ),
         onToggle: neutral
@@ -874,22 +905,32 @@ class TodoPage extends ConsumerWidget {
                 context,
                 ref,
                 todo,
-                occurrenceId,
+                rowOccurrenceId,
                 done: doneState ?? false,
                 group: group,
               ),
         onOpen: () => ref
             .read(r9WorkspaceProvider.notifier)
-            .openTodo(todo.id, occurrence: occurrenceId),
+            .openTodo(todo.id, occurrence: rowOccurrenceId),
         onArrange: neutral
             ? () => _arrangeSeries(context, ref, todo, group: group)
             : () => showArrangeSheet(
                 context,
                 ref,
                 todo: todo,
-                occurrenceId: occurrenceId,
+                occurrenceId: rowOccurrenceId,
               ),
-        onDelete: () => _delete(context, ref, todo),
+        onDelete: rowOccurrenceId == null
+            ? () => _delete(context, ref, todo)
+            : () => _skipInstance(
+                context,
+                ref,
+                todo,
+                rowOccurrenceId,
+              ),
+        deleteLabel: rowOccurrenceId == null
+            ? r9s.deleteWholeSeries
+            : r9s.skipThisOccurrence,
       );
     }
 
@@ -1021,19 +1062,38 @@ class TodoPage extends ConsumerWidget {
         final occurrence = r9OccurrenceOn(todo, browse);
         if (occurrence == null) continue;
         final state =
-            stateMap['${todo.syncId ?? ''}:${occurrence.occurrenceId}'];
-        if (state?.status == 'completed') continue;
+            stateMap[r9TodoOccurrenceKey(todo, occurrence.occurrenceId)];
+        // Completed and skipped instances are both settled. The due list is a
+        // list of open deadlines, so neither belongs in its main section.
+        if (r9InstanceSettled(state)) continue;
         rows.add((todo, occurrence.occurrenceId, false));
       } else if (todo.dueDate != null && r9SameDay(todo.dueDate!, browse)) {
         rows.add((todo, null, false));
       }
     }
     rows.sort((a, b) {
-      final at = _dueClock(a.$1);
-      final bt = _dueClock(b.$1);
-      return at == bt
-          ? b.$1.priority.compareTo(a.$1.priority)
-          : at.compareTo(bt);
+      final at = _rowDue(a.$1, browse);
+      final bt = _rowDue(b.$1, browse);
+      final byDay = r9Day(at).compareTo(r9Day(bt));
+      if (byDay != 0) return byDay;
+      final am = _rowHasTime(a.$1, browse) ? at : DateTime(
+        at.year,
+        at.month,
+        at.day,
+        23,
+        59,
+      );
+      final bm = _rowHasTime(b.$1, browse) ? bt : DateTime(
+        bt.year,
+        bt.month,
+        bt.day,
+        23,
+        59,
+      );
+      final byClock = am.compareTo(bm);
+      return byClock != 0
+          ? byClock
+          : b.$1.priority.compareTo(a.$1.priority);
     });
 
     final pinned = [
@@ -1110,18 +1170,19 @@ class TodoPage extends ConsumerWidget {
             today: today,
             calendars: calendars,
             occurrenceId: occurrenceId,
+            // An instance prints ITS date and clock, never the series anchor.
+            // Rebuilding `browse + series hour` lost the instance's timezone
+            // and made a DATE series look like it had a clock.
             occurrenceDue: occurrenceId == null
                 ? null
-                : DateTime(
-                    browse.year,
-                    browse.month,
-                    browse.day,
-                    todo.dueDate?.hour ?? 0,
-                    todo.dueDate?.minute ?? 0,
+                : r9OccurrenceDue(
+                    r9OccurrenceOn(todo, browse)!,
                   ),
             occurrenceHasTime: occurrenceId == null
                 ? null
-                : r9TodoHasTime(todo),
+                : r9OccurrenceHasTime(
+                    r9OccurrenceOn(todo, browse)!,
+                  ),
             done: false,
             compact: !context.r9Desktop,
             plannedAt: _plannedAt(
@@ -1148,7 +1209,17 @@ class TodoPage extends ConsumerWidget {
               occurrenceId: occurrenceId,
               date: browse,
             ),
-            onDelete: () => _delete(context, ref, todo),
+            onDelete: occurrenceId == null
+                ? () => _delete(context, ref, todo)
+                : () => _skipInstance(
+                    context,
+                    ref,
+                    todo,
+                    occurrenceId,
+                  ),
+            deleteLabel: occurrenceId == null
+                ? r9s.deleteWholeSeries
+                : r9s.skipThisOccurrence,
           ),
         for (final record in pinned)
           R9TodoRow(
@@ -1263,11 +1334,12 @@ class TodoPage extends ConsumerWidget {
     final occurrence = r9TodoRecurring(todo)
         ? r9OccurrenceOn(todo, today)
         : null;
+    final occurrenceId = occurrence?.occurrenceId;
     return R9TodoRow(
       todo: todo,
       today: today,
       calendars: calendars,
-      occurrenceId: occurrence?.occurrenceId,
+      occurrenceId: occurrenceId,
       occurrenceDue: occurrence == null ? null : r9OccurrenceDue(occurrence),
       occurrenceHasTime: occurrence == null
           ? null
@@ -1275,7 +1347,7 @@ class TodoPage extends ConsumerWidget {
       compact: !context.r9Desktop,
       plannedAt: _plannedAt(
         allocationMap[todo.id],
-        occurrenceId: occurrence?.occurrenceId,
+        occurrenceId: occurrenceId,
         recurring: r9TodoRecurring(todo),
       ),
       onToggle: r9TodoRecurring(todo)
@@ -1283,11 +1355,16 @@ class TodoPage extends ConsumerWidget {
           : () => _toggle(context, ref, todo, null, done: r9TodoDone(todo)),
       onOpen: () => ref
           .read(r9WorkspaceProvider.notifier)
-          .openTodo(todo.id, occurrence: occurrence?.occurrenceId),
+          .openTodo(todo.id, occurrence: occurrenceId),
       onArrange: r9TodoRecurring(todo)
           ? () => _arrangeSeries(context, ref, todo, group: 'none')
           : () => showArrangeSheet(context, ref, todo: todo),
-      onDelete: () => _delete(context, ref, todo),
+      onDelete: occurrenceId == null
+          ? () => _delete(context, ref, todo)
+          : () => _skipInstance(context, ref, todo, occurrenceId),
+      deleteLabel: occurrenceId == null
+          ? r9s.deleteWholeSeries
+          : r9s.skipThisOccurrence,
     );
   }
 
@@ -1457,26 +1534,72 @@ class TodoPage extends ConsumerWidget {
     );
   }
 
+  /// A row bound to one occurrence never deletes the series. Skipping writes
+  /// the same sparse state Today and Calendar read, and stays undoable.
+  Future<void> _skipInstance(
+    BuildContext context,
+    WidgetRef ref,
+    Todo todo,
+    String occurrenceId,
+  ) async {
+    final skip = ref.read(skipTodoInstanceProvider);
+    try {
+      await skip(
+        todoId: todo.id,
+        occurrenceId: occurrenceId,
+        skipped: true,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(r9s.skippedInstance(todo.summary)),
+          action: SnackBarAction(
+            label: r9s.undo,
+            onPressed: () => skip(
+              todoId: todo.id,
+              occurrenceId: occurrenceId,
+              skipped: false,
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 todo: skip instance failed: $error');
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(r9s.skipFailed)));
+      }
+    }
+  }
+
   /// B13: 今天截止 and 已逾期 are mutually exclusive — a same-day timed due that
   /// already passed is overdue for the rest of its day, not both.
+  ///
+  /// A series is judged by the instance that actually lands on [today], using
+  /// that instance's own nominal type/instant. Completed and skipped instances
+  /// are settled, so neither is due today nor overdue.
   bool _isDueToday(
     Todo todo,
     DateTime today,
     Map<String, TaskInstanceState> stateMap,
   ) {
     if (r9TodoRecurring(todo)) {
-      if (r9OccurrenceOn(todo, today) == null) return false;
-      if (_isDoneToday(todo, today, stateMap)) return false;
-      if (!r9TodoHasTime(todo)) return true;
-      final due = todo.dueDate;
-      if (due == null) return true;
-      return due.hour * 60 + due.minute >= _nowMinutes;
+      final occurrence = r9OccurrenceOn(todo, today);
+      if (occurrence == null) return false;
+      if (r9InstanceSettled(_stateFor(todo, occurrence, stateMap))) {
+        return false;
+      }
+      final due = r9OccurrenceDue(occurrence);
+      if (due == null || !r9SameDay(due, today)) return false;
+      if (!r9OccurrenceHasTime(occurrence)) return true;
+      return !r9OccurrenceOverdue(occurrence, today);
     }
     final due = todo.dueDate;
     if (due == null || !r9SameDay(due, today)) return false;
     if (r9TodoDone(todo) || r9TodoCancelled(todo)) return false;
     if (!r9TodoHasTime(todo)) return true;
-    return due.hour * 60 + due.minute >= _nowMinutes;
+    return !r9DueOverdue(due, today, hasTime: true);
   }
 
   /// U129: a series is overdue on the day it has a real instance, judged
@@ -1487,21 +1610,15 @@ class TodoPage extends ConsumerWidget {
     Map<String, TaskInstanceState> stateMap,
   ) {
     if (r9TodoRecurring(todo)) {
-      if (r9OccurrenceOn(todo, today) == null) return false;
-      if (_isDoneToday(todo, today, stateMap)) return false;
-      if (!r9TodoHasTime(todo)) return false;
-      final due = todo.dueDate;
-      if (due == null) return false;
-      return due.hour * 60 + due.minute < _nowMinutes;
+      final occurrence = r9OccurrenceOn(todo, today);
+      if (occurrence == null) return false;
+      if (r9InstanceSettled(_stateFor(todo, occurrence, stateMap))) {
+        return false;
+      }
+      return r9OccurrenceOverdue(occurrence, today);
     }
-    final due = todo.dueDate;
-    if (due == null) return false;
     if (r9TodoDone(todo) || r9TodoCancelled(todo)) return false;
-    final dueDay = r9Day(due);
-    if (dueDay.isAfter(today)) return false;
-    if (dueDay.isBefore(today)) return true;
-    if (!r9TodoHasTime(todo)) return false; // date-only is due all day
-    return due.hour * 60 + due.minute < _nowMinutes;
+    return r9TodoOverdue(todo, today);
   }
 
   bool _isDoneToday(
@@ -1512,23 +1629,16 @@ class TodoPage extends ConsumerWidget {
     if (r9TodoRecurring(todo)) {
       final occurrence = r9OccurrenceOn(todo, today);
       if (occurrence == null) return false;
-      return stateMap['${todo.syncId ?? ''}:${occurrence.occurrenceId}']
-              ?.status ==
-          'completed';
+      return r9InstanceCompleted(_stateFor(todo, occurrence, stateMap));
     }
     return r9TodoDone(todo);
   }
 
-  int get _nowMinutes {
-    final now = DateTime.now();
-    return now.hour * 60 + now.minute;
-  }
-
-  String _dueClock(Todo todo) {
-    final due = todo.dueDate;
-    if (due == null || !r9TodoHasTime(todo)) return '23:59';
-    return '${r9Two(due.hour)}:${r9Two(due.minute)}';
-  }
+  TaskInstanceState? _stateFor(
+    Todo todo,
+    TodoOccurrence occurrence,
+    Map<String, TaskInstanceState> stateMap,
+  ) => stateMap[r9TodoOccurrenceKey(todo, occurrence.occurrenceId)];
 
   int _sortDue(Todo a, Todo b, DateTime today) {
     // A series' stored anchor is historical; its row is ordered by the

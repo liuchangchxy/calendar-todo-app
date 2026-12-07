@@ -37,6 +37,7 @@ class R9TodoRow extends ConsumerWidget {
     this.onOpen,
     this.onArrange,
     this.onDelete,
+    this.deleteLabel,
   });
 
   final Todo todo;
@@ -72,6 +73,11 @@ class R9TodoRow extends ConsumerWidget {
   final VoidCallback? onOpen;
   final VoidCallback? onArrange;
   final VoidCallback? onDelete;
+
+  /// The destructive action's menu label. An occurrence row skips only that
+  /// instance; a series-level row keeps "Move to trash". The default keeps
+  /// every existing row unchanged.
+  final String? deleteLabel;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -271,7 +277,7 @@ class R9TodoRow extends ConsumerWidget {
               PopupMenuItem(
                 value: R9RowMenuAction.delete,
                 height: 40,
-                child: Text(r9s.moveToTrash),
+                child: Text(deleteLabel ?? r9s.moveToTrash),
               ),
             ],
           ),
