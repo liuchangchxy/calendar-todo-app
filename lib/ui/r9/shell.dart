@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/providers/account_provider.dart';
+import '../../domain/providers/calendar_view_provider.dart';
 import '../../domain/providers/feature_flags_provider.dart';
 import '../../domain/providers/sync_client_provider.dart';
 import '../../domain/providers/theme_provider.dart';
@@ -116,6 +117,18 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
     };
     if (todoMode != null) workspace.setTodoMode(todoMode);
 
+    // Acceptance deep links mirror `tab`/`view`: `calview=month|week|day`
+    // opens the calendar at that density (the prototype's `S.mobCalView`).
+    final calView = switch (query['calview']) {
+      'month' => CalendarViewMode.month,
+      'week' => CalendarViewMode.week,
+      'day' => CalendarViewMode.day,
+      _ => null,
+    };
+    if (calView != null) {
+      ref.read(calendarViewModeProvider.notifier).setViewMode(calView);
+    }
+
     final open = query['open'];
     if (open == 'todo') {
       final id = int.tryParse(query['id'] ?? '');
@@ -222,19 +235,11 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
                 )
               : const R9DetailPane(mobile: true)
         : workspace.overlay == R9Overlay.search
-        // Prototype `.search-ov`: the workspace stays live and visible behind
-        // the dimmed overlay, so Esc returns exactly where the user was.
-        ? Stack(
-            children: [
-              Positioned.fill(child: _workspaceView(context, ref, workspace)),
-              Positioned.fill(
-                child: R9SearchPage(
-                  overlay: true,
-                  initialQuery: _launchSearchQuery,
-                ),
-              ),
-            ],
-          )
+        // Prototype `.search-ov` is `position:fixed;inset:0` — it dims the top
+        // bar too and centres the panel at 12% of the *viewport*. The live
+        // workspace stays mounted underneath, so Esc returns exactly where the
+        // user was; the dimming layer itself is mounted at the root Stack.
+        ? _workspaceView(context, ref, workspace)
         : workspaceView;
 
     final mobileBody = workspace.overlay != R9Overlay.none
@@ -268,6 +273,16 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
             ),
             if (!desktop && composerVisible)
               const Positioned.fill(child: R9ComposerSurface(mobile: true)),
+            // `.search-ov{position:fixed;inset:0}` covers the top bar as well;
+            // mounting it at the root keeps the panel's 12vh offset measured
+            // from the real viewport instead of the body area below the bar.
+            if (desktop && workspace.overlay == R9Overlay.search)
+              Positioned.fill(
+                child: R9SearchPage(
+                  overlay: true,
+                  initialQuery: _launchSearchQuery,
+                ),
+              ),
           ],
         ),
       ),

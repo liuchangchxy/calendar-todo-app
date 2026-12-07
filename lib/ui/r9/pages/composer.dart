@@ -51,12 +51,30 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
   void initState() {
     super.initState();
     final draft = ref.read(r9ComposerProvider);
-    _title.text = draft?.title ?? '';
-    _notes.text = draft?.notes ?? '';
+    final initialTitle = draft?.title ?? '';
+    _title.value = TextEditingValue(
+      text: initialTitle,
+      selection: TextSelection.collapsed(offset: initialTitle.length),
+    );
+    _notes.value = TextEditingValue(text: draft?.notes ?? '');
     _syncedTitle = _title.text;
     _syncedNotes = _notes.text;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _titleFocus.requestFocus();
+      if (!mounted) return;
+      _titleFocus.requestFocus();
+      // Keep the caret at the end of a prefilled draft; focusing a web text
+      // field otherwise paints the whole title as a selection block. The
+      // browser applies its own selection after focus, so collapse it again on
+      // the next frame rather than with a timer.
+      _title.selection = TextSelection.collapsed(
+        offset: _title.text.length,
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_titleFocus.hasFocus) return;
+        _title.selection = TextSelection.collapsed(
+          offset: _title.text.length,
+        );
+      });
     });
   }
 
@@ -231,7 +249,8 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
           fontSize: widget.mobile ? 16 : 15,
           color: ds.ink,
         ),
-        decoration: InputDecoration.collapsed(
+        decoration: InputDecoration(
+          isCollapsed: true,
           hintText: draft.isTodo ? r9s.composerTodoHint : r9s.composerEventHint,
           hintStyle: R9Type.composerInput.copyWith(
             fontSize: widget.mobile ? 16 : 15,
@@ -239,6 +258,9 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
             fontWeight: FontWeight.w400,
           ),
           border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          disabledBorder: InputBorder.none,
         ),
         onChanged: (value) {
           _syncedTitle = value;
@@ -639,10 +661,14 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
                   maxLines: 3,
                   minLines: 2,
                   style: R9Type.body.copyWith(color: ds.ink2),
-                  decoration: InputDecoration.collapsed(
+                  decoration: InputDecoration(
+                    isCollapsed: true,
                     hintText: r9s.composerNotesHint,
                     hintStyle: R9Type.body.copyWith(color: ds.faint),
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
                   ),
                   onChanged: (value) {
                     _syncedNotes = value;
@@ -695,16 +721,17 @@ class _R9ComposerSurfaceState extends ConsumerState<R9ComposerSurface> {
       ),
       child: Row(
         children: [
-          Flexible(
+          Expanded(
             child: Text(
               draft.isTodo
                   ? r9s.composerTodoFootHint
                   : r9s.composerEventFootHint,
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: R9Type.hint.copyWith(color: ds.faint),
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: 8),
           R9Button(
             label: r9s.cancel,
             variant: R9ButtonVariant.ghost,

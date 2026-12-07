@@ -200,33 +200,37 @@ class _TagRow extends StatelessWidget {
       ),
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 50),
+          padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
           child: Row(
             children: [
-              R9Dot(color: r9SettingsColor(tag.color), size: 12),
+              // settings.js `.set-row`: ringed swatch · name · count · chevron.
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: ds.line),
+                ),
+                alignment: Alignment.center,
+                child: R9Dot(color: r9SettingsColor(tag.color), size: 10),
+              ),
               const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      tag.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: R9Type.fieldValue.copyWith(
-                        fontSize: 13.5,
-                        color: ds.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      s.itemsCount(usage),
-                      style: R9Type.micro.copyWith(color: ds.muted),
-                    ),
-                  ],
+                child: Text(
+                  tag.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: R9Type.fieldValue.copyWith(
+                    fontSize: 13.5,
+                    color: ds.ink,
+                  ),
                 ),
+              ),
+              Text(
+                s.itemsCount(usage),
+                style: R9Type.micro.copyWith(fontSize: 10.5, color: ds.muted),
               ),
               R9IconButton(
                 icon: Icons.delete_outline,
@@ -234,6 +238,7 @@ class _TagRow extends StatelessWidget {
                 tooltip: s.deleteTag,
                 onPressed: onDelete,
               ),
+              Icon(Icons.chevron_right, size: 12, color: ds.faint),
             ],
           ),
         ),

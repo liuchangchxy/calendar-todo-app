@@ -142,7 +142,7 @@ void main() {
 
     await tester.tap(find.text('写周报').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('安排'));
+    await tester.tap(find.text('安排时间'));
     await tester.pumpAndSettle();
 
     expect(find.text('计划执行时间'), findsOneWidget);

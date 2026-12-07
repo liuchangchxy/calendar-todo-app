@@ -59,8 +59,9 @@ class TodoPage extends ConsumerWidget {
     final active = allPending
         .where((todo) => _passFilter(todo, workspace, tagMap))
         .toList();
-    final uniqueActive = {for (final todo in active) todo.id: todo}.values
-        .toList();
+    final uniqueActive = {
+      for (final todo in active) todo.id: todo,
+    }.values.toList();
     final completedFiltered = (completed.valueOrNull ?? const [])
         .where((todo) => _passFilter(todo, workspace, tagMap))
         .toList();
@@ -134,28 +135,72 @@ class TodoPage extends ConsumerWidget {
       children: [
         // Prototype order: head (tabs + count + actions) → rail → filter →
         // list. The rail owns the browse date, so it sits under the tabs.
-        _head(
-          context,
-          ref,
-          today,
-          workspace,
-          uniqueActive,
-          unscheduledCount: (unplanned.valueOrNull ?? const [])
-              .where((todo) => _passFilter(todo, workspace, tagMap))
-              .length,
-        ),
+        if (context.r9Desktop)
+          _head(
+            context,
+            ref,
+            today,
+            workspace,
+            uniqueActive,
+            unscheduledCount: (unplanned.valueOrNull ?? const [])
+                .where((todo) => _passFilter(todo, workspace, tagMap))
+                .length,
+          ),
         // todo.js `todoDesktop` puts the rail under the head in All and Due;
         // mobile.js keeps it for the Due tab only (`.m-rail`), so a phone's
         // All list starts straight at its groups.
         if (context.r9Desktop
             ? workspace.todoMode != R9TodoMode.unscheduled
-            : workspace.todoMode == R9TodoMode.due)
+            : false)
           _rail(context, ref, today, workspace, calendars),
         if (workspace.calendarFilterId != null || workspace.tagFilterId != null)
           _filterLine(context, ref, workspace, calendars),
         body,
       ],
     );
+
+    if (!context.r9Desktop) {
+      // mobile.js `mobileTodo` order: pinned `.m-top` (待办 · search) → the
+      // `.m-filters` tab row → the Due rail → the scrolling list. The band and
+      // tabs do not travel with the rows.
+      return Column(
+        children: [
+          R9MobilePageHeader(
+            title: r9s.todo,
+            actions: [
+              R9IconButton(
+                icon: Icons.search,
+                size: 44,
+                iconSize: 18,
+                tooltip: r9s.search,
+                onPressed: () {
+                  ref.read(r9SearchProvider.notifier).open(R9View.todo);
+                  ref
+                      .read(r9WorkspaceProvider.notifier)
+                      .openOverlay(R9Overlay.search);
+                },
+              ),
+            ],
+          ),
+          _mobileFilters(context, ref, workspace),
+          if (workspace.todoMode == R9TodoMode.due)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: _rail(context, ref, today, workspace, calendars),
+            ),
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxWidth),
+                child: list,
+              ),
+            ),
+          ),
+          R9ComposerSlot(origin: R9ComposerOrigin.todo, fallbackDate: browse),
+        ],
+      );
+    }
 
     return Column(
       children: [
@@ -196,66 +241,9 @@ class TodoPage extends ConsumerWidget {
         R9SegmentedOption(R9TodoMode.due, r9s.due),
       ],
     );
-    final actions = [
-      R9IconButton(
-        icon: Icons.filter_alt_outlined,
-        size: 30,
-        iconSize: 15,
-        tooltip: r9s.filter,
-        onPressed: () => showFilterSheet(context, ref),
-      ),
-      R9IconButton(
-        icon: Icons.check_box_outlined,
-        size: 30,
-        iconSize: 15,
-        tooltip: r9s.toSchedule,
-        onPressed: () => _openPlanning(context, ref),
-      ),
-    ];
     if (!context.r9Desktop) {
-      // mobile.js `top('待办', '', search)` puts a page title row above the
-      // filter tabs; the desktop workspace already names the page in the nav.
-      return Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              height: 36,
-              child: Row(
-                children: [
-                  Text(
-                    r9s.todo,
-                    style: R9Type.rowTitle.copyWith(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w600,
-                      color: ds.ink,
-                    ),
-                  ),
-                  const Spacer(),
-                  R9IconButton(
-                    icon: Icons.search,
-                    iconSize: 18,
-                    tooltip: r9s.search,
-                    onPressed: () {
-                      ref
-                          .read(r9SearchProvider.notifier)
-                          .open(R9View.todo);
-                      ref
-                          .read(r9WorkspaceProvider.notifier)
-                          .openOverlay(R9Overlay.search);
-                    },
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-            Row(children: [tabs, const Spacer(), ...actions]),
-            const SizedBox(height: 4),
-            Text(count, style: R9Type.meta.copyWith(color: ds.muted)),
-          ],
-        ),
-      );
+      // Phone head lives in `_mobileFilters`; `_head` is the desktop band.
+      return const SizedBox.shrink();
     }
     return Padding(
       padding: const EdgeInsets.only(top: 20, bottom: 4),
@@ -277,6 +265,48 @@ class TodoPage extends ConsumerWidget {
             small: true,
             icon: Icons.check_box_outlined,
             onPressed: () => _openPlanning(context, ref),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// mobile.js `.m-filters`: the three modes stretched across the width with a
+  /// single 44px filter button on the right, hairline below. Unlike desktop,
+  /// there is no count line — each group header carries its own count.
+  Widget _mobileFilters(
+    BuildContext context,
+    WidgetRef ref,
+    R9Workspace workspace,
+  ) {
+    final ds = context.r9;
+    final tabs = R9Segmented<R9TodoMode>(
+      value: workspace.todoMode,
+      expanded: true,
+      onChanged: (mode) {
+        ref.read(r9WorkspaceProvider.notifier).setTodoMode(mode);
+      },
+      options: [
+        R9SegmentedOption(R9TodoMode.unscheduled, r9s.unplanned),
+        R9SegmentedOption(R9TodoMode.all, r9s.allTodos),
+        R9SegmentedOption(R9TodoMode.due, r9s.due),
+      ],
+    );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: ds.lineSoft)),
+      ),
+      child: Row(
+        children: [
+          Expanded(child: tabs),
+          const SizedBox(width: 8),
+          R9IconButton(
+            icon: Icons.filter_alt_outlined,
+            size: 44,
+            iconSize: 17,
+            tooltip: r9s.filter,
+            onPressed: () => showFilterSheet(context, ref),
           ),
         ],
       ),
@@ -333,13 +363,112 @@ class TodoPage extends ConsumerWidget {
     final filtered =
         workspace.calendarFilterId != null || workspace.tagFilterId != null;
 
+    if (!context.r9Desktop) {
+      // mobile.js `.m-rail`: date title (no chevron), the five-day strip, and
+      // 回今天 under the strip. `.mrail-today`'s `align-self:flex-end` never
+      // applies (the parent is a block container), so the live prototype paints
+      // it at the left edge. The filter lives in the pinned `.m-filters` row
+      // above, and the week-jump row is desktop furniture.
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(0, 6, 0, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                InkWell(
+                  onTap: () => _pickDate(context, ref, workspace.browseDate),
+                  borderRadius: BorderRadius.circular(R9Size.r3),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.calendar_today_outlined,
+                          size: 11,
+                          color: ds.faint,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          r9Md(workspace.browseDate),
+                          style: R9Type.meta.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: ds.ink2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Row(
+              children: [
+                for (final day in days)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: _RailDay(
+                        day: day,
+                        today: today,
+                        selected: r9SameDay(day, workspace.browseDate),
+                        count: countFor(day),
+                        onTap: () {
+                          ref.read(r9WorkspaceProvider.notifier)
+                            ..setBrowseDate(day)
+                            ..setTodoMode(R9TodoMode.due);
+                        },
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            // mobile.js `.m-rail` is a block container, so `.mrail-today`'s
+            // `align-self:flex-end` never applies: the live prototype paints
+            // 回今天 at the left edge, under the strip.
+            Align(
+              alignment: Alignment.centerLeft,
+              child: InkWell(
+                onTap: () => ref
+                    .read(r9WorkspaceProvider.notifier)
+                    .resetRailToToday(),
+                borderRadius: BorderRadius.circular(R9Size.r3),
+                // mobile.js `.mrail-today`: a bare 32px text button under the
+                // strip — not a boxed ghost button.
+                child: Container(
+                  height: 32,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  alignment: Alignment.center,
+                  child: Text(
+                    r9s.backToToday,
+                    style: R9Type.meta.copyWith(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: ds.muted,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Rail top: browse date, 回今天, 筛选 — the prototype puts week
-          // navigation *under* the day strip, not as chevrons above it.
+          // todo.js `rail()` emits the title and the two ghost buttons as
+          // direct children of `.todo-rail`; the CSS rules for a `.rail-top`
+          // wrapper never apply. Measured in the live prototype, 回今天 and
+          // 筛选 sit on their own row, left-aligned under the title.
           Row(
             children: [
               InkWell(
@@ -377,7 +506,11 @@ class TodoPage extends ConsumerWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Row(
+            children: [
               R9Button(
                 label: r9s.backToToday,
                 small: true,
@@ -395,7 +528,7 @@ class TodoPage extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 9),
           Row(
             children: [
               for (final day in days)
@@ -418,11 +551,9 @@ class TodoPage extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 8),
-          // Week navigation lives below the strip (prototype `.rail-nav`):
-          // 上一周 · 远跳 · 下一周, all centred. A phone strip is only five
-          // days wide, so the same controls step by a week, not by five days.
+          // Week navigation lives below the strip (prototype `.rail-nav`,
+          // left-aligned): 上一周 · 远跳 · 下一周.
           Row(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               _RailNavButton(
                 label: r9s.prevWeek,
@@ -515,9 +646,15 @@ class TodoPage extends ConsumerWidget {
     required Map<int, Calendar> calendars,
     required Map<int, List<TaskAllocationCalendarItem>> allocationMap,
   }) {
+    // todo.js: `withDue.sort((a,b) => (a.due.date||'').localeCompare(b.due.date||'')
+    // || b.priority - a.priority)` — the deadline's DAY decides the order, and
+    // same-day items go by priority. Comparing the full instant instead pushed
+    // a 17:00 deadline below every date-only item of the same day.
     final withDue = todos.where((todo) => todo.dueDate != null).toList()
       ..sort((a, b) {
-        final byDate = a.dueDate!.compareTo(b.dueDate!);
+        final da = r9Day(a.dueDate!);
+        final db = r9Day(b.dueDate!);
+        final byDate = da.compareTo(db);
         return byDate != 0 ? byDate : b.priority.compareTo(a.priority);
       });
     final noDue = todos.where((todo) => todo.dueDate == null).toList()
@@ -650,9 +787,9 @@ class TodoPage extends ConsumerWidget {
         none.add(todo);
       }
     }
-    overdue.sort(_sortDue);
-    dueToday.sort(_sortDue);
-    later.sort(_sortDue);
+    overdue.sort((a, b) => _sortDue(a, b, today));
+    dueToday.sort((a, b) => _sortDue(a, b, today));
+    later.sort((a, b) => _sortDue(a, b, today));
     none.sort((a, b) => b.priority.compareTo(a.priority));
     series.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
@@ -703,9 +840,10 @@ class TodoPage extends ConsumerWidget {
     }
 
     Widget liveRow(Todo todo, String group) {
-      final occurrenceId = r9TodoRecurring(todo)
-          ? r9OccurrenceOn(todo, today)?.occurrenceId
+      final occurrence = r9TodoRecurring(todo)
+          ? r9OccurrenceOn(todo, today)
           : null;
+      final occurrenceId = occurrence?.occurrenceId;
       // U181: a series-level row has no single completion state — it stays
       // neutral and its check asks which instance instead of claiming one.
       final neutral = r9TodoRecurring(todo) && occurrenceId == null;
@@ -718,6 +856,10 @@ class TodoPage extends ConsumerWidget {
         today: today,
         calendars: calendars,
         occurrenceId: occurrenceId,
+        occurrenceDue: occurrence == null ? null : r9OccurrenceDue(occurrence),
+        occurrenceHasTime: occurrence == null
+            ? null
+            : r9OccurrenceHasTime(occurrence),
         done: neutral ? false : doneState,
         neutral: neutral,
         compact: !context.r9Desktop,
@@ -878,7 +1020,8 @@ class TodoPage extends ConsumerWidget {
       if (r9TodoRecurring(todo)) {
         final occurrence = r9OccurrenceOn(todo, browse);
         if (occurrence == null) continue;
-        final state = stateMap['${todo.syncId ?? ''}:${occurrence.occurrenceId}'];
+        final state =
+            stateMap['${todo.syncId ?? ''}:${occurrence.occurrenceId}'];
         if (state?.status == 'completed') continue;
         rows.add((todo, occurrence.occurrenceId, false));
       } else if (todo.dueDate != null && r9SameDay(todo.dueDate!, browse)) {
@@ -888,7 +1031,9 @@ class TodoPage extends ConsumerWidget {
     rows.sort((a, b) {
       final at = _dueClock(a.$1);
       final bt = _dueClock(b.$1);
-      return at == bt ? b.$1.priority.compareTo(a.$1.priority) : at.compareTo(bt);
+      return at == bt
+          ? b.$1.priority.compareTo(a.$1.priority)
+          : at.compareTo(bt);
     });
 
     final pinned = [
@@ -965,6 +1110,18 @@ class TodoPage extends ConsumerWidget {
             today: today,
             calendars: calendars,
             occurrenceId: occurrenceId,
+            occurrenceDue: occurrenceId == null
+                ? null
+                : DateTime(
+                    browse.year,
+                    browse.month,
+                    browse.day,
+                    todo.dueDate?.hour ?? 0,
+                    todo.dueDate?.minute ?? 0,
+                  ),
+            occurrenceHasTime: occurrenceId == null
+                ? null
+                : r9TodoHasTime(todo),
             done: false,
             compact: !context.r9Desktop,
             plannedAt: _plannedAt(
@@ -1081,6 +1238,11 @@ class TodoPage extends ConsumerWidget {
         label: label,
         count: count,
         open: open,
+        // mobile.js `mobileTodoList` groups use `.m-grp`: 44px, count at the
+        // far right, a hairline under the row. Today's phone groups use the
+        // `.m-h` form instead (count beside the label).
+        countAtEnd: !context.r9Desktop,
+        divider: !context.r9Desktop,
         onTap: () => ref
             .read(r9WorkspaceProvider.notifier)
             .toggleGroup(key, fallback: fallbackOpen),
@@ -1098,19 +1260,30 @@ class TodoPage extends ConsumerWidget {
     Map<int, Calendar> calendars, {
     Map<int, List<TaskAllocationCalendarItem>> allocationMap = const {},
   }) {
+    final occurrence = r9TodoRecurring(todo)
+        ? r9OccurrenceOn(todo, today)
+        : null;
     return R9TodoRow(
       todo: todo,
       today: today,
       calendars: calendars,
+      occurrenceId: occurrence?.occurrenceId,
+      occurrenceDue: occurrence == null ? null : r9OccurrenceDue(occurrence),
+      occurrenceHasTime: occurrence == null
+          ? null
+          : r9OccurrenceHasTime(occurrence),
       compact: !context.r9Desktop,
       plannedAt: _plannedAt(
         allocationMap[todo.id],
+        occurrenceId: occurrence?.occurrenceId,
         recurring: r9TodoRecurring(todo),
       ),
       onToggle: r9TodoRecurring(todo)
           ? () => _completeSeries(context, ref, todo, group: 'none')
           : () => _toggle(context, ref, todo, null, done: r9TodoDone(todo)),
-      onOpen: () => ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
+      onOpen: () => ref
+          .read(r9WorkspaceProvider.notifier)
+          .openTodo(todo.id, occurrence: occurrence?.occurrenceId),
       onArrange: r9TodoRecurring(todo)
           ? () => _arrangeSeries(context, ref, todo, group: 'none')
           : () => showArrangeSheet(context, ref, todo: todo),
@@ -1188,7 +1361,9 @@ class TodoPage extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            done ? r9s.markedIncomplete(todo.summary) : r9s.completedNamed(todo.summary),
+            done
+                ? r9s.markedIncomplete(todo.summary)
+                : r9s.completedNamed(todo.summary),
           ),
           action: SnackBarAction(
             label: r9s.undo,
@@ -1216,9 +1391,9 @@ class TodoPage extends ConsumerWidget {
     } catch (error) {
       debugPrint('r9 todo: completion failed: $error');
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(r9s.completionFailed)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(r9s.completionFailed)));
       }
     }
   }
@@ -1268,11 +1443,7 @@ class TodoPage extends ConsumerWidget {
     return 'later';
   }
 
-  Future<void> _delete(
-    BuildContext context,
-    WidgetRef ref,
-    Todo todo,
-  ) async {
+  Future<void> _delete(BuildContext context, WidgetRef ref, Todo todo) async {
     await ref.read(deleteTodoProvider)(todo.id);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1359,30 +1530,50 @@ class TodoPage extends ConsumerWidget {
     return '${r9Two(due.hour)}:${r9Two(due.minute)}';
   }
 
-  int _sortDue(Todo a, Todo b) {
-    final byDate = (a.dueDate ?? a.createdAt).compareTo(b.dueDate ?? b.createdAt);
-    return byDate != 0 ? byDate : b.priority.compareTo(a.priority);
+  int _sortDue(Todo a, Todo b, DateTime today) {
+    // A series' stored anchor is historical; its row is ordered by the
+    // instance on the surface date, exactly like the deadline it prints.
+    final da = _rowDue(a, today);
+    final db = _rowDue(b, today);
+    final byDay = DateTime(
+      da.year,
+      da.month,
+      da.day,
+    ).compareTo(DateTime(db.year, db.month, db.day));
+    if (byDay != 0) return byDay;
+    // A date-only deadline is due at the end of its day, not at midnight.
+    final ma = _rowHasTime(a, today) ? da.hour * 60 + da.minute : 23 * 60 + 59;
+    final mb = _rowHasTime(b, today) ? db.hour * 60 + db.minute : 23 * 60 + 59;
+    final byClock = ma.compareTo(mb);
+    return byClock != 0 ? byClock : b.priority.compareTo(a.priority);
+  }
+
+  DateTime _rowDue(Todo todo, DateTime today) {
+    if (r9TodoRecurring(todo)) {
+      final occurrence = r9OccurrenceOn(todo, today);
+      final due = occurrence == null ? null : r9OccurrenceDue(occurrence);
+      if (due != null) return due;
+    }
+    return todo.dueDate ?? todo.createdAt;
+  }
+
+  bool _rowHasTime(Todo todo, DateTime today) {
+    if (r9TodoRecurring(todo)) {
+      final occurrence = r9OccurrenceOn(todo, today);
+      if (occurrence != null) return r9OccurrenceHasTime(occurrence);
+    }
+    return r9TodoHasTime(todo);
   }
 }
 
 /// The plan an occurrence is actually placed at, printed as `已安排 3/4 09:00`.
-/// An instance shows ITS plan, never the series' first (U82).
+/// An instance shows ITS plan, never the series' first (U82). The rule lives in
+/// `data.dart` so Today prints the same fact.
 DateTime? _plannedAt(
   List<TaskAllocationCalendarItem>? items, {
   String? occurrenceId,
   required bool recurring,
-}) {
-  if (items == null || items.isEmpty) return null;
-  final pool = occurrenceId == null
-      ? items
-      : items
-            .where((item) => item.allocation.occurrenceId == occurrenceId)
-            .toList();
-  if (pool.isEmpty) return null;
-  final ordered = pool.toList()
-    ..sort((a, b) => a.allocation.startAt.compareTo(b.allocation.startAt));
-  return ordered.first.allocation.startAt.toLocal();
-}
+}) => r9PlannedAtFor(items, occurrenceId: occurrenceId, recurring: recurring);
 
 /// The small ghost text button under the day strip: `‹ 上一周`, `远跳`,
 /// `下一周 ›`. Mirrors the prototype's `.rail-nav button`.
@@ -1403,9 +1594,7 @@ class _RailNavButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final ds = context.r9;
     final text = Text(label, style: R9Type.meta.copyWith(color: ds.muted));
-    final glyph = icon == null
-        ? null
-        : Icon(icon, size: 12, color: ds.muted);
+    final glyph = icon == null ? null : Icon(icon, size: 12, color: ds.muted);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(R9Size.r3),
@@ -1414,9 +1603,15 @@ class _RailNavButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!iconAfter && glyph != null) ...[glyph, const SizedBox(width: 3)],
+            if (!iconAfter && glyph != null) ...[
+              glyph,
+              const SizedBox(width: 3),
+            ],
             text,
-            if (iconAfter && glyph != null) ...[const SizedBox(width: 3), glyph],
+            if (iconAfter && glyph != null) ...[
+              const SizedBox(width: 3),
+              glyph,
+            ],
           ],
         ),
       ),
@@ -1465,18 +1660,20 @@ class _RailDay extends StatelessWidget {
             Text(
               '${day.day}',
               style: R9Type.rowTitle.copyWith(
-                fontSize: 14.5,
+                // `.rd .d` is 14.5 on desktop; the phone's `.m-rail .d` is 16.
+                fontSize: context.r9Desktop ? 14.5 : 16,
                 fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
                 color: isToday ? ds.primary : ds.ink2,
               ),
             ),
             Container(
-              width: 14,
+              width: context.r9Desktop ? 14 : 12,
               height: 3,
-              margin: const EdgeInsets.only(top: 3),
+              margin: const EdgeInsets.only(top: 1),
               decoration: BoxDecoration(
                 color: count > 0
-                    ? (selected ? ds.primary : ds.ink.withValues(alpha: 0.3))
+                    ? (selected ? ds.primary : ds.faint)
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(2),
               ),

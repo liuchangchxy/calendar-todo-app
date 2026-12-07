@@ -20,11 +20,10 @@ import '../../tokens.dart';
 import 'settings_common.dart';
 
 /// Settings · 数据. Four independent interoperability workflows plus a live
-/// overview of what is on this device.
+/// overview of what is on this device. The trash is its own settings section
+/// (settings.js keeps it in the left column), not a fifth card here.
 class R9DataSettings extends ConsumerWidget {
-  const R9DataSettings({super.key, required this.onJump});
-
-  final ValueChanged<R9SettingsSection> onJump;
+  const R9DataSettings({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -106,13 +105,6 @@ class R9DataSettings extends ConsumerWidget {
           ],
         ),
         R9SettingsNote(s.dataBackupNote),
-        R9SectionHead(label: s.sectionTrash),
-        R9SettingsTaskCard(
-          icon: Icons.delete_outline,
-          title: s.dataTrashEntry,
-          description: s.dataTrashEntryDesc,
-          onTap: () => onJump(R9SettingsSection.trash),
-        ),
       ],
     );
   }

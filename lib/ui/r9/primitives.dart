@@ -229,12 +229,17 @@ class R9Segmented<T> extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.large = false,
+    this.expanded = false,
   });
 
   final List<R9SegmentedOption<T>> options;
   final T value;
   final ValueChanged<T> onChanged;
   final bool large;
+
+  /// Fills the available width with equal segments. The prototype's phone
+  /// tab rows (`.m-filters .m-tabs`, `.m-calbar .m-tabs`) do this.
+  final bool expanded;
 
   @override
   Widget build(BuildContext context) {
@@ -246,15 +251,25 @@ class R9Segmented<T> extends StatelessWidget {
         borderRadius: BorderRadius.circular(R9Size.r5),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
         children: [
           for (final option in options)
-            _Segment(
-              label: option.label,
-              selected: option.value == value,
-              large: large,
-              onTap: () => onChanged(option.value),
-            ),
+            if (expanded)
+              Expanded(
+                child: _Segment(
+                  label: option.label,
+                  selected: option.value == value,
+                  large: large,
+                  onTap: () => onChanged(option.value),
+                ),
+              )
+            else
+              _Segment(
+                label: option.label,
+                selected: option.value == value,
+                large: large,
+                onTap: () => onChanged(option.value),
+              ),
         ],
       ),
     );
@@ -316,23 +331,26 @@ class R9Switch extends StatelessWidget {
       child: AnimatedContainer(
         duration: R9Motion.fast,
         curve: R9Motion.enter,
-        width: 36,
-        height: 20,
+        // base.css `button.sw`: 38×22 track, 18px knob, accent when on. The
+        // prototype's every real toggle is a <button class="sw">, so it takes
+        // the accent fill — the ink variant only styled the 6px meta dot.
+        width: 38,
+        height: 22,
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
-          color: value ? ds.ink : ds.surface3,
+          color: value ? ds.primary : ds.surface3,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: value ? ds.ink : ds.line),
+          border: Border.all(color: value ? ds.primary : ds.line),
         ),
         child: AnimatedAlign(
           duration: R9Motion.fast,
           curve: R9Motion.enter,
           alignment: value ? Alignment.centerRight : Alignment.centerLeft,
           child: Container(
-            width: 14,
-            height: 14,
+            width: 18,
+            height: 18,
             decoration: BoxDecoration(
-              color: value ? ds.bg : ds.surface,
+              color: value ? ds.onPrimary : ds.surface,
               shape: BoxShape.circle,
               boxShadow: R9Shadows.one,
             ),
@@ -420,7 +438,10 @@ class R9Field extends StatelessWidget {
         children: [
           Text(label, style: R9Type.fieldLabel.copyWith(color: ds.muted)),
           const Spacer(),
-          if (icon != null) ...[
+          // A leading glyph belongs to the row's subject (person, cloud);
+          // a chevron is the row's affordance and always closes it, exactly
+          // like settings.js `.ovw-row` (key · value · chevR).
+          if (icon != null && icon != Icons.chevron_right) ...[
             Icon(icon, size: 12, color: ds.faint),
             const SizedBox(width: 5),
           ],
@@ -435,6 +456,10 @@ class R9Field extends StatelessWidget {
             ),
           ),
           if (trailing != null) ...[const SizedBox(width: 6), trailing!],
+          if (icon == Icons.chevron_right) ...[
+            const SizedBox(width: 5),
+            Icon(icon, size: 12, color: ds.faint),
+          ],
         ],
       ),
     );
@@ -586,6 +611,9 @@ class R9GroupHeader extends StatelessWidget {
     required this.onTap,
     this.hiddenCount = 0,
     this.trailing,
+    this.countAtEnd = false,
+    this.divider = false,
+    this.chevron = true,
   });
 
   final String label;
@@ -595,30 +623,77 @@ class R9GroupHeader extends StatelessWidget {
   final int hiddenCount;
   final Widget? trailing;
 
+  /// mobile.js `.m-grp` (the Todo page's phone groups) puts the count at the
+  /// far right of a 44px hairline row; `.m-h` (Today) keeps it beside the
+  /// label. Both forms exist in the prototype, so the caller picks.
+  final bool countAtEnd;
+
+  /// The Todo phone groups draw a bottom hairline; Today's `.m-h` does not.
+  final bool divider;
+
+  /// mobile.js `.m-h` (Today's phone groups) has no disclosure chevron — the
+  /// count and the “还有 N 项” action carry the state. `.m-grp` and the
+  /// desktop `.grp` both show one.
+  final bool chevron;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
+    // mobile.js `.m-h`: a 38px row whose “还有 N 项” is an accent action, not a
+    // grey footnote; calendar.js/today.js `.grp` keeps the quiet desktop form.
+    final compact = !context.r9Desktop;
+    final countStyle = R9Type.meta.copyWith(color: ds.muted);
     return InkWell(
       onTap: onTap,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 36),
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        constraints: BoxConstraints(
+          minHeight: compact ? (countAtEnd ? 44 : 38) : 36,
+        ),
+        padding: EdgeInsets.symmetric(vertical: compact ? 0 : 6),
+        decoration: compact && divider
+            ? BoxDecoration(
+                border: Border(bottom: BorderSide(color: ds.lineSoft)),
+              )
+            : null,
         child: Row(
           children: [
-            AnimatedRotation(
-              duration: R9Motion.fast,
-              turns: open ? 0.25 : 0,
-              child: Icon(Icons.chevron_right, size: 12, color: ds.faint),
+            if (chevron) ...[
+              AnimatedRotation(
+                duration: R9Motion.fast,
+                turns: open ? 0.25 : 0,
+                child: Icon(Icons.chevron_right, size: 12, color: ds.faint),
+              ),
+              const SizedBox(width: 5),
+            ],
+            Text(
+              label,
+              style: compact
+                  ? R9Type.groupLabel.copyWith(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: ds.ink2,
+                    )
+                  : R9Type.groupLabel.copyWith(color: ds.ink2),
             ),
-            const SizedBox(width: 5),
-            Text(label, style: R9Type.groupLabel.copyWith(color: ds.ink2)),
-            const SizedBox(width: 6),
-            Text('$count', style: R9Type.meta.copyWith(color: ds.muted)),
+            if (!countAtEnd) ...[
+              const SizedBox(width: 6),
+              Text('$count', style: countStyle),
+            ],
             const Spacer(),
+            if (countAtEnd) Text('$count', style: countStyle),
             if (!open && hiddenCount > 0)
-              Text(
-                r9s.moreItems(hiddenCount),
-                style: R9Type.micro.copyWith(color: ds.muted),
+              Padding(
+                padding: EdgeInsets.only(left: countAtEnd ? 8 : 0),
+                child: Text(
+                  r9s.moreItems(hiddenCount),
+                  style: compact
+                      ? R9Type.meta.copyWith(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: ds.primary,
+                        )
+                      : R9Type.micro.copyWith(color: ds.muted),
+                ),
               ),
             if (trailing != null) trailing!,
           ],
@@ -667,6 +742,68 @@ class R9SectionHead extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// mobile.js `.m-top`: the phone's pinned page header. A 56px band with an
+/// 18px inset, a 21px semibold title, an optional weekday beside it and a row
+/// of 44px icon actions on the right. Every phone page (Today, Todo, Me,
+/// Calendar) uses this band; the content scrolls beneath it.
+class R9MobilePageHeader extends StatelessWidget {
+  const R9MobilePageHeader({
+    super.key,
+    required this.title,
+    this.contextLabel,
+    this.actions = const [],
+  });
+
+  final String title;
+  final String? contextLabel;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Container(
+      height: 56,
+      padding: const EdgeInsets.only(left: 18, right: 4),
+      decoration: BoxDecoration(
+        color: ds.bg,
+        border: Border(bottom: BorderSide(color: ds.line)),
+      ),
+      child: Row(
+        children: [
+          Flexible(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: R9Type.pageDate.copyWith(
+                fontSize: 21,
+                height: 1.2,
+                letterSpacing: 0,
+                color: ds.ink,
+              ),
+            ),
+          ),
+          const Spacer(),
+          // mobile.js `top()`: the weekday sits at the far end of the band,
+          // just before the action button — h1 flexes, so the label floats
+          // right rather than hugging the date.
+          if (contextLabel != null) ...[
+            Text(
+              contextLabel!,
+              style: R9Type.pageContext.copyWith(
+                fontSize: 13,
+                color: ds.muted,
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          ...actions,
         ],
       ),
     );

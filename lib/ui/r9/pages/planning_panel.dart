@@ -2,13 +2,48 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/local/database/app_database.dart';
+import '../../../domain/providers/action_projection_provider.dart';
 import '../../../domain/providers/todos_provider.dart';
+import '../../../domain/records/todo_occurrence.dart';
 import '../../../l10n/r9_calendar_strings.dart';
 import '../data.dart';
 import '../format.dart';
 import '../primitives.dart';
 import '../tokens.dart';
 import 'sheets.dart';
+
+/// Prototype `DS.planGroup` (U193), occurrence-aware: a recurring series is
+/// judged by *today's* instance, not by the series' historical anchor. Without
+/// this, 服药记录 fell into 逾期 while the prototype (and the user) sees it in
+/// 今天截止.
+String _planGroupOf(
+  Todo todo,
+  DateTime today,
+  R9CalendarStrings s,
+  ProjectedTaskInstance? todayInstance,
+) {
+  if (todayInstance != null && !todayInstance.isCompleted) {
+    final due = r9OccurrenceDue(todayInstance.occurrence);
+    if (due != null &&
+        r9DueOverdue(
+          due,
+          today,
+          hasTime: r9OccurrenceHasTime(todayInstance.occurrence),
+        )) {
+      return s.planningGroupOverdue;
+    }
+    return s.planningGroupToday;
+  }
+  if (r9TodoRecurring(todo)) return s.planningGroupSeries;
+  if (r9TodoOverdue(todo, today)) return s.planningGroupOverdue;
+  final due = todo.dueDate;
+  if (due != null && r9SameDay(due, today) && !r9TodoDone(todo)) {
+    return s.planningGroupToday;
+  }
+  if (due == null) return s.planningGroupNone;
+  if (r9Day(due).isAfter(today)) return s.planningGroupLater;
+  return s.planningGroupNone;
+}
 
 /// The Calendar's 待安排 rail: every to-do without planned time, grouped the
 /// way the prototype groups it, searchable, and each row can be dragged onto
@@ -69,11 +104,33 @@ class _R9PlanningPanelState extends ConsumerState<R9PlanningPanel> {
       s.planningGroupLater: [],
       s.planningGroupNone: [],
     };
+    final projection = ref.watch(actionProjectionProvider).valueOrNull;
+    final todayInstances = <int, ProjectedTaskInstance>{
+      for (final instance
+          in projection?.todayTaskInstances ??
+              const <ProjectedTaskInstance>[])
+        instance.todo.id: instance,
+    };
     for (final todo in visible) {
-      groups[_groupOf(todo, s)]!.add(todo);
+      groups[_planGroupOf(
+        todo,
+        widget.today,
+        s,
+        todayInstances[todo.id],
+      )]!.add(todo);
     }
-    for (final list in groups.values) {
-      list.sort((a, b) => b.priority.compareTo(a.priority));
+    for (final entry in groups.entries) {
+      // calendar.js sorts each group by priority alone (`b.priority - a.priority`).
+      // JavaScript's sort is stable, so equal-priority rows keep the fixture's
+      // insertion order; Dart's List.sort is not. Tie-break on the record's own
+      // order (sortOrder, then id) — the DAO hands rows over by due date, which
+      // put 服药记录 above 写 Q4 提案初稿 inside 今天截止未安排.
+      entry.value.sort((a, b) {
+        final byPriority = b.priority.compareTo(a.priority);
+        if (byPriority != 0) return byPriority;
+        final byOrder = a.sortOrder.compareTo(b.sortOrder);
+        return byOrder != 0 ? byOrder : a.id.compareTo(b.id);
+      });
     }
 
     return Container(
@@ -221,17 +278,6 @@ class _R9PlanningPanelState extends ConsumerState<R9PlanningPanel> {
   /// overdue whether or not it repeats, a series that is due today is due
   /// today, and only then does a series become 重复系列. Every unscheduled
   /// object lands in exactly one group, and the header count equals the rows.
-  String _groupOf(Todo todo, R9CalendarStrings s) {
-    if (r9TodoOverdue(todo, widget.today)) return s.planningGroupOverdue;
-    final due = todo.dueDate;
-    if (due != null && r9SameDay(due, widget.today) && !r9TodoDone(todo)) {
-      return s.planningGroupToday;
-    }
-    if (r9TodoRecurring(todo)) return s.planningGroupSeries;
-    if (due == null) return s.planningGroupNone;
-    if (r9Day(due).isAfter(widget.today)) return s.planningGroupLater;
-    return s.planningGroupNone;
-  }
 }
 
 class _PlanRow extends StatelessWidget {
@@ -273,9 +319,11 @@ class _PlanRow extends StatelessWidget {
       if (r9TodoRecurring(todo))
         r9RepeatLabel(todo.rrule ?? todo.recurrenceRule)
       else if (due != null)
+        // calendar.js `planSide`: `工作 · 逾期 12/4` when the deadline passed,
+        // `工作 · 12/7 截止` otherwise — the date itself, never a day count.
         overdue
-            ? strings.overdueDays(r9OverdueDays(due, today))
-            : r9MdShort(due),
+            ? strings.planningOverdue(r9MdShort(due))
+            : strings.planningDue(r9MdShort(due)),
     ].join(' · ');
 
     return Padding(
@@ -325,12 +373,13 @@ class _PlanRow extends StatelessWidget {
                             meta,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            // calendar.js never paints this line red: `.p1`
+                            // exists in base.css but no renderer emits it. The
+                            // rail's 逾期未安排 caption carries the urgency;
+                            // tinting the meta made 服药记录 look overdue.
                             style: R9Type.micro.copyWith(
                               fontSize: 10.5,
-                              color: overdue ? ds.danger : ds.muted,
-                              fontWeight: overdue
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
+                              color: ds.muted,
                             ),
                           ),
                         ),
@@ -468,8 +517,20 @@ class _PlanningSheetBodyState extends ConsumerState<_PlanningSheetBody> {
       s.planningGroupLater: [],
       s.planningGroupNone: [],
     };
+    final projection = ref.watch(actionProjectionProvider).valueOrNull;
+    final todayInstances = <int, ProjectedTaskInstance>{
+      for (final instance
+          in projection?.todayTaskInstances ??
+              const <ProjectedTaskInstance>[])
+        instance.todo.id: instance,
+    };
     for (final todo in all) {
-      groups[_groupOf(todo, s)]!.add(todo);
+      groups[_planGroupOf(
+        todo,
+        widget.today,
+        s,
+        todayInstances[todo.id],
+      )]!.add(todo);
     }
 
     return Padding(
@@ -632,17 +693,5 @@ class _PlanningSheetBodyState extends ConsumerState<_PlanningSheetBody> {
         ],
       ),
     );
-  }
-
-  String _groupOf(Todo todo, R9CalendarStrings s) {
-    if (r9TodoOverdue(todo, widget.today)) return s.planningGroupOverdue;
-    final due = todo.dueDate;
-    if (due != null && r9SameDay(due, widget.today) && !r9TodoDone(todo)) {
-      return s.planningGroupToday;
-    }
-    if (r9TodoRecurring(todo)) return s.planningGroupSeries;
-    if (due == null) return s.planningGroupNone;
-    if (r9Day(due).isAfter(widget.today)) return s.planningGroupLater;
-    return s.planningGroupNone;
   }
 }

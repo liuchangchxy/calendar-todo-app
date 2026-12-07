@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dayspark_recurrence/dayspark_recurrence.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,6 +24,7 @@ import '../primitives.dart';
 import '../state.dart';
 import '../tokens.dart';
 import 'editors.dart';
+import 'pickers/date_pickers.dart';
 import 'sheets.dart';
 
 class R9DetailPane extends ConsumerWidget {
@@ -261,12 +263,6 @@ class _TodoDetailBody extends ConsumerWidget {
     final shownRule = todo.recurrenceRule ?? todo.rrule;
     final reminderAnchor = due != null && hasTime ? due : null;
 
-    final statusLabel = occurrenceId != null
-        ? (occurrenceState?.status == 'completed'
-              ? l.statusCompleted
-              : l.statusNeedsAction)
-        : l.statusLabel(todo.status);
-
     return Column(
       children: [
         _DetailHeader(
@@ -275,8 +271,9 @@ class _TodoDetailBody extends ConsumerWidget {
               : l.todo,
           mobile: mobile,
           onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
-          onEdit: () => _edit(context, ref),
-          editTooltip: l.editTodo,
+          onEdit: () {},
+          editTooltip: '',
+          showEdit: false,
         ),
         Expanded(
           child: ListView(
@@ -295,19 +292,23 @@ class _TodoDetailBody extends ConsumerWidget {
                   ),
                   const SizedBox(width: 4),
                   Expanded(
-                    child: Text(
-                      todo.summary,
-                      style:
-                          (mobile
-                                  ? R9Type.detailTitleMobile
-                                  : R9Type.detailTitle)
-                              .copyWith(
-                                color: done || cancelled ? ds.faint : ds.ink,
-                                decoration: done
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                                decorationColor: ds.faint,
-                              ),
+                    child: InkWell(
+                      onTap: () => _rename(context, ref, todo.summary),
+                      borderRadius: BorderRadius.circular(R9Size.r3),
+                      child: Text(
+                        todo.summary,
+                        style:
+                            (mobile
+                                    ? R9Type.detailTitleMobile
+                                    : R9Type.detailTitle)
+                                .copyWith(
+                                  color: done || cancelled ? ds.faint : ds.ink,
+                                  decoration: done
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                  decorationColor: ds.faint,
+                                ),
+                      ),
                     ),
                   ),
                 ],
@@ -364,7 +365,7 @@ class _TodoDetailBody extends ConsumerWidget {
                 icon: Icons.schedule,
                 valueColor: overdue ? ds.danger : null,
                 mutedValue: due == null,
-                onTap: () => _edit(context, ref),
+                onTap: () => _changeDue(context, ref, due, hasTime),
               ),
               _DetailField(
                 label: l.planExecution,
@@ -396,24 +397,53 @@ class _TodoDetailBody extends ConsumerWidget {
                 label: l.calendar,
                 value: _calendarName(calendars, todo.calendarId, l),
                 icon: Icons.folder_outlined,
-                onTap: () => _edit(context, ref),
+                onTap: () => _pickCalendar(context, ref),
               ),
-              _DetailField(
-                label: l.priority,
-                value: l.priorityLabel(todo.priority),
-                icon: Icons.flag_outlined,
-                onTap: () => _edit(context, ref),
-              ),
-              _DetailField(
-                label: l.status,
-                value: statusLabel,
-                icon: Icons.adjust,
-                mutedValue: true,
+              // SPEC §11.3: all four priority levels are direct controls, never
+              // a chevron that opens a sheet which only looks clickable.
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final label = Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.flag_outlined, size: 15, color: ds.muted),
+                        const SizedBox(width: 8),
+                        Text(
+                          l.priority,
+                          style: R9Type.body.copyWith(color: ds.ink2),
+                        ),
+                      ],
+                    );
+                    final segmented = R9Segmented<int>(
+                      value: todo.priority,
+                      onChanged: (value) => _setPriority(context, ref, value),
+                      options: [
+                        R9SegmentedOption(0, l.priorityNone),
+                        R9SegmentedOption(1, l.priorityLow),
+                        R9SegmentedOption(2, l.priorityMedium),
+                        R9SegmentedOption(3, l.priorityHigh),
+                      ],
+                    );
+                    // A narrow desktop detail pane (search, split view) cannot
+                    // fit the label and four segments on one line.
+                    if (constraints.maxWidth < 420) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [label, const SizedBox(height: 6), segmented],
+                      );
+                    }
+                    return Row(
+                      children: [label, const Spacer(), segmented],
+                    );
+                  },
+                ),
               ),
               _TagsSection(
                 tags: tags,
                 l: l,
-                onAdd: () => _edit(context, ref),
+                onAdd: () => _editTags(context, ref, tags),
                 onRemove: (tag) => _removeTag(context, ref, tag),
               ),
               // The prototype lists every plan segment with its own cancel;
@@ -471,19 +501,30 @@ class _TodoDetailBody extends ConsumerWidget {
               ),
               _SubtasksSection(parent: todo, l: l),
               R9SectionHead(label: l.content),
-              if (todo.description == null || todo.description!.trim().isEmpty)
-                _EmptyHint(l.noNotes)
-              else
-                Text(
-                  todo.description!,
-                  style: R9Type.body.copyWith(color: ds.ink2, height: 1.6),
+              InkWell(
+                onTap: () =>
+                    _editNotes(context, ref, todo.description),
+                borderRadius: BorderRadius.circular(R9Size.r3),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: todo.description == null ||
+                          todo.description!.trim().isEmpty
+                      ? _EmptyHint(l.noNotes)
+                      : Text(
+                          todo.description!,
+                          style: R9Type.body.copyWith(
+                            color: ds.ink2,
+                            height: 1.6,
+                          ),
+                        ),
                 ),
+              ),
               R9SectionHead(
                 label: l.attachments,
                 action: R9Button(
                   label: l.add,
                   small: true,
-                  onPressed: () => _edit(context, ref),
+                  onPressed: () => _addAttachment(context, ref),
                 ),
               ),
               _AttachmentSection(
@@ -502,44 +543,21 @@ class _TodoDetailBody extends ConsumerWidget {
                 ),
                 style: R9Type.micro.copyWith(color: ds.faint),
               ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  R9Button(
-                    label: done ? l.markIncomplete : l.markComplete,
-                    variant: R9ButtonVariant.primary,
-                    icon: done ? Icons.undo : Icons.check,
-                    onPressed: () => _toggle(context, ref, done),
-                  ),
-                  R9Button(
-                    label: l.arrange,
-                    icon: Icons.check_box_outlined,
-                    onPressed: () => _arrange(context, ref, due: due),
-                  ),
-                  R9Button(
-                    label: l.edit,
-                    icon: Icons.edit_outlined,
-                    onPressed: () => _edit(context, ref),
-                  ),
-                  if (occurrenceId != null)
-                    R9Button(
-                      label: l.viewSeries,
-                      variant: R9ButtonVariant.ghost,
-                      onPressed: () => ref
-                          .read(r9WorkspaceProvider.notifier)
-                          .openTodo(todo.id),
-                    ),
-                  R9Button(
-                    label: l.moveToTrash,
-                    variant: R9ButtonVariant.danger,
-                    onPressed: () => _delete(context, ref),
-                  ),
-                ],
-              ),
+              const SizedBox(height: 8),
             ],
           ),
+        ),
+        _TodoDetailFooter(
+          done: done,
+          mobile: mobile,
+          onToggle: () => _toggle(context, ref, done),
+          onArrange: () => _arrange(context, ref, due: due),
+          onEdit: () => _edit(context, ref),
+          onTrash: () => _delete(context, ref),
+          onViewSeries: occurrenceId == null
+              ? null
+              : () => ref.read(r9WorkspaceProvider.notifier).openTodo(todo.id),
+          strings: l,
         ),
       ],
     );
@@ -547,6 +565,202 @@ class _TodoDetailBody extends ConsumerWidget {
 
   Future<void> _edit(BuildContext context, WidgetRef ref) async {
     await showTodoEditor(context, ref, todo: todo, occurrenceId: occurrenceId);
+  }
+
+  Future<void> _rename(
+    BuildContext context,
+    WidgetRef ref,
+    String current,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    final value = await _textInputDialog(
+      context,
+      title: l.editTitle,
+      initial: current,
+      hint: l.titleHintTodo,
+    );
+    if (!context.mounted) return;
+    final summary = value?.trim() ?? '';
+    if (summary.isEmpty || summary == current) return;
+    try {
+      await ref.read(updateTodoProvider)(
+        todo.id,
+        TodosCompanion(
+          summary: Value(summary),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: rename todo failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _editNotes(
+    BuildContext context,
+    WidgetRef ref,
+    String? current,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    final value = await _textInputDialog(
+      context,
+      title: l.editNotes,
+      initial: current ?? '',
+      hint: l.notesHint,
+      multiline: true,
+    );
+    if (!context.mounted || value == null) return;
+    final notes = value.trim();
+    try {
+      await ref.read(updateTodoProvider)(
+        todo.id,
+        TodosCompanion(
+          description: Value(notes.isEmpty ? null : notes),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: edit notes failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _changeDue(
+    BuildContext context,
+    WidgetRef ref,
+    DateTime? due,
+    bool hasTime,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    if (occurrenceId != null) {
+      _showSnack(context, l.seriesFieldLocked);
+      return;
+    }
+    final now = DateTime.now();
+    final value = await showR9DuePicker(
+      context,
+      initial: R9DueValue(due, hasTime),
+      base: DateTime(now.year, now.month, now.day),
+    );
+    if (value == null || !context.mounted) return;
+    final date = value.date;
+    final stored = date == null
+        ? null
+        : value.hasTime
+        ? date
+        : DateTime(date.year, date.month, date.day);
+    try {
+      await ref.read(updateTodoProvider)(
+        todo.id,
+        TodosCompanion(
+          dueDate: Value(stored),
+          dueHasTime: Value(date == null ? null : value.hasTime),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: change due failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _pickCalendar(BuildContext context, WidgetRef ref) async {
+    final l = R9EditorStrings.of(context);
+    if (occurrenceId != null) {
+      _showSnack(context, l.seriesFieldLocked);
+      return;
+    }
+    final picked = await showR9CalendarPicker(
+      context,
+      ref,
+      selected: todo.calendarId,
+    );
+    if (!context.mounted || picked == null || picked == todo.calendarId) {
+      return;
+    }
+    try {
+      await ref.read(updateTodoProvider)(
+        todo.id,
+        TodosCompanion(
+          calendarId: Value(picked),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: change calendar failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _editTags(
+    BuildContext context,
+    WidgetRef ref,
+    List<Tag> current,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    if (occurrenceId != null) {
+      _showSnack(context, l.seriesFieldLocked);
+      return;
+    }
+    final initial = current.map((tag) => tag.id).toSet();
+    final picked = await showR9TagEditor(context, ref, initial: initial);
+    if (!context.mounted || picked == null) return;
+    try {
+      for (final id in initial.difference(picked)) {
+        await ref.read(removeTagFromTodoProvider)(todoId: todo.id, tagId: id);
+      }
+      for (final id in picked.difference(initial)) {
+        await ref.read(addTagToTodoProvider)(todoId: todo.id, tagId: id);
+      }
+    } catch (error) {
+      debugPrint('r9 detail: edit tags failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _addAttachment(BuildContext context, WidgetRef ref) async {
+    final l = R9EditorStrings.of(context);
+    if (occurrenceId != null) {
+      _showSnack(context, l.seriesFieldLocked);
+      return;
+    }
+    try {
+      final draft = await r9PickAttachmentDraft();
+      if (draft == null || !context.mounted) return;
+      await ref.read(createAttachmentProvider)(
+        parentType: 'todo',
+        parentId: todo.id,
+        fileName: draft.fileName,
+        mimeType: draft.mimeType,
+        bytes: draft.bytes,
+        sourcePath: draft.sourcePath,
+      );
+    } catch (error) {
+      debugPrint('r9 detail: add attachment failed: $error');
+      if (context.mounted) _showSnack(context, l.actionFailed);
+    }
+  }
+
+  Future<void> _setPriority(
+    BuildContext context,
+    WidgetRef ref,
+    int priority,
+  ) async {
+    if (priority == todo.priority) return;
+    try {
+      await ref.read(updateTodoProvider)(
+        todo.id,
+        TodosCompanion(
+          priority: Value(priority),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+    } catch (error) {
+      debugPrint('r9 detail: set priority failed: $error');
+      if (context.mounted) {
+        _showSnack(context, R9EditorStrings.of(context).actionFailed);
+      }
+    }
   }
 
   Future<void> _toggle(BuildContext context, WidgetRef ref, bool done) async {
@@ -930,6 +1144,10 @@ class _TodoDetailBody extends ConsumerWidget {
 
   Future<void> _removeTag(BuildContext context, WidgetRef ref, Tag tag) async {
     final l = R9EditorStrings.of(context);
+    if (occurrenceId != null) {
+      _showSnack(context, l.seriesFieldLocked);
+      return;
+    }
     try {
       await ref.read(removeTagFromTodoProvider)(todoId: todo.id, tagId: tag.id);
       if (!context.mounted) return;
@@ -953,6 +1171,10 @@ class _TodoDetailBody extends ConsumerWidget {
     Attachment attachment,
   ) async {
     final l = R9EditorStrings.of(context);
+    if (occurrenceId != null) {
+      _showSnack(context, l.seriesFieldLocked);
+      return;
+    }
     try {
       await ref.read(deleteAttachmentProvider)(attachment.id);
       if (!context.mounted) return;
@@ -961,6 +1183,168 @@ class _TodoDetailBody extends ConsumerWidget {
       debugPrint('r9 detail: remove todo attachment failed: $error');
       if (context.mounted) _showSnack(context, l.actionFailed);
     }
+  }
+}
+
+/// Fixed footer: the two primary actions stay reachable at any scroll position;
+/// low-frequency actions live under ⋯ (SPEC §11.4).
+class _TodoDetailFooter extends StatelessWidget {
+  const _TodoDetailFooter({
+    required this.done,
+    required this.mobile,
+    required this.onToggle,
+    required this.onArrange,
+    required this.onEdit,
+    required this.onTrash,
+    required this.onViewSeries,
+    required this.strings,
+  });
+
+  final bool done;
+  final bool mobile;
+  final VoidCallback onToggle;
+  final VoidCallback onArrange;
+  final VoidCallback onEdit;
+  final VoidCallback onTrash;
+  final VoidCallback? onViewSeries;
+  final R9EditorStrings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Container(
+      padding: EdgeInsets.fromLTRB(16, 10, 12, mobile ? 12 : 10),
+      decoration: BoxDecoration(
+        color: ds.bg,
+        border: Border(top: BorderSide(color: ds.line)),
+      ),
+      child: Row(
+        children: [
+          R9Button(
+            label: done ? strings.markIncomplete : strings.markComplete,
+            variant: R9ButtonVariant.primary,
+            icon: done ? Icons.undo : Icons.check,
+            onPressed: onToggle,
+          ),
+          const SizedBox(width: 8),
+          R9Button(
+            label: strings.arrange,
+            icon: Icons.check_box_outlined,
+            onPressed: onArrange,
+          ),
+          const Spacer(),
+          PopupMenuButton<String>(
+            tooltip: strings.moreActions,
+            icon: Icon(Icons.more_horiz, size: 18, color: ds.muted),
+            onSelected: (value) {
+              switch (value) {
+                case 'series':
+                  onViewSeries?.call();
+                case 'edit':
+                  onEdit();
+                case 'trash':
+                  onTrash();
+              }
+            },
+            itemBuilder: (context) => [
+              if (onViewSeries != null)
+                PopupMenuItem(
+                  value: 'series',
+                  child: Text(strings.viewSeries),
+                ),
+              PopupMenuItem(value: 'edit', child: Text(strings.edit)),
+              PopupMenuItem(value: 'trash', child: Text(strings.moveToTrash)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Event detail is the editor: one primary time action, everything rare under
+/// ⋯. There is no second bottom "Edit" form (SPEC §12.2).
+class _EventDetailFooter extends StatelessWidget {
+  const _EventDetailFooter({
+    required this.mobile,
+    required this.recurring,
+    required this.isOccurrence,
+    required this.onChangeTime,
+    required this.onDeleteOccurrence,
+    required this.onDeleteSeries,
+    required this.onEditMore,
+    required this.onViewSeries,
+    required this.strings,
+  });
+
+  final bool mobile;
+  final bool recurring;
+  final bool isOccurrence;
+  final VoidCallback? onChangeTime;
+  final VoidCallback? onDeleteOccurrence;
+  final VoidCallback onDeleteSeries;
+  final VoidCallback onEditMore;
+  final VoidCallback? onViewSeries;
+  final R9EditorStrings strings;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Container(
+      padding: EdgeInsets.fromLTRB(16, 10, 12, mobile ? 12 : 10),
+      decoration: BoxDecoration(
+        color: ds.bg,
+        border: Border(top: BorderSide(color: ds.line)),
+      ),
+      child: Row(
+        children: [
+          if (onChangeTime != null)
+            R9Button(
+              label: strings.changeTime,
+              icon: Icons.event_outlined,
+              onPressed: onChangeTime,
+            )
+          else
+            Text(
+              strings.thisOccurrence,
+              style: R9Type.meta.copyWith(color: ds.muted),
+            ),
+          const Spacer(),
+          PopupMenuButton<String>(
+            tooltip: strings.moreActions,
+            icon: Icon(Icons.more_horiz, size: 18, color: ds.muted),
+            onSelected: (value) {
+              switch (value) {
+                case 'series':
+                  onViewSeries?.call();
+                case 'occurrence':
+                  onDeleteOccurrence?.call();
+                case 'more':
+                  onEditMore();
+                case 'delete':
+                  onDeleteSeries();
+              }
+            },
+            itemBuilder: (context) => [
+              if (onViewSeries != null)
+                PopupMenuItem(value: 'series', child: Text(strings.viewSeries)),
+              if (onDeleteOccurrence != null)
+                PopupMenuItem(
+                  value: 'occurrence',
+                  child: Text(strings.deleteThisOccurrence),
+                ),
+              PopupMenuItem(value: 'more', child: Text(strings.editMoreFields)),
+              PopupMenuItem(
+                value: 'delete',
+                child: Text(
+                  recurring ? strings.deleteSeries : strings.moveToTrash,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -1049,8 +1433,9 @@ class _EventDetailBody extends ConsumerWidget {
           label: isOccurrence ? '${l.event} · ${l.thisOccurrence}' : l.event,
           mobile: mobile,
           onClose: () => ref.read(r9WorkspaceProvider.notifier).closeDetail(),
-          onEdit: () => _edit(context, ref),
-          editTooltip: l.editEvent,
+          onEdit: () {},
+          editTooltip: '',
+          showEdit: false,
         ),
         Expanded(
           child: ListView(
@@ -1061,13 +1446,19 @@ class _EventDetailBody extends ConsumerWidget {
                   R9Dot(color: color, size: 9),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      event.title,
-                      style:
-                          (mobile
-                                  ? R9Type.detailTitleMobile
-                                  : R9Type.detailTitle)
-                              .copyWith(color: ds.ink),
+                    child: InkWell(
+                      onTap: isOccurrence
+                          ? null
+                          : () => _rename(context, ref, event.title),
+                      borderRadius: BorderRadius.circular(R9Size.r3),
+                      child: Text(
+                        event.title,
+                        style:
+                            (mobile
+                                    ? R9Type.detailTitleMobile
+                                    : R9Type.detailTitle)
+                                .copyWith(color: ds.ink),
+                      ),
                     ),
                   ),
                 ],
@@ -1104,43 +1495,50 @@ class _EventDetailBody extends ConsumerWidget {
                 _InfoNote(l.eventSeriesNote),
               ],
               R9SectionHead(label: l.timeSection),
+              // SPEC §12.4: the same Event Time Picker used by the composer —
+              // never a Material DatePicker followed by a second TimePicker.
               _DetailField(
-                label: l.date,
-                value: '${l.monthDay(start)} ${l.weekday(start)}',
+                label: l.start,
+                value: event.isAllDay
+                    ? l.monthDay(start)
+                    : '${l.monthDay(start)} ${l.clock(start)}',
                 icon: Icons.event_outlined,
-                onTap: () => _edit(context, ref),
+                onTap: isOccurrence ? null : () => _changeTime(context, ref),
               ),
-              // detail.js prints 开始 and 结束 as separate rows (lines 566–567)
-              // so a long range never truncates in the value column.
-              if (event.isAllDay)
-                _DetailField(
-                  label: l.time,
-                  value: l.timeRange(start, end, allDay: true),
-                  icon: Icons.schedule,
-                  onTap: () => _edit(context, ref),
-                )
-              else ...[
-                _DetailField(
-                  label: l.start,
-                  value: l.clock(start),
-                  icon: Icons.schedule,
-                  onTap: () => _edit(context, ref),
+              _DetailField(
+                label: l.end,
+                value: event.isAllDay
+                    ? l.monthDay(end)
+                    : '${l.monthDay(end)} ${l.clock(end)}',
+                icon: Icons.schedule,
+                onTap: isOccurrence ? null : () => _changeTime(context, ref),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.wb_sunny_outlined, size: 15, color: ds.muted),
+                    const SizedBox(width: 8),
+                    Text(
+                      l.allDay,
+                      style: R9Type.body.copyWith(color: ds.ink2),
+                    ),
+                    const Spacer(),
+                    Switch(
+                      value: event.isAllDay,
+                      onChanged: isOccurrence
+                          ? null
+                          : (value) => _setAllDay(context, ref, value),
+                    ),
+                  ],
                 ),
-                _DetailField(
-                  label: l.end,
-                  value: end.day == start.day && end.month == start.month
-                      ? l.clock(end)
-                      : '${l.monthDay(end)} ${l.clock(end)}',
-                  icon: Icons.schedule,
-                  onTap: () => _edit(context, ref),
-                ),
-              ],
+              ),
               _DetailField(
                 label: l.repeat,
                 value: recurring ? l.repeatSummary(event.rrule) : l.repeatNever,
                 icon: Icons.repeat,
                 mutedValue: !recurring,
-                onTap: () => _edit(context, ref),
+                onTap: isOccurrence ? null : () => _edit(context, ref),
               ),
               _DetailField(
                 label: l.reminders,
@@ -1156,7 +1554,7 @@ class _EventDetailBody extends ConsumerWidget {
                 label: l.calendar,
                 value: _calendarName(calendars, event.calendarId, l),
                 icon: Icons.folder_outlined,
-                onTap: () => _edit(context, ref),
+                onTap: () => _pickCalendar(context, ref),
               ),
               _DetailField(
                 label: l.location,
@@ -1165,23 +1563,35 @@ class _EventDetailBody extends ConsumerWidget {
                     : event.location!,
                 icon: Icons.place_outlined,
                 mutedValue: event.location == null || event.location!.isEmpty,
-                onTap: () => _edit(context, ref),
+                onTap: isOccurrence
+                    ? null
+                    : () => _editLocation(context, ref, event.location),
               ),
               _TagsSection(
                 tags: tags,
                 l: l,
-                onAdd: () => _edit(context, ref),
+                onAdd: () => _editTags(context, ref, tags),
                 onRemove: (tag) => _removeTag(context, ref, tag),
               ),
               R9SectionHead(label: l.content),
-              if (event.description == null ||
-                  event.description!.trim().isEmpty)
-                _EmptyHint(l.noNotes)
-              else
-                Text(
-                  event.description!,
-                  style: R9Type.body.copyWith(color: ds.ink2, height: 1.6),
+              InkWell(
+                onTap: isOccurrence
+                    ? null
+                    : () => _editNotes(context, ref, event.description),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: event.description == null ||
+                          event.description!.trim().isEmpty
+                      ? _EmptyHint(l.noNotes)
+                      : Text(
+                          event.description!,
+                          style: R9Type.body.copyWith(
+                            color: ds.ink2,
+                            height: 1.6,
+                          ),
+                        ),
                 ),
+              ),
               R9SectionHead(
                 label: l.attachments,
                 action: R9Button(
@@ -1198,40 +1608,28 @@ class _EventDetailBody extends ConsumerWidget {
                 onRemove: (attachment) =>
                     _removeAttachment(context, ref, attachment),
               ),
-              const SizedBox(height: 18),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  R9Button(
-                    label: l.edit,
-                    variant: R9ButtonVariant.primary,
-                    icon: Icons.edit_outlined,
-                    onPressed: () => _edit(context, ref),
-                  ),
-                  if (isOccurrence)
-                    R9Button(
-                      label: l.deleteThisOccurrence,
-                      variant: R9ButtonVariant.danger,
-                      onPressed: () => _deleteOccurrence(context, ref, start),
-                    ),
-                  R9Button(
-                    label: recurring ? l.deleteSeries : l.moveToTrash,
-                    variant: R9ButtonVariant.danger,
-                    onPressed: () => _deleteSeries(context, ref),
-                  ),
-                  if (isOccurrence)
-                    R9Button(
-                      label: l.viewSeries,
-                      variant: R9ButtonVariant.ghost,
-                      onPressed: () => ref
-                          .read(r9WorkspaceProvider.notifier)
-                          .openEvent(event.drifId),
-                    ),
-                ],
-              ),
+              const SizedBox(height: 8),
             ],
           ),
+        ),
+        _EventDetailFooter(
+          mobile: mobile,
+          recurring: recurring,
+          isOccurrence: isOccurrence,
+          onChangeTime: isOccurrence
+              ? null
+              : () => _changeTime(context, ref),
+          onDeleteOccurrence: isOccurrence
+              ? () => _deleteOccurrence(context, ref, start)
+              : null,
+          onDeleteSeries: () => _deleteSeries(context, ref),
+          onEditMore: () => _edit(context, ref),
+          onViewSeries: isOccurrence
+              ? () => ref.read(r9WorkspaceProvider.notifier).openEvent(
+                  event.drifId,
+                )
+              : null,
+          strings: l,
         ),
       ],
     );
@@ -1244,6 +1642,182 @@ class _EventDetailBody extends ConsumerWidget {
       event: event,
       occurrenceStart: occurrenceStart,
     );
+  }
+
+  Future<void> _writeEvent(
+    BuildContext context,
+    WidgetRef ref,
+    EventsCompanion data,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    try {
+      await ref.read(updateEventProvider)(
+        event.drifId,
+        data.copyWith(updatedAt: Value(DateTime.now())),
+      );
+    } catch (error) {
+      debugPrint('r9 event detail: update failed: $error');
+      if (context.mounted) _showSnack(context, l.saveFailed);
+    }
+  }
+
+  Future<void> _changeTime(BuildContext context, WidgetRef ref) async {
+    final start = occurrenceStart ?? event.start;
+    final value = await showR9EventTimePicker(
+      context,
+      start: start,
+      end: start.add(event.end.difference(event.start)),
+      allDay: event.isAllDay,
+      base: DateTime.now(),
+    );
+    if (value == null || !context.mounted) return;
+    await _writeEvent(
+      context,
+      ref,
+      EventsCompanion(
+        startDt: Value(value.start),
+        endDt: Value(value.end),
+        isAllDay: Value(value.allDay),
+      ),
+    );
+  }
+
+  Future<void> _setAllDay(
+    BuildContext context,
+    WidgetRef ref,
+    bool allDay,
+  ) async {
+    if (allDay == event.isAllDay) return;
+    final start = event.start;
+    final end = event.end;
+    final nextStart = allDay
+        ? DateTime(start.year, start.month, start.day)
+        : DateTime(start.year, start.month, start.day, 9);
+    var nextEnd = allDay
+        ? DateTime(end.year, end.month, end.day)
+        : nextStart.add(const Duration(hours: 1));
+    if (!nextEnd.isAfter(nextStart)) {
+      nextEnd = allDay
+          ? nextStart.add(const Duration(days: 1))
+          : nextStart.add(const Duration(hours: 1));
+    }
+    await _writeEvent(
+      context,
+      ref,
+      EventsCompanion(
+        startDt: Value(nextStart),
+        endDt: Value(nextEnd),
+        isAllDay: Value(allDay),
+      ),
+    );
+  }
+
+  Future<void> _rename(
+    BuildContext context,
+    WidgetRef ref,
+    String current,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    final value = await _textInputDialog(
+      context,
+      title: l.editTitle,
+      initial: current,
+      hint: l.titleHintEvent,
+    );
+    if (!context.mounted) return;
+    final title = value?.trim() ?? '';
+    if (title.isEmpty || title == current) return;
+    await _writeEvent(context, ref, EventsCompanion(summary: Value(title)));
+  }
+
+  Future<void> _editLocation(
+    BuildContext context,
+    WidgetRef ref,
+    String? current,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    final value = await _textInputDialog(
+      context,
+      title: l.location,
+      initial: current ?? '',
+      hint: l.location,
+    );
+    if (!context.mounted || value == null) return;
+    final location = value.trim();
+    await _writeEvent(
+      context,
+      ref,
+      EventsCompanion(
+        location: Value(location.isEmpty ? null : location),
+      ),
+    );
+  }
+
+  Future<void> _editNotes(
+    BuildContext context,
+    WidgetRef ref,
+    String? current,
+  ) async {
+    final l = R9EditorStrings.of(context);
+    final value = await _textInputDialog(
+      context,
+      title: l.editNotes,
+      initial: current ?? '',
+      hint: l.notesHint,
+      multiline: true,
+    );
+    if (!context.mounted || value == null) return;
+    final notes = value.trim();
+    await _writeEvent(
+      context,
+      ref,
+      EventsCompanion(description: Value(notes.isEmpty ? null : notes)),
+    );
+  }
+
+  Future<void> _pickCalendar(BuildContext context, WidgetRef ref) async {
+    final picked = await showR9CalendarPicker(
+      context,
+      ref,
+      selected: event.calendarId,
+    );
+    if (!context.mounted || picked == null || picked == event.calendarId) {
+      return;
+    }
+    await _writeEvent(
+      context,
+      ref,
+      EventsCompanion(calendarId: Value(picked)),
+    );
+  }
+
+  Future<void> _editTags(
+    BuildContext context,
+    WidgetRef ref,
+    List<Tag> current,
+  ) async {
+    final initial = current.map((tag) => tag.id).toSet();
+    final picked = await showR9TagEditor(context, ref, initial: initial);
+    if (!context.mounted || picked == null) return;
+    try {
+      for (final id in initial.difference(picked)) {
+        await ref.read(removeTagFromEventProvider)(
+          eventId: event.drifId,
+          tagId: id,
+        );
+      }
+      for (final id in picked.difference(initial)) {
+        await ref.read(addTagToEventProvider)(
+          eventId: event.drifId,
+          tagId: id,
+        );
+      }
+    } catch (error) {
+      debugPrint('r9 event detail: tags failed: $error');
+      if (context.mounted) {
+        _showSnack(context, R9EditorStrings.of(context).actionFailed);
+      }
+    }
   }
 
   Future<void> _removeTag(BuildContext context, WidgetRef ref, Tag tag) async {
@@ -1962,4 +2536,39 @@ class _SubtaskDialogState extends State<_SubtaskDialog> {
       ],
     );
   }
+}
+
+
+Future<String?> _textInputDialog(
+  BuildContext context, {
+  required String title,
+  String initial = '',
+  String? hint,
+  bool multiline = false,
+}) {
+  final controller = TextEditingController(text: initial);
+  final l = R9EditorStrings.of(context);
+  return showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        minLines: multiline ? 3 : 1,
+        maxLines: multiline ? 8 : 1,
+        decoration: InputDecoration(hintText: hint),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l.cancel),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(controller.text),
+          child: Text(l.save),
+        ),
+      ],
+    ),
+  );
 }

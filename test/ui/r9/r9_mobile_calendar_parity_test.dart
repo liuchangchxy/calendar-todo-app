@@ -26,11 +26,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CalendarPage), findsOneWidget);
     // The phone grid prints the narrow weekday labels (一…日) above its dot
-    // cells, while the desktop table prints 周一…周日.
+    // cells, while the desktop table prints 周一…周日 as a seven-cell row.
     expect(find.text('一'), findsOneWidget);
     expect(find.text('六'), findsOneWidget);
-    // The desktop table header is gone; the phone labels are the narrow ones.
-    expect(find.text('周一'), findsNothing);
+    // The desktop column header is gone: the only long weekday left is the
+    // agenda header's one label for the selected day (mobile.js `.m-day-head`).
+    expect(find.text('周二'), findsNothing);
+    expect(find.text('周日'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -102,12 +104,12 @@ void eventDetailParity() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
-    // detail.js splits the range: 开始 10:00 / 结束 11:00, never a truncated
-    // “10:00 – 11:0…”. The start value appears once, the end once.
+    // detail.js splits the range: 开始 / 结束 are separate rows, each with the
+    // full date and time, never a truncated “10:00 – 11:0…” range.
     expect(find.text('开始'), findsOneWidget);
     expect(find.text('结束'), findsOneWidget);
-    expect(find.text('10:00'), findsOneWidget);
-    expect(find.text('11:00'), findsOneWidget);
+    expect(find.textContaining('10:00'), findsWidgets);
+    expect(find.textContaining('11:00'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

@@ -18,7 +18,9 @@ void main() {
     await tester.tap(find.text('Water the plants'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.edit_outlined));
+    // R9.1: the detail title itself is the edit affordance; the header no
+    // longer carries a pencil.
+    await tester.tap(find.text('Water the plants').last);
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).first, 'Water the ferns');

@@ -346,7 +346,12 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
               behavior: HitTestBehavior.opaque,
               onTap: _close,
               child: ColoredBox(
-                color: ds.ink.withValues(alpha: context.r9Dark ? 0.55 : 0.22),
+                // `.search-ov` dims with pure black (`oklch(0% 0 0 / .22)`,
+                // `.55` in dark). Tinting with ink instead left the workspace
+                // 5 levels lighter than the prototype's.
+                color: Colors.black.withValues(
+                  alpha: context.r9Dark ? 0.55 : 0.22,
+                ),
               ),
             ),
           ),
@@ -478,13 +483,18 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
         fontWeight: FontWeight.w400,
         color: ds.ink,
       ),
-      decoration: InputDecoration.collapsed(
+      decoration: InputDecoration(
+        isCollapsed: true,
         hintText: mobile ? r9s.searchPlaceholderMobile : r9s.searchPlaceholder,
         hintStyle: R9Type.composerInput.copyWith(
           fontSize: mobile ? 14 : 15,
           fontWeight: FontWeight.w400,
           color: ds.faint,
         ),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
       ),
     );
   }
@@ -557,6 +567,7 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
     // create a duplicate of something that already exists.
     if (failed) {
       return ListView(
+        shrinkWrap: true,
         padding: const EdgeInsets.fromLTRB(20, 26, 20, 22),
         children: [
           Text(
@@ -627,6 +638,7 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
 
     return ListView(
       controller: _scroll,
+      shrinkWrap: true,
       padding: const EdgeInsets.only(top: 6, bottom: 10),
       children: children,
     );
@@ -661,6 +673,7 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
   Widget _emptyState(BuildContext context) {
     final ds = context.r9;
     return ListView(
+      shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(20, 26, 20, 22),
       children: [
         Text(
@@ -727,6 +740,7 @@ class _R9SearchPageState extends ConsumerState<R9SearchPage> {
   Widget _noResults(BuildContext context, String query) {
     final ds = context.r9;
     return ListView(
+      shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(20, 26, 20, 22),
       children: [
         Text(
@@ -788,9 +802,9 @@ class _SearchItem {
     final recurring = r9TodoRecurring(todo);
     final meta = [
       r9CalendarName(calendars, todo.calendarId),
-      if (due != null)
-        '${r9Md(due)}${r9TodoHasTime(todo) ? ' ${r9Clock(due)}' : ''} '
-            '${r9s.searchDueSuffix}',
+      // search-ai.js rowMeta: `学习 · 12/7 截止` — the short date only, no
+      // clock, even when the deadline carries a time.
+      if (due != null) '${r9MdShort(due)} ${r9s.searchDueSuffix}',
       if (recurring) r9RepeatLabel(todo.rrule ?? todo.recurrenceRule),
     ].join(' · ');
     final badge = r9TodoDone(todo)
@@ -823,7 +837,8 @@ class _SearchItem {
     final start = event.startDt;
     final end = event.endDt;
     final meta = [
-      r9Md(start),
+      // search-ai.js uses `U.mdShort` for the event date too: `12/7 · 10:00–11:00`.
+      r9MdShort(start),
       event.isAllDay ? r9s.allDay : '${r9Clock(start)}–${r9Clock(end)}',
       r9CalendarName(calendars, event.calendarId),
       if ((event.location ?? '').trim().isNotEmpty) event.location!.trim(),

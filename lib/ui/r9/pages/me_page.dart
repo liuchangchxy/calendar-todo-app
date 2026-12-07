@@ -11,6 +11,7 @@ import '../../../domain/providers/todos_provider.dart';
 import '../../../domain/providers/todos_ui_prefs_provider.dart';
 import '../../../l10n/r9_me_strings.dart';
 import '../../../l10n/r9_settings_strings.dart';
+import '../primitives.dart';
 import '../state.dart';
 import 'settings/settings_common.dart';
 import '../tokens.dart';
@@ -81,7 +82,6 @@ class R9MePage extends ConsumerWidget {
             onTap: () => ref
                 .read(r9WorkspaceProvider.notifier)
                 .openOverlay(R9Overlay.ai),
-            last: true,
           ),
         ],
       ),
@@ -105,7 +105,6 @@ class R9MePage extends ConsumerWidget {
             label: s.meEntryTrash,
             value: s.meItems(deletedTodos.length + deletedEvents.length),
             onTap: () => openSection(R9SettingsSection.trash),
-            last: true,
           ),
         ],
       ),
@@ -130,7 +129,6 @@ class R9MePage extends ConsumerWidget {
             label: s.meEntryNotify,
             value: s.meNotifyLabel,
             onTap: () => openSection(R9SettingsSection.notifications),
-            last: true,
           ),
         ],
       ),
@@ -148,25 +146,26 @@ class R9MePage extends ConsumerWidget {
             label: s.meEntryAbout,
             value: s.meAboutLabel,
             onTap: () => openSection(R9SettingsSection.about),
-            last: true,
           ),
         ],
       ),
     ];
 
-    return ListView(
+    final list = ListView(
       padding: EdgeInsets.fromLTRB(
         context.r9Desktop ? 26 : 16,
-        16,
+        context.r9Desktop ? 16 : 6,
         context.r9Desktop ? 26 : 16,
         28,
       ),
       children: [
-        Text(
-          s.meTitle,
-          style: R9Type.pageDate.copyWith(fontSize: 26, color: ds.ink),
-        ),
-        const SizedBox(height: 14),
+        if (context.r9Desktop) ...[
+          Text(
+            s.meTitle,
+            style: R9Type.pageDate.copyWith(fontSize: 26, color: ds.ink),
+          ),
+          const SizedBox(height: 14),
+        ],
         _AccountCard(
           initial: initial,
           loggedIn: loggedIn,
@@ -180,18 +179,18 @@ class R9MePage extends ConsumerWidget {
         const SizedBox(height: 18),
         for (final (caption, entries) in groups) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
+            padding: const EdgeInsets.fromLTRB(0, 12, 0, 4),
             child: Text(
               caption.toUpperCase(),
               style: R9Type.groupLabel.copyWith(
-                fontSize: 10.5,
-                letterSpacing: 1.1,
+                fontSize: 10,
+                letterSpacing: 1.2,
                 color: ds.muted,
               ),
             ),
           ),
           _MeGroup(children: entries),
-          const SizedBox(height: 14),
+          const SizedBox(height: 6),
         ],
         const SizedBox(height: 2),
         Text(
@@ -205,6 +204,15 @@ class R9MePage extends ConsumerWidget {
             style: R9Type.micro.copyWith(color: ds.faint),
           ),
         ),
+      ],
+    );
+    if (context.r9Desktop) return list;
+    // mobile.js `meView` opens with `.m-top` — a pinned “我的” band above the
+    // account card and the entries.
+    return Column(
+      children: [
+        R9MobilePageHeader(title: s.meTitle),
+        Expanded(child: list),
       ],
     );
   }
@@ -232,21 +240,16 @@ class _AccountCard extends StatelessWidget {
     final ds = context.r9;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(R9Size.r5),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: ds.surface,
-          border: Border.all(color: ds.line),
-          borderRadius: BorderRadius.circular(R9Size.r5),
-        ),
+      borderRadius: BorderRadius.circular(R9Size.r3),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
         child: Row(
           children: [
             Container(
-              width: 42,
-              height: 42,
+              width: 46,
+              height: 46,
               decoration: BoxDecoration(
-                color: ds.surface3,
+                color: ds.surface,
                 shape: BoxShape.circle,
                 border: Border.all(color: ds.line),
               ),
@@ -254,7 +257,7 @@ class _AccountCard extends StatelessWidget {
               child: Text(
                 initial,
                 style: R9Type.sectionTitle.copyWith(
-                  fontSize: 15,
+                  fontSize: 18,
                   color: ds.ink2,
                 ),
               ),
@@ -299,7 +302,6 @@ class _AccountCard extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.chevron_right, size: 16, color: ds.faint),
           ],
         ),
       ),
@@ -307,6 +309,8 @@ class _AccountCard extends StatelessWidget {
   }
 }
 
+/// me.js `.grp2`: a flat directory section — captioned rows separated by rules,
+/// not a stack of cards.
 class _MeGroup extends StatelessWidget {
   const _MeGroup({required this.children});
 
@@ -314,16 +318,7 @@ class _MeGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ds = context.r9;
-    return Container(
-      decoration: BoxDecoration(
-        color: ds.surface,
-        border: Border.all(color: ds.line),
-        borderRadius: BorderRadius.circular(R9Size.r5),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(children: children),
-    );
+    return Column(children: children);
   }
 }
 
@@ -333,14 +328,12 @@ class _MeEntry extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onTap,
-    this.last = false,
   });
 
   final IconData icon;
   final String label;
   final String value;
   final VoidCallback onTap;
-  final bool last;
 
   @override
   Widget build(BuildContext context) {
@@ -348,15 +341,19 @@ class _MeEntry extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 50),
-        padding: const EdgeInsets.symmetric(horizontal: 13),
+        constraints: const BoxConstraints(minHeight: 52),
         decoration: BoxDecoration(
-          border: last ? null : Border(bottom: BorderSide(color: ds.lineSoft)),
+          border: Border(bottom: BorderSide(color: ds.lineSoft)),
         ),
         child: Row(
           children: [
-            Icon(icon, size: 17, color: ds.muted),
-            const SizedBox(width: 11),
+            SizedBox(
+              width: 24,
+              child: Center(
+                child: Icon(icon, size: 17, color: ds.muted),
+              ),
+            ),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
                 label,
@@ -364,16 +361,22 @@ class _MeEntry extends StatelessWidget {
               ),
             ),
             Flexible(
-              child: Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: R9Type.meta.copyWith(color: ds.muted),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 168),
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: R9Type.meta.copyWith(
+                    fontSize: 11.5,
+                    color: ds.muted,
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 6),
-            Icon(Icons.chevron_right, size: 14, color: ds.faint),
+            Icon(Icons.chevron_right, size: 13, color: ds.faint),
           ],
         ),
       ),

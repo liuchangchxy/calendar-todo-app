@@ -1,0 +1,112 @@
+# R9.1 Phase 4 · 全产品对照与质量收口证据（2026-12-07）
+
+本目录是冻结的 R9.1 HTML 原型与新版 Flutter 产品在同一视口、同一份数据下的
+逐屏对照。两侧都真实运行：原型通过 Chrome CDP 打开并驱动 `DS.render()`，
+Flutter 端是真实的 `DaySparkApp`（`tool/ui_acceptance/main.dart`），使用真实的
+Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock。
+
+## 环境与构建
+
+- 分支：`feat/r9.1-frontend-rebuild`；起始提交 `06a496c`。
+- Flutter 3.47.3 / Dart 3.13.3，macOS 27.2（Apple Silicon）。
+- Flutter 验收构建：
+  `flutter build web --release --no-tree-shake-icons --target=tool/ui_acceptance/main.dart`，
+  本地 `http.server`（带 COOP/COEP 与 `Cache-Control: no-store`）在
+  `127.0.0.1:8765` 提供。
+- 原型：`design/opendesign/v1-r9.1-2026-11-29/dayspark-r9.1-prototype/`
+  （冻结，本轮未修改），`127.0.0.1:8766`。
+- 采集：Chrome headless，CDP `9223`，`Network.setCacheDisabled`，桌面
+  1440×900（DPR 1）、手机 390×844（DPR 2）；两侧都强制浅色主题、简体中文。
+- 数据：Flutter 端 seed 与原型 `core.js` 的 t1–t22、e1–e11、日历与标签逐条对齐，
+  并按原型自己的创建顺序写入（见 `tool/ui_acceptance/main.dart` 的注释）；
+  原型侧使用其默认数据集。
+
+## 文件
+
+`app-*` 为 Flutter 真实产品截图，`prototype-*` 为冻结原型截图，同后缀即同一屏。
+
+| 组 | 覆盖 |
+| --- | --- |
+| `*-desktop-today` | Today：左栏「需要处理」四组 + 时间轴 + Now 卡 |
+| `*-desktop-todo-{all,inbox}` | 待办：全部 / 未安排两种模式 |
+| `*-desktop-calendar-{week,month,day}` | 日历：周（含待安排栏）/ 月（含右侧摘要）/ 日 |
+| `*-desktop-settings-*` | 设置：通用 / 外观 / 待办 / 日历 / 标签 / 数据 / 通知 / 回收站 / 关于 |
+| `*-desktop-search` | 搜索遮罩（查询「论文」） |
+| `*-desktop-composer-todo` | 统一 Composer（待办） |
+| `*-desktop-detail-{todo,event}` | 详情：待办（计划执行、标签、优先级）、日程（重复系列） |
+| `*-desktop-{account,ai}` | 账号与 AI 遮罩 |
+| `*-mobile-today` | 手机 Today |
+| `*-mobile-todo-{all,inbox,due}` | 手机待办三种模式 |
+| `*-mobile-calendar-{month,week,day}` | 手机日历三种视图 |
+| `*-mobile-{me,settings,settings-appearance}` | 手机我的与设置 |
+| `*-mobile-detail-todo` | 手机待办详情 |
+| `*-mobile-composer` | 手机 Composer Sheet |
+
+## 本轮核对通过的项目
+
+以下都基于本目录截图逐项比对（像素位置取自两侧 PNG，DPR 归一后为 CSS px）。
+
+- **Today 时间轴顺序**：同一分钟按「日程 → 计划执行 → 截止」排序，且同级保持
+  数据插入顺序（JS `sort` 稳定）。17:00 的两条截止行为「写论文第三章（p3）」在
+  「提交报告（p2）」之上。Dart 的 `List.sort` 不稳定，因此用带原始下标的装饰排序
+  复现原型；这是此前 17:00 两条顺序颠倒的根因。
+- **Today 左栏**：今天截止 9 / 遗漏的重复待办 4 / 已逾期 3 / 已完成 2，与原型计数
+  一致；遗漏组按发生时间倒序（12/6 21:00 → 11/30 → 11/23）。
+- **待办·全部**：逾期 3、今天截止 9，组内按「当日时钟（无时间视为 23:59）→ 优先级」
+  排序；「服药记录」排在 17:00 两条之前，与原型一致。
+- **待办·未安排**：有截止 12 / 无截止 6，日期只按「天」比较，同日按优先级。
+- **待安排栏**：分组为 逾期未安排 → 今天截止未安排 → 重复系列 → 之后有截止 →
+  无截止；组内只按优先级排序，同优先级保持创建顺序（服药记录在每周复盘之上）。
+  行内 meta 为 `家事 · 逾期 12/4` / `工作 · 12/7 截止` 的日期形式，而不是天数的
+  「逾期 N 天」；且该行始终是灰字——`base.css` 的 `.plan-row .m .p1` 在原型任何
+  JS 中都不输出，红色会把「服药记录」误读成逾期。
+- **周视图表头**：`周一…周日` + 日期，只有选中的列有底色，今天只用强调色数字标记
+  （`calendar.js` `.g-col`：`.sel` 才上底色，`.today .d` 只改颜色）；表头不再写
+  「今天」。
+- **月视图**：单元格内事件为 2px 实心竖条 + 标题、计划执行为虚线左缘 + 空心方块 +
+  `10:00 标题`，最多 3 条后接 `+N`；右侧摘要当天顺序与时间轴一致。
+- **搜索遮罩**：`.search-ov{position:fixed;inset:0}` 覆盖顶栏并按视口 12%
+  下移，Flutter 端把遮罩挂到根 Stack 后两者完全重合（面板 y=109、x=392–1047、
+  宽 656）。结果行 meta 为 `学习 · 12/7 截止`（短日期，无时钟），与
+  `search-ai.js` 的 `U.mdShort` 一致；空查询/无结果时面板收缩到内容高度
+  （`.search-panel` 只有 `max-height:74vh`，无固定高度）。
+- **设置**：
+  - 通用页在 `.set-head` 之后直接是六行总览，不再重复一个「通用」分区标题；
+    账号入口只在「我的」，与 `settings.js general()` 一致。
+  - 外观页的 27px 药丸（手机上 40px）、34px 强强调色芯片（手机上 48px）与选中
+    芯片的 2px 墨色环，与 `.quick` / `.ac-grid button.on` 逐像素一致。
+  - 日历与标签列表改为 `.set-row` 单行解剖：环状 22px 色点 · 名称（默认胶囊
+    内联）· 右侧计数 · 箭头。
+  - 数据页只有四个工作流卡片 + 当前数据 + 备份说明，不再多出一张「打开回收站」
+    卡片（回收站本身就是左侧导航的分区）。
+- **手机**：Today 的 Now 卡、三组折叠列表、截止徽标；待办三种模式；日历月点阵、
+  周条 + 当日时间轴 + 「打开待安排」；我的目录与设置列表。
+- **业务完整性**：回收站恢复时原日历缺失会先要求选择有效日历；重复实例的完成/
+  跳过只作用于该次；详情页直接编辑标题、日期、优先级、标签。这些在手工操作中逐项
+  走过（`flutter test` 中亦有对应回归）。
+
+## 仍然存在的差异与限制
+
+- **原型夹具的重复事件渲染**：`core.js` 的 e1「设计冲刺」是 4 天每日重复系列，
+  原型在 Today 的全天条与手机时间轴上把它展开成 4 条同名行、月视图 12/7 格子显示
+  `+8`；Flutter 端按「一次出现一行」建模，因此对应位置是 1 条全天条、格子 `+5`。
+  这是夹具建模口径不同（不是丢数据：事件总数两侧都是 11）。产品行为以「一次出现
+  一行」为准。
+- **未安排计数 20 vs 原型截图的 21**：原型把「晨间拉伸」建模为每日系列且今天的
+  实例已完成，仍算作一个活跃系列；Flutter 端是普通待办且已完成，因此不计入
+  「未完成」。今天截止 9 / 逾期 3 / 遗漏 4 / 已完成 2 四项完全一致。
+- **手机月历网格**：原型 `.m-month` 是 `display:grid;grid-template-columns:repeat(7,1fr)`，
+  把 `.mh` 与 `.mg` 两个块各压进 1/7 列，渲染出「一 二 三…」挤在左上、日期整体
+  左偏的观感——这是原型的 CSS 缺陷。Flutter 端保留完整宽度的点阵月历，属有意偏离。
+- **本轮未覆盖**：深色主题、英文界面、iOS/Android 真机、系统通知与 Widget 冷启动、
+  AI 联网链路（需要外部端点）。这些在此之前的分支上验证过，但不在本目录的证据内。
+- 本目录用于人工视觉验收，不宣告整体验收通过。
+
+## 复现
+
+```sh
+flutter build web --release --no-tree-shake-icons \
+  --target=tool/ui_acceptance/main.dart
+# 8765 提供 build/web，8766 提供冻结原型，Chrome CDP 9223 打开页面后：
+# 桌面 1440×900 / 手机 390×844，依次导航到上表各路由并截图
+```

@@ -117,7 +117,17 @@ class _R9SettingsPageState extends ConsumerState<R9SettingsPage> {
           child: Column(
             children: [
               if (!_section.inPrimaryNav) _crumb(context),
-              Expanded(child: _sectionBody()),
+              Expanded(
+                // base.css `.set-inner { max-width: 620px }`: the settings
+                // column reads as a compact document, not a full-width table.
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 620),
+                    child: _sectionBody(),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -245,7 +255,7 @@ class _R9SettingsPageState extends ConsumerState<R9SettingsPage> {
       case R9SettingsSection.tags:
         return const R9TagSettings();
       case R9SettingsSection.data:
-        return R9DataSettings(onJump: _jump);
+        return const R9DataSettings();
       case R9SettingsSection.notifications:
         return const R9NotificationSettings();
       case R9SettingsSection.trash:

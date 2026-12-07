@@ -126,18 +126,18 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
         Row(
           children: [
             R9Button(
+              label: s.register,
+              onPressed: busy
+                  ? null
+                  : () => _submit(context, registering: true),
+            ),
+            const SizedBox(width: 8),
+            R9Button(
               label: s.login,
               variant: R9ButtonVariant.primary,
               onPressed: busy
                   ? null
                   : () => _submit(context, registering: false),
-            ),
-            const SizedBox(width: 8),
-            R9Button(
-              label: s.register,
-              onPressed: busy
-                  ? null
-                  : () => _submit(context, registering: true),
             ),
             if (busy) ...[
               const SizedBox(width: 12),

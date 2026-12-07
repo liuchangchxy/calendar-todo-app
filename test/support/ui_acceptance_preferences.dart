@@ -8,5 +8,8 @@ void initializeAcceptancePreferences() {
       defaultValue: 'light',
     ),
     'calendar_view_mode': 'week',
+    // The frozen prototype ships with the AI assistant enabled; the QA surface
+    // must expose the same global entry and Me row.
+    'feature_aiAssistant': true,
   });
 }

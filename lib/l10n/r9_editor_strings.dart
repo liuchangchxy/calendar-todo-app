@@ -59,6 +59,7 @@ final class R9EditorStrings {
   String get none => zh ? '无' : 'None';
   String get notSet => zh ? '未设置' : 'Not set';
   String get more => zh ? '更多' : 'More';
+  String get moreActions => zh ? '更多动作' : 'More actions';
   String get retry => zh ? '重试' : 'Retry';
   String get clear => zh ? '清除' : 'Clear';
   String get required => zh ? '必填' : 'Required';
@@ -439,6 +440,9 @@ final class R9EditorStrings {
       zh ? '这个日程已不在库存里' : 'This event is no longer available';
   String get thisOccurrence => zh ? '本次' : 'This occurrence';
   String get series => zh ? '系列' : 'Series';
+  String get seriesFieldLocked => zh
+      ? '这一项属于整个系列；请切到系列修改。'
+      : 'This field belongs to the whole series; switch to the series to change it.';
   String get repeatingSeries => zh ? '重复系列' : 'Repeating series';
   String get viewSeries => zh ? '切到系列' : 'View series';
   String occurrenceBadge(String day) =>
@@ -452,7 +456,7 @@ final class R9EditorStrings {
   String get plannedSegments => zh ? '段计划' : 'planned blocks';
   String planCount(int count) => zh ? '$count 段计划' : '$count planned block(s)';
   String get unscheduled => zh ? '未安排' : 'Not scheduled';
-  String get addPlan => zh ? '安排' : 'Schedule';
+  String get addPlan => zh ? '安排时间' : 'Schedule time';
   String get cancelPlan => zh ? '取消这段计划' : 'Cancel this block';
   String get planCancelled => zh ? '已取消这段计划' : 'Planned block cancelled';
   String get planCancelledFailed =>
@@ -512,9 +516,13 @@ final class R9EditorStrings {
   String get updatedAt => zh ? '更新于' : 'Updated';
   String get editTodo => zh ? '编辑待办' : 'Edit to-do';
   String get editEvent => zh ? '编辑日程' : 'Edit event';
+  String get changeTime => zh ? '改时间' : 'Change time';
+  String get editTitle => zh ? '编辑标题' : 'Edit title';
+  String get editNotes => zh ? '编辑备注' : 'Edit notes';
+  String get editMoreFields => zh ? '更多字段' : 'More fields';
   String get markComplete => zh ? '完成' : 'Complete';
   String get markIncomplete => zh ? '取消完成' : 'Mark incomplete';
-  String get arrange => zh ? '安排到时间' : 'Schedule a time';
+  String get arrange => zh ? '安排' : 'Schedule';
   String get moveToTrash => zh ? '移到回收站' : 'Move to trash';
   String get deleteSeries => zh ? '删除整个系列' : 'Delete whole series';
   String get deleteThisOccurrence => zh ? '删除本次' : 'Delete this occurrence';

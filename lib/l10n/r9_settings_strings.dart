@@ -71,6 +71,8 @@ class R9SettingsStrings {
   String get aiOn => _t('已开启', 'On');
   String get aiOff => _t('已关闭', 'Off');
   String get aiConfigEntry => _t('接口与模型', 'Endpoint & model');
+  String get aiConfigReview => _t('AI 配置与审核', 'AI config & review');
+  String get open => _t('打开', 'Open');
   String get aiOffNote => _t(
     '关闭后顶栏不再显示 AI 快捷键；入口仍在这里，随时可以重新启用。',
     'Turning the assistant off hides its top-bar shortcut. The entry stays here so it can be re-enabled at any time.',
@@ -87,13 +89,13 @@ class R9SettingsStrings {
   // -------------------------------------------------------------- appearance
 
   String get appearanceIntro => _t(
-    '主题、强调色、语言与启动页面。颜色沿用 R9 的暖白纸面与墨色体系。',
-    'Theme, accent, language and start page. Colours stay inside the R9 warm-paper and ink system.',
+    '主题、强调色、语言与启动页面。颜色体系沿用 R9。',
+    'Theme, accent, language and start page. Colours follow the R9 system.',
   );
   String get themeSystem => _t('跟随系统', 'System');
   String get themeLight => _t('浅色', 'Light');
   String get themeDark => _t('深色', 'Dark');
-  String get accentSection => _t('强调色预设', 'Accent preset');
+  String get accentSection => _t('强调色', 'Accent');
   String get languageSystem => _t('跟随系统', 'System');
   String get languageZh => _t('简体中文', '简体中文');
   String get languageEn => _t('English', 'English');
@@ -101,12 +103,14 @@ class R9SettingsStrings {
   String get startupTodo => _t('待办', 'Todos');
   String get startupCalendar => _t('日历', 'Calendars');
   String get languageNote => _t(
+    // The prototype freezes its UI to Chinese; the shipped app really switches
+    // languages, so it keeps the honest copy instead of the prototype note.
     '界面语言会立即切换整套文案，并记住你的选择。',
     'The interface switches language immediately and remembers the choice.',
   );
   String get startupNote =>
       _t('下次打开应用时落在该页面。', 'The app opens on this page next time.');
-  String get themeSection => _t('主题模式', 'Theme mode');
+  String get themeSection => _t('主题', 'Theme');
   String get languageSection => _t('界面语言', 'Language');
   String get startupSection => _t('启动页面', 'Start page');
   String accentName(String zhName, String enName) => _t(zhName, enName);
@@ -256,9 +260,6 @@ class R9SettingsStrings {
     '备份包含待办（含计划执行与重复状态）、日程、日历、标签与回收站；附件二进制与账号令牌不包含。',
     'Backups include todos (with planning and recurrence state), events, calendars, tags and the trash. Attachment binaries and account tokens are not included.',
   );
-  String get dataTrashEntry => _t('打开回收站', 'Open trash');
-  String get dataTrashEntryDesc =>
-      _t('恢复或永久删除已删除的内容', 'Restore or permanently delete trashed items');
   String get exportFailed => _t('导出失败，请重试。', 'Export failed. Try again.');
   String get importFailed =>
       _t('导入失败，请检查文件后重试。', 'Import failed. Check the file and try again.');

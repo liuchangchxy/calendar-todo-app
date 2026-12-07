@@ -28,10 +28,8 @@ class R9CalendarStrings {
   String get next => _t('下一页', 'Next');
   String get pickDate => _t('选择日期', 'Select date');
   String get retry => _t('重试', 'Retry');
-  String get loadFailed => _t(
-    '日历数据加载失败，请重试',
-    'Calendar data could not be loaded. Please retry.',
-  );
+  String get loadFailed =>
+      _t('日历数据加载失败，请重试', 'Calendar data could not be loaded. Please retry.');
 
   String get showCalendars => _t('显示日历', 'Show calendars');
   String get calendarsShown => _t('显示日历', 'Calendars shown');
@@ -85,8 +83,10 @@ class R9CalendarStrings {
   String get movedUndo => _t('计划已移动', 'Plan moved');
   String get eventMovedUndo => _t('日程已移动', 'Event moved');
   String get undo => _t('撤销', 'Undo');
-  String get undoBlocked =>
-      _t('撤销没有执行：之后又被修改，当前状态保持不变。', 'Undo skipped: it was changed again since. Nothing changed.');
+  String get undoBlocked => _t(
+    '撤销没有执行：之后又被修改，当前状态保持不变。',
+    'Undo skipped: it was changed again since. Nothing changed.',
+  );
   String movedEventTo(String date, String clock) =>
       _t('已移动「日程」到 $date $clock', 'Moved the event to $date $clock');
   String arranged(String date, String start, String end) =>
@@ -122,8 +122,7 @@ class R9CalendarStrings {
   String get planningSearchHint => _t('标题', 'Title');
   String get planningClose => _t('收起待安排', 'Hide to schedule');
   String get planningGroupOverdue => _t('逾期未安排', 'Overdue, unscheduled');
-  String get planningGroupToday =>
-      _t('今天截止未安排', 'Due today, unscheduled');
+  String get planningGroupToday => _t('今天截止未安排', 'Due today, unscheduled');
   String get planningGroupSeries => _t('重复系列', 'Recurring series');
   String get planningGroupLater => _t('之后有截止', 'Due later');
   String get planningGroupNone => _t('无截止', 'No deadline');
@@ -131,36 +130,47 @@ class R9CalendarStrings {
     '所有待办都已有计划执行时间。空白的一天也是安排的一部分。',
     'Every to-do already has planned time. An empty day is part of the plan too.',
   );
-  String planningEmptyQuery(String query) => _t(
-    '没有匹配「$query」的待安排项。',
-    'Nothing to schedule matches “$query”.',
-  );
+  String planningEmptyQuery(String query) =>
+      _t('没有匹配「$query」的待安排项。', 'Nothing to schedule matches “$query”.');
   String planningArrange(String title) => _t('安排 $title', 'Schedule $title');
   String get planningNote => _t(
     '点 ＋ 打开带 Apply 的时段编辑器，为待办创建计划执行。',
     'Tap ＋ to open the slot editor and plan time for the to-do.',
   );
+
   /// Phone month/week footer: `mobile.js` `.m-weak` — “打开待安排 · N 项”.
   String get planningOpenBar => _t('打开待安排', 'Open to schedule');
   String get planningPickOne =>
       _t('从待安排里挑一件', 'Pick one from the unscheduled list');
+  String get planningOpenLink => _t('打开 Planning', 'Open Planning');
   String planningOpenCount(int count) =>
       _t('$count 项', count == 1 ? '1 item' : '$count items');
 
-  String monthYear(DateTime date) =>
-      DateFormat.yMMMM(locale.toString()).format(date);
+  // mobile.js `mobileDay`: blank hours are real actions on the phone too.
+  String get blankSlots => _t('空白时段', 'Blank hours');
+  String get blankSlotsHint => _t('点一小时新建', 'Tap an hour to create');
 
-  String monthDay(DateTime date) =>
-      DateFormat.MMMd(locale.toString()).format(date);
+  // core.js `U.md` / `DS.monthLabel`: Chinese dates keep the spaces around the
+  // units ("12 月 7 日", "2026 年 12 月"), exactly like the rest of R9.1.
+  String monthYear(DateTime date) => zh
+      ? '${date.year} 年 ${date.month} 月'
+      : DateFormat.yMMMM(locale.toString()).format(date);
+
+  String monthDay(DateTime date) => zh
+      ? '${date.month} 月 ${date.day} 日'
+      : DateFormat.MMMd(locale.toString()).format(date);
 
   String weekdayShort(DateTime date) =>
       DateFormat.E(locale.toString()).format(date);
 
-  String dayTitle(DateTime date) =>
-      DateFormat.MMMEd(locale.toString()).format(date);
+  String dayTitle(DateTime date) => '${monthDay(date)} ${weekdayShort(date)}';
 
-  String weekRange(DateTime start, DateTime end) =>
-      '${monthDay(start)} – ${monthDay(end)}';
+  /// Desktop Week header: calendar.js prints `U.mdShort(ws) + ' – ' + U.mdShort(end)`
+  /// ("12/7 – 12/13"), not two long dates.
+  String weekRange(DateTime start, DateTime end) => zh
+      ? '${start.month}/${start.day} – ${end.month}/${end.day}'
+      : '${DateFormat.MMMd(locale.toString()).format(start)} – '
+            '${DateFormat.MMMd(locale.toString()).format(end)}';
 
   /// Monday-first narrow weekday label for the month header.
   String weekdayNarrow(int weekday) {
@@ -174,8 +184,9 @@ class R9CalendarStrings {
   /// 周一…周日); the phone grid keeps the single character.
   String weekdayColumn(int weekday) {
     final index = (weekday - 1).clamp(0, 6);
-    return zh ? '周${const ['一', '二', '三', '四', '五', '六', '日'][index]}'
-              : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
+    return zh
+        ? '周${const ['一', '二', '三', '四', '五', '六', '日'][index]}'
+        : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
   }
 
   String clock(DateTime value) => '${_two(value.hour)}:${_two(value.minute)}';
@@ -213,6 +224,11 @@ class R9CalendarStrings {
   }
 
   String overdueDays(int days) => _t('逾期 $days 天', '$days days overdue');
+
+  /// calendar.js `planSide`: an unscheduled row's meta reads
+  /// `工作 · 逾期 12/4` for a past deadline and `工作 · 12/7 截止` otherwise.
+  String planningOverdue(String date) => _t('逾期 $date', 'Overdue $date');
+  String planningDue(String date) => _t('$date 截止', 'Due $date');
 
   static String _two(int value) => value.toString().padLeft(2, '0');
 

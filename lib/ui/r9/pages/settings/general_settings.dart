@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../domain/providers/account_provider.dart';
 import '../../../../domain/providers/default_tab_provider.dart';
 import '../../../../domain/providers/events_provider.dart';
 import '../../../../domain/providers/feature_flags_provider.dart';
@@ -14,8 +13,9 @@ import '../../primitives.dart';
 import '../../tokens.dart';
 import 'settings_common.dart';
 
-/// Settings · 通用. Six live settings as overview rows, plus the AI switch,
-/// account entry and a data overview — the prototype's General section.
+/// Settings · 通用. Six live settings as overview rows, plus the AI switch and
+/// a data overview — the prototype's General section. Account lives only in
+/// the Me hub, so it has no section here (settings.js general()).
 class R9GeneralSettings extends ConsumerWidget {
   const R9GeneralSettings({super.key, required this.onJump});
 
@@ -32,7 +32,6 @@ class R9GeneralSettings extends ConsumerWidget {
     final hideCompleted = ref.watch(hideCompletedProvider).valueOrNull ?? false;
     final calendars = ref.watch(calendarsProvider).valueOrNull ?? const [];
     final flags = ref.watch(featureFlagsProvider).valueOrNull;
-    final account = ref.watch(accountAuthProvider).valueOrNull;
     final tags = ref.watch(tagsProvider).valueOrNull ?? const [];
     final todos =
         ref.watch(r9SettingsLiveTodosProvider).valueOrNull ?? const [];
@@ -62,7 +61,8 @@ class R9GeneralSettings extends ConsumerWidget {
     return R9SettingsScroll(
       children: [
         R9SettingsHeader(title: s.sectionGeneral, intro: s.generalIntro),
-        R9SectionHead(label: s.sectionGeneral),
+        // settings.js general(): the overview rows follow `.set-head` directly —
+        // no second “通用” heading before them.
         R9SettingsCard(
           children: [
             R9Field(
@@ -115,25 +115,20 @@ class R9GeneralSettings extends ConsumerWidget {
               ),
             ),
             R9Field(
-              label: s.aiConfigEntry,
-              value: aiOn ? s.aiOn : s.aiOff,
-              icon: Icons.chevron_right,
+              // settings.js general(): this row is titled “AI 配置与审核” and
+              // carries a small “打开” button, not the endpoint value.
+              label: s.aiConfigReview,
+              value: '',
+              trailing: R9Button(
+                label: s.open,
+                small: true,
+                onPressed: () => onJump(R9SettingsSection.ai),
+              ),
               onTap: () => onJump(R9SettingsSection.ai),
             ),
           ],
         ),
         R9SettingsNote(s.aiOffNote),
-        R9SectionHead(label: s.accountAndSync),
-        R9SettingsCard(
-          children: [
-            R9Field(
-              label: s.sectionAccount,
-              value: account?.email ?? s.accountLocalOnly,
-              icon: Icons.chevron_right,
-              onTap: () => onJump(R9SettingsSection.account),
-            ),
-          ],
-        ),
         R9SectionHead(label: s.dataOverview),
         R9SettingsStatStrip(
           stats: [

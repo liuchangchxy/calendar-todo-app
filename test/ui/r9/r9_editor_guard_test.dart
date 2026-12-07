@@ -10,7 +10,10 @@ import '../../support/r9_harness.dart';
 /// the old product offered must still fill fields from the title.
 void main() {
   Future<void> openEditor(WidgetTester tester) async {
-    await tester.tap(find.byTooltip('编辑待办'));
+    // The fixed footer keeps low-frequency actions under ⋯ (SPEC §11.4).
+    await tester.tap(find.byTooltip('更多动作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑').last);
     await tester.pumpAndSettle();
   }
 

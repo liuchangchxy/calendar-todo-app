@@ -85,10 +85,16 @@ class R9TodoRow extends ConsumerWidget {
       if (showCalendarName == true) r9CalendarName(calendars, todo.calendarId),
       if (r9TodoRecurring(todo))
         r9RepeatLabel(todo.rrule ?? todo.recurrenceRule),
+      // mobile.js `mRow` writes the plan as "12/7 15:00 已安排" and the miss as
+      // "遗漏 3 次"; the desktop row leads with the verb instead.
       if (plannedAt != null)
-        r9s.arrangedOn(r9MdShort(plannedAt!), r9Clock(plannedAt!)),
+        compact
+            ? r9s.arrangedOnMobile(r9MdShort(plannedAt!), r9Clock(plannedAt!))
+            : r9s.arrangedOn(r9MdShort(plannedAt!), r9Clock(plannedAt!)),
       if (missedCount != null && missedCount! > 0)
-        r9s.missedTimes(missedCount!),
+        compact
+            ? r9s.missedTimesMobile(missedCount!)
+            : r9s.missedTimes(missedCount!),
       if (completedAt != null) r9s.completedOn(r9MdShort(completedAt!)),
       if (extraMeta != null && extraMeta!.isNotEmpty) extraMeta!,
     ];
@@ -132,18 +138,51 @@ class R9TodoRow extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    '${todo.priority == 3 ? '! ' : ''}${todo.summary}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: (compact ? R9Type.rowTitleMobile : R9Type.rowTitle)
-                        .copyWith(
-                          color: isDone ? ds.faint : ds.ink,
-                          decoration: isDone
-                              ? TextDecoration.lineThrough
-                              : null,
-                          decorationColor: ds.faint,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // today.js `.pflag`: the desktop row marks high priority
+                      // with a small outlined red exclamation, not a text glyph.
+                      if (!compact && todo.priority == 3) ...[
+                        Container(
+                          width: 13,
+                          height: 13,
+                          margin: const EdgeInsets.only(top: 2, right: 4),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: ds.danger),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            '!',
+                            style: R9Type.micro.copyWith(
+                              fontSize: 9,
+                              height: 1,
+                              fontWeight: FontWeight.w700,
+                              color: ds.danger,
+                            ),
+                          ),
                         ),
+                      ],
+                      Expanded(
+                        child: Text(
+                          todo.summary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              (compact
+                                      ? R9Type.rowTitleMobile
+                                      : R9Type.rowTitle)
+                                  .copyWith(
+                                    color: isDone ? ds.faint : ds.ink,
+                                    decoration: isDone
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                    decorationColor: ds.faint,
+                                  ),
+                        ),
+                      ),
+                    ],
                   ),
                   if (meta.isNotEmpty) ...[
                     const SizedBox(height: 3),
@@ -162,6 +201,21 @@ class R9TodoRow extends ConsumerWidget {
                       ],
                     ),
                   ],
+                  // mobile.js `mRow`: the phone row stacks the deadline under
+                  // the meta line instead of squeezing it into the right slot.
+                  if (compact && showDueDate == true && dueValue != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      r9DeadlineLabelFor(dueValue, today, hasTime: dueHasTime),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: R9Type.meta.copyWith(
+                        fontSize: 11,
+                        color: dueTone,
+                        fontWeight: overdue ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -178,22 +232,8 @@ class R9TodoRow extends ConsumerWidget {
               ),
             ),
           ),
-        // mobile.js `mRow`: a phone row keeps its deadline chip (`.due`) on the
-        // right, next to the arrange square — the desktop table moves it into
-        // the side slot instead.
-        if (compact && showDueDate == true && dueValue != null)
-          Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: Text(
-              r9DeadlineLabelFor(dueValue, today, hasTime: dueHasTime),
-              maxLines: 1,
-              style: R9Type.meta.copyWith(
-                fontSize: 11,
-                color: dueTone,
-                fontWeight: overdue ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ),
+        // mobile.js `mRow`: the square on the right is the arrange action; the
+        // deadline itself now lives under the row's meta line.
         if (compact && onArrange != null)
           R9IconButton(
             icon: Icons.check_box_outlined,
@@ -294,47 +334,48 @@ class R9EventBlock extends StatelessWidget {
         ),
       ),
       clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // A single coloured edge plus a rounded corner cannot be expressed
-            // as a Border, so the accent is a strip of its own.
-            Container(width: 3, color: color),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      event.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: R9Type.blockTitle.copyWith(color: ds.ink),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      [
-                        timeText,
-                        r9CalendarName(calendars, event.calendarId),
-                        if (event.location != null &&
-                            event.location!.isNotEmpty)
-                          event.location!,
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: R9Type.blockMeta.copyWith(
-                        color: ds.ink2.withValues(alpha: 0.85),
-                      ),
-                    ),
-                  ],
+      child: Stack(
+        children: [
+          // A single coloured edge plus a rounded corner cannot be expressed
+          // as a Border, so the accent is a strip of its own. A Stack (rather
+          // than IntrinsicHeight + stretch) avoids the 1px text-rounding
+          // overflow CanvasKit reports at the bottom of every block.
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            child: Container(width: 3, color: color),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(13, 9, 12, 9),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  event.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: R9Type.blockTitle.copyWith(color: ds.ink),
                 ),
-              ),
+                const SizedBox(height: 3),
+                Text(
+                  [
+                    timeText,
+                    r9CalendarName(calendars, event.calendarId),
+                    if (event.location != null && event.location!.isNotEmpty)
+                      event.location!,
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: R9Type.blockMeta.copyWith(
+                    color: ds.ink2.withValues(alpha: 0.85),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
     return InkWell(
@@ -385,50 +426,50 @@ class R9AllocationBlock extends StatelessWidget {
             ),
           ),
           clipBehavior: Clip.antiAlias,
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(width: 3, color: color),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(7, 6, 12, 9),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                child: Container(width: 3, color: color),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 6, 12, 9),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            _AllocationMarker(
-                              color: color,
-                              onComplete: onComplete,
-                              label: r9s.complete(item.todo.summary),
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                item.todo.summary,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: R9Type.planTitle.copyWith(color: ds.ink),
-                              ),
-                            ),
-                          ],
+                        _AllocationMarker(
+                          color: color,
+                          onComplete: onComplete,
+                          label: r9s.complete(item.todo.summary),
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '${r9Clock(start)}–${r9Clock(end)} · ${r9s.plan} · '
-                          '${r9CalendarName(calendars, item.todo.calendarId)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: R9Type.blockMeta.copyWith(color: ds.muted),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            item.todo.summary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: R9Type.planTitle.copyWith(color: ds.ink),
+                          ),
                         ),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${r9Clock(start)}–${r9Clock(end)} · ${r9s.plan} · '
+                      '${r9CalendarName(calendars, item.todo.calendarId)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: R9Type.blockMeta.copyWith(color: ds.muted),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -551,15 +592,15 @@ class R9DueRow extends StatelessWidget {
               width: R9Size.timeGutter,
               child: Text(
                 r9TodoHasTime(todo) ? r9Clock(due) : '',
-                style: R9Type.gutter.copyWith(color: tone),
+                style: R9Type.gutter.copyWith(color: ds.muted),
               ),
             ),
             SizedBox(
               width: 16,
               child: Center(
                 child: Container(
-                  width: 8,
-                  height: 8,
+                  width: 10,
+                  height: 10,
                   decoration: BoxDecoration(
                     color: tone,
                     borderRadius: BorderRadius.circular(2),
@@ -568,19 +609,34 @@ class R9DueRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 9),
-            Expanded(
+            Flexible(
               child: Text(
                 todo.summary,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: R9Type.meta.copyWith(
-                  color: tone,
+                  color: ds.ink,
                   fontWeight: FontWeight.w600,
                   fontSize: 12,
                 ),
               ),
             ),
-            Text(label, style: R9Type.micro.copyWith(color: ds.faint)),
+            const SizedBox(width: 7),
+            // The prototype's deadline is a small inline capsule, not a
+            // right-aligned trailing label: the text reads as one line while
+            // the pill says the row is a constraint, not a time block.
+            Container(
+              padding: const EdgeInsets.fromLTRB(5, 2, 6, 2),
+              decoration: BoxDecoration(
+                border: Border.all(color: ds.line),
+                borderRadius: BorderRadius.circular(R9Size.r3),
+              ),
+              child: Text(
+                label,
+                maxLines: 1,
+                style: R9Type.micro.copyWith(color: ds.muted, fontSize: 10),
+              ),
+            ),
           ],
         ),
       ),
@@ -603,7 +659,13 @@ class R9NowLine extends StatelessWidget {
           SizedBox(
             width: R9Size.timeGutter,
             child: Text(
-              r9Clock(now),
+              // today.js `.now-row .t` prints “现在 05:20”, not the bare clock:
+              // the gutter label has to say what the accent rule means. The
+              // phone timeline's gutter is narrower (mobile.js `.m-tl-row .tm`
+              // is 52px), so it keeps the bare clock and lets the line speak.
+              context.r9Desktop ? r9s.nowAt(r9Clock(now)) : r9Clock(now),
+              maxLines: 1,
+              softWrap: false,
               style: R9Type.gutter.copyWith(
                 color: ds.primary,
                 fontWeight: FontWeight.w600,
@@ -632,20 +694,25 @@ class R9NowCard extends StatelessWidget {
     required this.kicker,
     required this.title,
     required this.meta,
-    this.color,
     this.onTap,
+    this.icon,
   });
 
   final String kicker;
   final String title;
   final String meta;
-  final Color? color;
   final VoidCallback? onTap;
+
+  /// mobile.js `.m-nowcard .k` leads with a clock glyph; desktop's `.now-card`
+  /// kicker is text only.
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
     final ds = context.r9;
-    final accent = color ?? ds.primary;
+    // base.css `.now-card` paints its bar and kicker with the global accent
+    // (`--accent`); the calendar variables the prototype passes go unused.
+    final accent = ds.primary;
     const radius = BorderRadius.horizontal(
       right: Radius.circular(R9Size.blockRadius),
     );
@@ -660,47 +727,57 @@ class R9NowCard extends StatelessWidget {
           borderRadius: radius,
         ),
         clipBehavior: Clip.antiAlias,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // The accent bar is its own strip: a border with one coloured
-              // side cannot be combined with a rounded rectangle.
-              Container(width: 3, color: accent),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(15, 13, 15, 13),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+        child: Stack(
+          children: [
+            // The accent bar is its own strip: a border with one coloured
+            // side cannot be combined with a rounded rectangle.
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: Container(width: 3, color: accent),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 13, 15, 13),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
                     children: [
-                      Text(
-                        kicker,
-                        style: R9Type.micro.copyWith(
-                          color: accent,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1.2,
-                          fontSize: 10,
+                      if (icon != null) ...[
+                        Icon(icon, size: 11, color: accent),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: Text(
+                          kicker,
+                          style: R9Type.micro.copyWith(
+                            color: accent,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 1.2,
+                            fontSize: 10,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: R9Type.sectionTitle.copyWith(
-                          fontSize: 15,
-                          color: ds.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(meta, style: R9Type.meta.copyWith(color: ds.muted)),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 3),
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: R9Type.sectionTitle.copyWith(
+                      fontSize: 15,
+                      color: ds.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(meta, style: R9Type.meta.copyWith(color: ds.muted)),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -745,13 +822,30 @@ class R9ComposerBar extends ConsumerWidget {
                   Icon(Icons.add, size: 14, color: ds.muted),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      draft
-                          ? r9s.continueDraft
-                          : origin == 'calendar'
-                          ? r9s.addEventOrTodo
-                          : r9s.addTodoOrEvent,
-                      style: R9Type.body.copyWith(color: ds.faint),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            draft
+                                ? r9s.continueDraft
+                                : origin == 'calendar'
+                                ? r9s.addEventOrTodo
+                                : r9s.addTodoOrEvent,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: R9Type.body.copyWith(color: ds.faint),
+                          ),
+                        ),
+                        // calendar.js `.cbar` prints the default kind beside
+                        // the placeholder; it is context, not a second field.
+                        if (!draft && origin == 'calendar') ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            r9s.defaultCreatesEvent,
+                            style: R9Type.micro.copyWith(color: ds.faint),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                   if (draft)

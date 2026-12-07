@@ -79,10 +79,14 @@ class CalendarViewModeNotifier extends StateNotifier<CalendarViewMode> {
     _load();
   }
 
+  /// A caller that has already chosen a density (a deep link, the acceptance
+  /// harness) must not be overwritten when the saved preference arrives late.
+  bool _chosen = false;
+
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_keyCalendarViewMode);
-    if (saved != null) {
+    if (saved != null && !_chosen) {
       final mode = CalendarViewMode.values.firstWhere(
         (m) => m.name == saved,
         orElse: () => CalendarViewMode.month,
@@ -92,6 +96,7 @@ class CalendarViewModeNotifier extends StateNotifier<CalendarViewMode> {
   }
 
   Future<void> setViewMode(CalendarViewMode mode) async {
+    _chosen = true;
     state = mode;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyCalendarViewMode, mode.name);

@@ -201,6 +201,40 @@ List<CalendaEventAdapter> r9ExpandEvents(
 String r9RangeKey(DateTime start, DateTime end) =>
     '${start.millisecondsSinceEpoch}-${end.millisecondsSinceEpoch}';
 
+/// The plan a row is actually placed at, printed as `已安排 3/4 09:00`.
+///
+/// A concrete occurrence shows ITS plan, never the series' earliest (U82);
+/// only a series-level row (no occurrence) falls back to all of the series'
+/// plans. The prototype sorts by plan date and takes the first.
+DateTime? r9PlannedAtFor(
+  List<TaskAllocationCalendarItem>? items, {
+  String? occurrenceId,
+  required bool recurring,
+}) {
+  if (items == null || items.isEmpty) return null;
+  final pool = recurring && occurrenceId != null
+      ? items
+            .where((item) => item.allocation.occurrenceId == occurrenceId)
+            .toList()
+      : items;
+  if (pool.isEmpty) return null;
+  final ordered = pool.toList()
+    ..sort((a, b) => a.allocation.startAt.compareTo(b.allocation.startAt));
+  return ordered.first.allocation.startAt.toLocal();
+}
+
+/// The same lookup, keyed by to-do id — what a page builds once and passes to
+/// every row.
+DateTime? r9PlannedAtFromMap(
+  Todo todo,
+  Map<int, List<TaskAllocationCalendarItem>> allocationMap, {
+  String? occurrenceId,
+}) => r9PlannedAtFor(
+  allocationMap[todo.id],
+  occurrenceId: occurrenceId,
+  recurring: r9TodoRecurring(todo),
+);
+
 R9DaySummary r9SummariseDay({
   required DateTime day,
   required List<CalendaEventAdapter> events,

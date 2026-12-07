@@ -468,9 +468,14 @@ class _EditorInput extends StatelessWidget {
             minLines: minLines,
             maxLines: maxLines,
             style: (style ?? R9Type.body).copyWith(color: ds.ink),
-            decoration: InputDecoration.collapsed(
+            decoration: InputDecoration(
+              isCollapsed: true,
               hintText: hint,
               hintStyle: (style ?? R9Type.body).copyWith(color: ds.faint),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
             ),
           ),
           const SizedBox(height: 8),

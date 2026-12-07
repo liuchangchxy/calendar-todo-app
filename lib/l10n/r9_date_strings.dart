@@ -65,9 +65,7 @@ String r9DateYmd(DateTime day) => R9Locale.isZh
 
 String r9DateWeekdayNarrow(DateTime day) {
   final index = day.weekday % 7;
-  return R9Locale.isZh
-      ? _weekdaysNarrowZh[index]
-      : _weekdaysNarrowEn[index];
+  return R9Locale.isZh ? _weekdaysNarrowZh[index] : _weekdaysNarrowEn[index];
 }
 
 String r9DateWeekdayShort(DateTime day) {
@@ -94,9 +92,11 @@ String r9DateDurationText(int minutes) {
 }
 
 String r9DateRelativeDay(DateTime date, DateTime today) {
-  final diff = DateTime(date.year, date.month, date.day)
-      .difference(DateTime(today.year, today.month, today.day))
-      .inDays;
+  final diff = DateTime(
+    date.year,
+    date.month,
+    date.day,
+  ).difference(DateTime(today.year, today.month, today.day)).inDays;
   if (diff == 0) return R9Locale.isZh ? '今天' : 'Today';
   if (diff == 1) return R9Locale.isZh ? '明天' : 'Tomorrow';
   if (diff == 2) return R9Locale.isZh ? '后天' : 'In 2 days';
@@ -111,15 +111,73 @@ String r9DateRelativeDay(DateTime date, DateTime today) {
   return r9DateMd(date);
 }
 
+/// The prototype's `DS.repLabel`: cadence, interval, weekly weekdays and a
+/// finite count. A weekly rule that names its days prints them (`每周 · 周一`),
+/// which is what the Today / Todo row meta relies on to explain a series.
 String r9DateRepeatLabel(String? rrule) {
   if (rrule == null || rrule.isEmpty) return '';
   final rule = rrule.toUpperCase();
   final zh = R9Locale.isZh;
-  if (rule.contains('FREQ=DAILY')) return zh ? '每天' : 'Daily';
-  if (rule.contains('FREQ=WEEKLY')) return zh ? '每周' : 'Weekly';
-  if (rule.contains('FREQ=MONTHLY')) return zh ? '每月' : 'Monthly';
-  if (rule.contains('FREQ=YEARLY')) return zh ? '每年' : 'Yearly';
-  return zh ? '重复' : 'Repeats';
+  final parts = <String, String>{};
+  for (final chunk in rule.split(';')) {
+    final eq = chunk.indexOf('=');
+    if (eq > 0) parts[chunk.substring(0, eq)] = chunk.substring(eq + 1);
+  }
+  final interval = int.tryParse(parts['INTERVAL'] ?? '') ?? 1;
+  final freq = parts['FREQ'] ?? '';
+  String? base;
+  if (freq == 'DAILY') {
+    base = interval <= 1
+        ? (zh ? '每天' : 'Daily')
+        : (zh ? '每 $interval 天' : 'Every $interval days');
+  } else if (freq == 'WEEKLY') {
+    base = interval <= 1
+        ? (zh ? '每周' : 'Weekly')
+        : (zh ? '每 $interval 周' : 'Every $interval weeks');
+    final byDay = (parts['BYDAY'] ?? '')
+        .split(',')
+        .map((token) => _repeatWeekday(token.trim()))
+        .whereType<String>()
+        .toList();
+    if (byDay.isNotEmpty) {
+      base = '$base · ${byDay.join(zh ? '、' : ', ')}';
+    }
+  } else if (freq == 'MONTHLY') {
+    base = interval <= 1
+        ? (zh ? '每月' : 'Monthly')
+        : (zh ? '每 $interval 个月' : 'Every $interval months');
+  } else if (freq == 'YEARLY') {
+    base = interval <= 1
+        ? (zh ? '每年' : 'Yearly')
+        : (zh ? '每 $interval 年' : 'Every $interval years');
+  }
+  base ??= zh ? '重复' : 'Repeats';
+  final count = int.tryParse(parts['COUNT'] ?? '');
+  if (count != null && count > 0) {
+    base = zh ? '$base · 共 $count 次' : '$base · $count times';
+  }
+  return base;
+}
+
+const List<String> _repeatWeekdayCodes = [
+  'MO',
+  'TU',
+  'WE',
+  'TH',
+  'FR',
+  'SA',
+  'SU',
+];
+
+/// `MO` → 周一 / Mon. A leading `+1MO` (nth weekday) keeps its weekday word.
+String? _repeatWeekday(String token) {
+  if (token.isEmpty) return null;
+  final code = token.length > 2 ? token.substring(token.length - 2) : token;
+  final index = _repeatWeekdayCodes.indexOf(code);
+  if (index < 0) return null;
+  return R9Locale.isZh
+      ? '周${const ['一', '二', '三', '四', '五', '六', '日'][index]}'
+      : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index];
 }
 
 String r9DatePriorityLabel(int priority) => switch (priority) {

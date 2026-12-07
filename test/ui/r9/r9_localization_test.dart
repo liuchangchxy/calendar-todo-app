@@ -27,6 +27,12 @@ void main() {
     expect(r9MonthLabel(day), '2026 年 12 月');
     expect(r9RelativeDay(DateTime(2026, 12, 7), day), '明天');
     expect(r9RepeatLabel('FREQ=WEEKLY'), '每周');
+    expect(r9RepeatLabel('FREQ=WEEKLY;BYDAY=MO'), '每周 · 周一');
+    expect(r9RepeatLabel('FREQ=DAILY;INTERVAL=2'), '每 2 天');
+    expect(
+      r9RepeatLabel('FREQ=WEEKLY;BYDAY=MO,WE;COUNT=8'),
+      '每周 · 周一、周三 · 共 8 次',
+    );
     expect(r9PriorityLabel(3), '高');
 
     R9Locale.code = 'en';
@@ -36,21 +42,31 @@ void main() {
     expect(r9MonthLabel(day), 'December 2026');
     expect(r9RelativeDay(DateTime(2026, 12, 7), day), 'Tomorrow');
     expect(r9RepeatLabel('FREQ=WEEKLY'), 'Weekly');
+    expect(r9RepeatLabel('FREQ=WEEKLY;BYDAY=MO'), 'Weekly · Mon');
+    expect(
+      r9RepeatLabel('FREQ=WEEKLY;BYDAY=MO,WE;COUNT=8'),
+      'Weekly · Mon, Wed · 8 times',
+    );
     expect(r9PriorityLabel(3), 'High');
   });
 
   test('duration and deadline text localize as a unit', () {
     final start = DateTime(2026, 12, 6, 9);
     R9Locale.code = 'zh';
-    expect(r9DurationText(start, start.add(const Duration(minutes: 90))),
-        '1 小时 30 分钟');
-    expect(r9DeadlineText(DateTime(2026, 12, 6, 18), true, start),
-        '今天 18:00');
+    expect(
+      r9DurationText(start, start.add(const Duration(minutes: 90))),
+      '1 小时 30 分钟',
+    );
+    expect(r9DeadlineText(DateTime(2026, 12, 6, 18), true, start), '今天 18:00');
 
     R9Locale.code = 'en';
-    expect(r9DurationText(start, start.add(const Duration(minutes: 90))),
-        '1h 30m');
-    expect(r9DeadlineText(DateTime(2026, 12, 6, 18), true, start),
-        'Today 18:00');
+    expect(
+      r9DurationText(start, start.add(const Duration(minutes: 90))),
+      '1h 30m',
+    );
+    expect(
+      r9DeadlineText(DateTime(2026, 12, 6, 18), true, start),
+      'Today 18:00',
+    );
   });
 }

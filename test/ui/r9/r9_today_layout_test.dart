@@ -46,7 +46,9 @@ void main() {
     // three must reach the tree or the card is the blank box again.
     expect(find.textContaining('正在进行'), findsOneWidget);
     expect(find.text('团队同步'), findsWidgets);
-    expect(find.textContaining('现在'), findsOneWidget);
+    // The card's meta says “工作 · 现在 05:20” and today.js `.now-row .t`
+    // labels the accent rule “现在 05:20” too, so two occurrences are right.
+    expect(find.textContaining('现在'), findsNWidgets(2));
   });
 
   r9TestWidgets('today header fits the narrow-desktop width', (tester) async {

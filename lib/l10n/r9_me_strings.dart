@@ -36,7 +36,7 @@ extension R9MeStrings on R9SettingsStrings {
   String meItems(int count) => tr('$count 项', '$count');
   String get meShowDone => tr('显示已完成', 'Completed shown');
   String get meHideDone => tr('隐藏已完成', 'Completed hidden');
-  String get meNotifyLabel => tr('系统通知', 'System notifications');
+  String get meNotifyLabel => tr('浏览器通知', 'Browser notifications');
   String get meDataLabel => tr('ICS · 备份', 'ICS · Backup');
   String get meAboutLabel => tr('R9.1', 'R9.1');
   String get meHubNote => tr(

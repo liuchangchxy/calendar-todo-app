@@ -147,62 +147,66 @@ class _CalendarRow extends StatelessWidget {
       ),
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 50),
+          padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
           child: Row(
             children: [
-              R9Dot(color: r9SettingsColor(calendar.color), size: 12),
+              // settings.js `.set-row`: a ringed 22px swatch, the name (with its
+              // 默认 pill inline), the count on the right, then the chevron —
+              // one line, not a stacked name-over-count block.
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: ds.line),
+                ),
+                alignment: Alignment.center,
+                child: R9Dot(color: r9SettingsColor(calendar.color), size: 10),
+              ),
               const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            calendar.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: R9Type.fieldValue.copyWith(
-                              fontSize: 13.5,
-                              color: ds.ink,
-                            ),
-                          ),
-                        ),
-                        if (calendar.isDefault)
-                          Padding(
-                            padding: const EdgeInsets.only(left: 6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: ds.primarySoft,
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                              child: Text(
-                                s.defaultBadge,
-                                style: R9Type.micro.copyWith(
-                                  fontSize: 9.5,
-                                  color: ds.primary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+              Flexible(
+                child: Text(
+                  calendar.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: R9Type.fieldValue.copyWith(
+                    fontSize: 13.5,
+                    color: ds.ink,
+                  ),
+                ),
+              ),
+              if (calendar.isDefault)
+                Padding(
+                  padding: const EdgeInsets.only(left: 5),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 1,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      visible
-                          ? s.itemsCount(count)
-                          : '${s.itemsCount(count)} · ${s.hiddenInCalendar}',
-                      style: R9Type.micro.copyWith(color: ds.muted),
+                    decoration: BoxDecoration(
+                      color: ds.primarySoft,
+                      borderRadius: BorderRadius.circular(3),
                     ),
-                  ],
+                    child: Text(
+                      s.defaultBadge,
+                      style: R9Type.micro.copyWith(
+                        fontSize: 9.5,
+                        color: ds.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              const Spacer(),
+              Text(
+                visible
+                    ? s.itemsCount(count)
+                    : '${s.itemsCount(count)} · ${s.hiddenInCalendar}',
+                style: R9Type.micro.copyWith(
+                  fontSize: 10.5,
+                  color: ds.muted,
                 ),
               ),
               if (canHide)
@@ -214,7 +218,7 @@ class _CalendarRow extends StatelessWidget {
                   tooltip: visible ? s.visibleInCalendar : s.hiddenInCalendar,
                   onPressed: onToggleVisibility,
                 ),
-              Icon(Icons.chevron_right, size: 15, color: ds.faint),
+              Icon(Icons.chevron_right, size: 12, color: ds.faint),
             ],
           ),
         ),
