@@ -218,6 +218,17 @@ Provider、Router、Drift 数据库与业务写入路径，没有画面级 mock�
 - **本轮未覆盖**：iOS/Android 真机、系统通知与 Widget 冷启动、AI 联网链路（需要
   外部端点）、账号登录后的同步（需要真实服务器）。这些在 `flutter test` 与
   `tool/test_ui.sh` 中有对应的流程覆盖，但不在本目录的截图证据内。
+- **本次详情里新暴露的差异**（留给下一轮独立审查，本轮未改）：
+  - 英文构建下 `.section-h` 的「计划执行」标题在窄详情面板里被截断成
+    `PLANNED EXECUTI…`（`app-desktop-detail-todo-occurrence-en` 可见）。英文标题
+    `Planned execution` 比中文长，头部动作 `Suggest times` / `Schedule time`
+    挤占同一行，需要像中文那样允许标题收缩或换行。
+  - 英文构建下同一行的两个动作在视觉上贴得太近（`Suggest times` 与
+    `Schedule time` 之间只有默认间距），中文 `建议时间` / `安排时间` 时没有这个
+    观感问题。
+  - 待办「本次」在原型里提醒是 `1 条 · 今天 21:00`，验收夹具的服药记录没有提醒
+    （`还没有提醒。`），因为夹具只对齐了截止与重复规则。这只影响该屏的对照，
+    不影响提醒功能本身（编辑器中可添加，`flutter test` 覆盖）。
 - 本目录用于人工视觉验收，不宣告整体验收通过。
 
 ## 复现
