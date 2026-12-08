@@ -28,6 +28,12 @@ final class _FakeOs implements NotificationGateway {
   @override
   bool get supportsScheduling => true;
 
+  /// Capacity is declared by the backend, not derived from the test host.
+  int budget = 56;
+
+  @override
+  int get notificationBudget => budget;
+
   @override
   Future<List<PendingNotification>> pendingNotifications() async {
     return <PendingNotification>[
@@ -443,6 +449,26 @@ void main() {
         reason: 'earliest first when the budget is smaller than the rule count',
       );
       expect(ids, hasLength(4));
+    },
+  );
+
+  test(
+    'the backend declares its own capacity (a desktop host is not 0)',
+    () async {
+      for (var i = 0; i < 4; i++) {
+        final todoId = await insertTodo(dueDate: due.add(Duration(days: i)));
+        await addReminder(todoId, trigger.add(Duration(days: i)));
+      }
+      // No `budget:` argument: the reconciler must ask the gateway. Deriving
+      // capacity from the process host would schedule nothing in CI.
+      os.budget = 2;
+      await reconciler.reconcileAll();
+
+      expect(os.held, hasLength(2));
+      expect(os.fireAts, [
+        trigger,
+        trigger.add(const Duration(days: 1)),
+      ], reason: 'capacity comes from the delivery backend');
     },
   );
 

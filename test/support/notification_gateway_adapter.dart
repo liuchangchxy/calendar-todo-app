@@ -24,6 +24,9 @@ final class TestNotificationGateway implements NotificationService {
   bool get supportsScheduling => true;
 
   @override
+  int get notificationBudget => 56;
+
+  @override
   Future<List<PendingNotification>> pendingNotifications() async {
     return <PendingNotification>[
       for (final notification in held.values)

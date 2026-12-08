@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
-import 'package:dayspark/core/utils/platform_target.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/locale_provider.dart';
 import 'package:dayspark/domain/providers/reminders_provider.dart';
@@ -11,17 +10,6 @@ import 'package:dayspark/domain/records/record_change.dart';
 import 'package:dayspark/domain/records/reminder_planner.dart';
 import 'package:dayspark/infrastructure/platform/alarm_service.dart';
 import 'package:dayspark/infrastructure/platform/notification_gateway.dart';
-
-/// The number of local notifications this platform can hold for reminders.
-///
-/// iOS and macOS share a hard 64-pending limit; leave room for Snoozes and
-/// other system notifications. Android has no single hard limit, but Samsung's
-/// reported 500-alarm cap, Doze and boot re-scheduling all argue for restraint.
-int platformNotificationBudget() {
-  if (isAndroid) return 128;
-  if (isIOS || isMacOS) return 56;
-  return 0;
-}
 
 /// Reconciles database facts with the notifications the OS actually holds.
 ///
@@ -46,8 +34,8 @@ final class ReminderReconciler {
   final NotificationGateway _notifications;
   final DateTime Function() _clock;
 
-  /// Global notification capacity for this platform. Null means "derive from
-  /// the running platform" — see [platformNotificationBudget].
+  /// Global notification capacity. Null means "ask the delivery backend" —
+  /// capacity belongs to the backend, not to the process host.
   final int? _budget;
 
   /// All triggers share one serial queue: a batch, a locale change and a
@@ -125,7 +113,7 @@ final class ReminderReconciler {
       }
     }
 
-    final budget = _budget ?? platformNotificationBudget();
+    final budget = _budget ?? _notifications.notificationBudget;
     final seriesBudget = budget - validSnoozes.length;
     final desiredPlan = ReminderPlanner.plan(
       todos: todos,

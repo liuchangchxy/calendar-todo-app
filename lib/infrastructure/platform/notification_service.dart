@@ -369,6 +369,10 @@ class NotificationService implements NotificationGateway {
   bool get supportsScheduling => !kIsWeb && (isAndroid || isIOS || isMacOS);
 
   @override
+  int get notificationBudget =>
+      supportsScheduling ? platformNotificationBudget() : 0;
+
+  @override
   Future<List<PendingNotification>> pendingNotifications() async {
     if (!supportsScheduling) return const <PendingNotification>[];
     if (!_initialized) await init();

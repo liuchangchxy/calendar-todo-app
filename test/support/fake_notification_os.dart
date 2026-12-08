@@ -37,6 +37,9 @@ final class FakeNotificationOs implements NotificationGateway {
   @override
   final bool supportsScheduling;
 
+  @override
+  int get notificationBudget => supportsScheduling ? 56 : 0;
+
   final Map<int, FakeOsEntry> _entries = <int, FakeOsEntry>{};
 
   /// Attempts, including ones that threw. This is how "the reconciler must not

@@ -1,6 +1,18 @@
 import 'dart:convert' show JsonEncoder, jsonDecode;
 
+import 'package:dayspark/core/utils/platform_target.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
+
+/// The number of local notifications this platform can hold for reminders.
+///
+/// iOS and macOS share a hard 64-pending limit; leave room for Snoozes and
+/// other system notifications. Android has no single hard limit, but Samsung's
+/// reported 500-alarm cap, Doze and boot re-scheduling all argue for restraint.
+int platformNotificationBudget() {
+  if (isAndroid) return 128;
+  if (isIOS || isMacOS) return 56;
+  return 0;
+}
 
 /// Action IDs for notification action buttons.
 ///
@@ -169,6 +181,11 @@ abstract interface class NotificationGateway {
   /// (Windows stub, Linux, Web). A false value must suppress all scheduling
   /// and be reported honestly to the user.
   bool get supportsScheduling;
+
+  /// How many reminder notifications this backend can hold at once. 0 means
+  /// "cannot schedule". Capacity is a property of the delivery backend, not of
+  /// the process host, so an alternate/fake gateway declares its own value.
+  int get notificationBudget;
 
   /// The notifications the OS still holds for this app. The source of truth
   /// for reconciliation; never derived from in-memory bookkeeping.
