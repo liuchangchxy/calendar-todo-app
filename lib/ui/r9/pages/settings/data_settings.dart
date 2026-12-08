@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../../data/file_downloader.dart';
 import '../../../../domain/providers/database_provider.dart';
 import '../../../../domain/providers/events_provider.dart';
+import '../../../../domain/providers/record_bus_provider.dart';
 import '../../../../domain/providers/tags_provider.dart';
 import '../../../../domain/providers/todos_provider.dart';
 import '../../../../domain/services/backup_service.dart';
@@ -231,6 +232,10 @@ class _R9DataSettingsState extends ConsumerState<R9DataSettings> {
     if (!confirmed || !context.mounted) return;
     try {
       await service.restoreZip(inspected.bytes);
+      // A restore writes tables directly, not through RecordScope, so no batch
+      // reaches the reconciler. Schedule the restored reminders explicitly
+      // instead of waiting for the next write or relaunch.
+      await ref.read(reminderReconcilerProvider).reconcileAll();
       if (context.mounted) r9Toast(context, s.restoreDone);
     } catch (error) {
       debugPrint('settings: backup restore failed: $error');

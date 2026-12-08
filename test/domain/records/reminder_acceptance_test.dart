@@ -250,6 +250,19 @@ void main() {
       reason: 'I3: one id per notification',
     );
 
+    final snoozeKeys = <String>{};
+    for (final entry in os.pendingEntries) {
+      final payload = entry.payload;
+      if (payload == null || payload.kind != NotificationKind.snooze) {
+        continue;
+      }
+      expect(
+        snoozeKeys.add('${payload.reminderId}|${payload.occurrenceId}'),
+        isTrue,
+        reason: 'I3: at most one snooze per (rule, occurrence)',
+      );
+    }
+
     final occurrenceKeys = <String>{};
     for (final entry in series) {
       expect(
@@ -1370,6 +1383,28 @@ void main() {
         reason: 'I12: an unsupported platform must not claim to schedule',
       );
       expect(unsupported.pendingEntries, isEmpty);
+    },
+  );
+
+  test(
+    'I12: denied permission leaves zero pending and schedules nothing',
+    () async {
+      final todoId = await createPlainTodo(due: DateTime(2026, 6, 8, 9));
+      final reminderId = await addReminder(
+        parentType: 'todo',
+        parentId: todoId,
+        triggerTime: DateTime(2026, 6, 8, 8),
+      );
+      final reconciler = makeReconciler(budget: 8);
+      await reconciler.reconcileAll();
+      expect(seriesEntriesFor(reminderId), isNotEmpty);
+
+      os.permission = R9NotificationPermission.notGranted;
+      os.resetCalls();
+      await reconciler.reconcileAll();
+
+      expect(os.pendingEntries, isEmpty);
+      expect(os.scheduleCalls, 0);
     },
   );
 

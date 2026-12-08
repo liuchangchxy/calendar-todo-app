@@ -34,6 +34,11 @@ final class _FakeOs implements NotificationGateway {
   @override
   int get notificationBudget => budget;
 
+  R9NotificationPermission permission = R9NotificationPermission.granted;
+
+  @override
+  Future<R9NotificationPermission> notificationPermission() async => permission;
+
   @override
   Future<List<PendingNotification>> pendingNotifications() async {
     return <PendingNotification>[
@@ -221,6 +226,15 @@ void main() {
     );
   }
 
+  test('slot ids stay inside the platform 32-bit range', () {
+    expect(
+      seriesSlotId(kMaxReminderId, kMaxSeriesSlotsPerReminder - 1),
+      lessThanOrEqualTo(0x7FFFFFFF),
+    );
+    expect(snoozeSlotId(kMaxReminderId), lessThanOrEqualTo(0x7FFFFFFF));
+    expect(() => seriesSlotId(kMaxReminderId + 1, 0), throwsArgumentError);
+  });
+
   test('a non-recurring reminder lands on its own absolute instant', () async {
     final todoId = await insertTodo(dueDate: due);
     final reminderId = await addReminder(todoId, trigger);
@@ -233,6 +247,157 @@ void main() {
     expect(scheduled.fireAt, trigger);
     expect(scheduled.payload.occurrenceId, isNull);
     expect(scheduled.payload.reminderId, reminderId);
+  });
+
+  test('denied permission schedules nothing and clears what it held', () async {
+    final todoId = await insertTodo(dueDate: due);
+    await addReminder(todoId, trigger);
+    await reconciler.reconcileAll();
+    expect(os.held, isNotEmpty);
+
+    os.permission = R9NotificationPermission.notGranted;
+    os.scheduleCalls = 0;
+    await reconciler.reconcileAll();
+
+    expect(os.scheduleCalls, 0);
+    expect(
+      os.held,
+      isEmpty,
+      reason: 'I12: denied delivery must not leave pending notifications',
+    );
+  });
+
+  test(
+    'the same fire time with a different occurrence identity is rescheduled',
+    () async {
+      final todoId = await createSeries();
+      final reminderId = await addReminder(todoId, DateTime(2026, 6, 8, 8));
+      await reconciler.reconcileAll();
+      final slot = seriesSlotId(reminderId, 0);
+      final scheduled = os.held[slot]!;
+      // Simulate a stale occurrence identity that kept the same instant.
+      os.held[slot] = ScheduledNotification(
+        id: slot,
+        fireAt: scheduled.fireAt,
+        title: scheduled.title,
+        body: scheduled.body,
+        payload: NotificationPayload(
+          parentType: scheduled.payload.parentType,
+          parentId: scheduled.payload.parentId,
+          reminderId: reminderId,
+          occurrenceId: 'v2:DATE:1999-01-01',
+          fireAt: scheduled.fireAt,
+        ),
+      );
+      os.scheduleCalls = 0;
+
+      await reconciler.reconcileAll();
+
+      expect(os.scheduleCalls, 1, reason: 'G03: identity is part of matching');
+      expect(os.held[slot]?.payload.occurrenceId, 'v2:DATE:2026-06-08');
+    },
+  );
+
+  test('an unknown-legacy rule keeps its anchor reminder', () async {
+    final todoId = await db
+        .into(db.todos)
+        .insert(
+          TodosCompanion.insert(
+            calendarId: calId,
+            summary: 'Legacy',
+            dueDate: Value(due),
+            syncId: const Value('legacy-series'),
+            rrule: const Value('FREQ=WEEKLY'),
+            recurrenceLegacyState: const Value('unknownLegacy'),
+          ),
+        );
+    await addReminder(todoId, trigger);
+
+    await reconciler.reconcileAll();
+
+    expect(os.fireAts.single, trigger);
+  });
+
+  test('100 rules with budget 48 keep the earliest 48', () async {
+    for (var i = 0; i < 100; i++) {
+      final todoId = await insertTodo(dueDate: due.add(Duration(days: i)));
+      await addReminder(todoId, trigger.add(Duration(days: i)));
+    }
+    final capped = ReminderReconciler(
+      db: db,
+      notifications: os,
+      clock: () => now,
+      budget: 48,
+    );
+
+    await capped.reconcileAll();
+
+    expect(os.held, hasLength(48));
+    expect(os.fireAts.first, trigger);
+    expect(os.fireAts.last, trigger.add(const Duration(days: 47)));
+  });
+
+  test('interleaved reconciles serialise and stay idempotent', () async {
+    final todoId = await insertTodo(dueDate: due);
+    await addReminder(todoId, trigger);
+
+    final first = reconciler.reconcileAll();
+    final second = reconciler.reconcileAll();
+    await Future.wait(<Future<void>>[first, second]);
+
+    expect(os.held, hasLength(1));
+    expect(
+      os.scheduleCalls,
+      1,
+      reason: 'the second run sees the first one\'s result, not a duplicate',
+    );
+    expect(os.cancelCalls, 0);
+  });
+
+  test('a sparse recurring event keeps its next reminder', () async {
+    final eventId = await db
+        .into(db.events)
+        .insert(
+          EventsCompanion.insert(
+            calendarId: calId,
+            summary: 'Sparse',
+            startDt: DateTime(2026, 1, 1, 9),
+            endDt: DateTime(2026, 1, 1, 10),
+            rrule: const Value('FREQ=YEARLY;INTERVAL=6'),
+          ),
+        );
+    await addReminder(eventId, DateTime(2026, 1, 1, 8), parentType: 'event');
+
+    await reconciler.reconcileAll();
+
+    expect(
+      os.fireAts.first,
+      DateTime(2032, 1, 1, 8),
+      reason: 'a fixed 5-year horizon used to cancel this series',
+    );
+  });
+
+  test('a bounded event rule that already ended stays silent', () async {
+    final eventId = await db
+        .into(db.events)
+        .insert(
+          EventsCompanion.insert(
+            calendarId: calId,
+            summary: 'Ended',
+            startDt: DateTime(2026, 1, 1, 9),
+            endDt: DateTime(2026, 1, 1, 10),
+            rrule: const Value('FREQ=DAILY;UNTIL=20260110T090000Z'),
+          ),
+        );
+    await addReminder(eventId, DateTime(2026, 1, 1, 8), parentType: 'event');
+
+    await reconciler.reconcileAll();
+
+    expect(
+      os.held,
+      isEmpty,
+      reason: 'a genuinely ended series must not fall back to its anchor',
+    );
   });
 
   test('a weekly series pre-schedules several future occurrences', () async {
@@ -423,6 +588,38 @@ void main() {
     expect(os.held.containsKey(reminderId), isFalse);
     expect(os.held, hasLength(1), reason: 'the new slot replaces it');
   });
+
+  test(
+    'a legacy id colliding with a new slot is replaced, not cancelled after',
+    () async {
+      final todoId = await insertTodo(dueDate: due);
+      final reminderId = await addReminder(todoId, trigger);
+      final slot = seriesSlotId(reminderId, 0);
+      // Upgrade scenario: the old build held this reminder at id == reminderId;
+      // with 17 reminders that id can equal another reminder's new slot.
+      os.held[slot] = ScheduledNotification(
+        id: slot,
+        fireAt: trigger,
+        title: 'old',
+        body: 'old',
+        payload: const NotificationPayload(
+          parentType: 'todo',
+          parentId: 0,
+          reminderId: 0,
+          version: 1,
+        ),
+      );
+
+      await reconciler.reconcileAll();
+
+      expect(
+        os.held[slot]?.payload.kind,
+        NotificationKind.series,
+        reason: 'the freshly scheduled slot must survive the legacy cleanup',
+      );
+      expect(os.held[slot]?.payload.reminderId, reminderId);
+    },
+  );
 
   test(
     'capacity is global, earliest-first, and every rule gets a slot',

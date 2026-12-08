@@ -40,6 +40,11 @@ final class FakeNotificationOs implements NotificationGateway {
   @override
   int get notificationBudget => supportsScheduling ? 56 : 0;
 
+  R9NotificationPermission permission = R9NotificationPermission.granted;
+
+  @override
+  Future<R9NotificationPermission> notificationPermission() async => permission;
+
   final Map<int, FakeOsEntry> _entries = <int, FakeOsEntry>{};
 
   /// Attempts, including ones that threw. This is how "the reconciler must not

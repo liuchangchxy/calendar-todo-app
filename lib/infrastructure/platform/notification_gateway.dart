@@ -14,6 +14,19 @@ int platformNotificationBudget() {
   return 0;
 }
 
+/// What the OS — not this page — says about notification permission.
+///
+/// `notGranted` covers both "never asked" and "denied": the platform APIs
+/// expose the current answer, not the history, and claiming to know which one
+/// it is would be a guess. `systemManaged` is for platforms that deliver
+/// notifications without an app-facing permission switch.
+enum R9NotificationPermission {
+  granted,
+  notGranted,
+  systemManaged,
+  unsupported,
+}
+
 /// Action IDs for notification action buttons.
 ///
 /// R9.1 §20.1: Open, Mark Complete and Snooze. A reminder that belongs to one
@@ -187,6 +200,10 @@ abstract interface class NotificationGateway {
   /// the process host, so an alternate/fake gateway declares its own value.
   int get notificationBudget;
 
+  /// What the OS currently says about notification permission. The reconciler
+  /// must not claim to have scheduled reminders while delivery is denied.
+  Future<R9NotificationPermission> notificationPermission();
+
   /// The notifications the OS still holds for this app. The source of truth
   /// for reconciliation; never derived from in-memory bookkeeping.
   Future<List<PendingNotification>> pendingNotifications();
@@ -226,8 +243,13 @@ abstract interface class NotificationGateway {
 const int kMaxSeriesSlotsPerReminder = 16;
 const int kReminderSlotStride = kMaxSeriesSlotsPerReminder + 1;
 
+/// Largest reminder id whose slots still fit the platform's signed 32-bit
+/// notification id (Android rejects anything above 2^31 − 1).
+const int kMaxReminderId =
+    (0x7FFFFFFF - kMaxSeriesSlotsPerReminder) ~/ kReminderSlotStride;
+
 int seriesSlotId(int reminderId, int rank) {
-  if (reminderId <= 0 || reminderId > 0x0FFFFFFF) {
+  if (reminderId <= 0 || reminderId > kMaxReminderId) {
     throw ArgumentError.value(reminderId, 'reminderId', 'out of slot range');
   }
   if (rank < 0 || rank >= kMaxSeriesSlotsPerReminder) {
@@ -237,7 +259,7 @@ int seriesSlotId(int reminderId, int rank) {
 }
 
 int snoozeSlotId(int reminderId) {
-  if (reminderId <= 0 || reminderId > 0x0FFFFFFF) {
+  if (reminderId <= 0 || reminderId > kMaxReminderId) {
     throw ArgumentError.value(reminderId, 'reminderId', 'out of slot range');
   }
   return reminderId * kReminderSlotStride + kMaxSeriesSlotsPerReminder;

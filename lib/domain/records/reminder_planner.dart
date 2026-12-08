@@ -323,26 +323,26 @@ final class ReminderPlanner {
 
     final exdates = parseExdates(event.exdates);
     final windowStart = now.add(offset).subtract(const Duration(days: 2));
-    final horizon = windowStart.add(const Duration(days: 366 * 5));
-    List<DateTime> occurrences;
-    try {
-      occurrences = _expandEvent(event, windowStart, horizon, exdates);
-    } catch (_) {
-      // Same honesty rule as todos: an unexpandable rule keeps its anchor
-      // reminder instead of disappearing.
-      return reminder.triggerTime.isAfter(now)
-          ? <_Candidate>[
-              _Candidate(
-                reminder: reminder,
-                occurrenceId: null,
-                fireAt: reminder.triggerTime,
-                title: title,
-                body: body,
-              ),
-            ]
-          : const [];
+    // Same growing-window rule as todos: a fixed 5-year horizon silently
+    // dropped sparse series (FREQ=YEARLY;INTERVAL=6) even though their next
+    // occurrence exists.
+    var occurrences = <DateTime>[];
+    var expanded = false;
+    for (final windowDays in const <int>[7, 30, 180, 730, 3650, 18250]) {
+      try {
+        occurrences = _expandEvent(
+          event,
+          windowStart,
+          windowStart.add(Duration(days: windowDays)),
+          exdates,
+        );
+      } catch (_) {
+        break;
+      }
+      expanded = true;
+      if (occurrences.any((o) => o.subtract(offset).isAfter(now))) break;
     }
-    return <_Candidate>[
+    final candidates = <_Candidate>[
       for (final occurrenceStart in occurrences)
         if (occurrenceStart.subtract(offset).isAfter(now))
           _Candidate(
@@ -353,6 +353,34 @@ final class ReminderPlanner {
             body: body,
           ),
     ].take(kMaxSeriesSlotsPerReminder).toList();
+    if (candidates.isNotEmpty) return candidates;
+    // A bounded rule that expanded to nothing has genuinely ended (UNTIL/COUNT
+    // in the past): stay silent. An unbounded one that produced no occurrence
+    // is a horizon we could not reach — keep the user's anchor reminder rather
+    // than cancelling it.
+    if (expanded && !_isBoundedRule(event.rrule!)) return const [];
+    return reminder.triggerTime.isAfter(now)
+        ? <_Candidate>[
+            _Candidate(
+              reminder: reminder,
+              occurrenceId: null,
+              fireAt: reminder.triggerTime,
+              title: title,
+              body: body,
+            ),
+          ]
+        : const [];
+  }
+
+  static bool _isBoundedRule(String raw) {
+    try {
+      final rule = RecurrenceRule.fromString(
+        raw.trim().startsWith('RRULE:') ? raw.trim() : 'RRULE:${raw.trim()}',
+      );
+      return rule.until != null || rule.count != null;
+    } catch (_) {
+      return false;
+    }
   }
 
   static List<DateTime> _expandEvent(

@@ -205,6 +205,7 @@ class SyncApplier {
       data: companion,
       previousReference: existing?.startDt,
     );
+    await _relinkReminders('event', record.id);
     return true;
   }
 
@@ -311,6 +312,7 @@ class SyncApplier {
     await (db.update(db.taskInstanceStates)
           ..where((row) => row.todoSyncId.equals(record.id)))
         .write(TaskInstanceStatesCompanion(todoId: Value(appliedTodo?.id)));
+    await _relinkReminders('todo', record.id);
     return true;
   }
 
@@ -421,6 +423,53 @@ class SyncApplier {
       ),
     );
     return true;
+  }
+
+  /// A reminder can be pulled before the todo/event it belongs to. It is
+  /// stored with `parentId = 0` and its sync identity; when the parent finally
+  /// lands, bind it and reproject from the rule so the reminder is not silently
+  /// dropped by the planner (which looks parents up by local id).
+  Future<void> _relinkReminders(String parentType, String parentSyncId) async {
+    if (parentSyncId.isEmpty) return;
+    final int parentId;
+    final DateTime? reference;
+    if (parentType == 'event') {
+      final event = await (db.select(
+        db.events,
+      )..where((row) => row.syncId.equals(parentSyncId))).getSingleOrNull();
+      if (event == null) return;
+      parentId = event.id;
+      reference = event.startDt;
+    } else {
+      final todo = await (db.select(
+        db.todos,
+      )..where((row) => row.syncId.equals(parentSyncId))).getSingleOrNull();
+      if (todo == null) return;
+      parentId = todo.id;
+      reference = todo.dueDate;
+    }
+
+    final rows =
+        await (db.select(db.reminders)..where(
+              (row) =>
+                  row.parentSyncId.equals(parentSyncId) &
+                  row.parentId.equals(parentId).not(),
+            ))
+            .get();
+    for (final row in rows) {
+      final offset =
+          row.offsetSeconds ?? reference?.difference(row.triggerTime).inSeconds;
+      final projected = offset != null && reference != null
+          ? reference.subtract(Duration(seconds: offset))
+          : row.triggerTime;
+      await (db.update(db.reminders)..where((r) => r.id.equals(row.id))).write(
+        RemindersCompanion(
+          parentId: Value(parentId),
+          offsetSeconds: Value(offset),
+          triggerTime: Value(projected),
+        ),
+      );
+    }
   }
 
   Future<bool> _applyReminder(SyncRecord record, RecordScope tx) async {

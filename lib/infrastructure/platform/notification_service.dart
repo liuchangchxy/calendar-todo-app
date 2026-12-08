@@ -10,19 +10,6 @@ import 'notification_gateway.dart';
 
 export 'notification_gateway.dart';
 
-/// What the OS — not this page — says about notification permission.
-///
-/// `notGranted` covers both "never asked" and "denied": the platform APIs
-/// expose the current answer, not the history, and claiming to know which one
-/// it is would be a guess. `systemManaged` is for platforms that deliver
-/// notifications without an app-facing permission switch.
-enum R9NotificationPermission {
-  granted,
-  notGranted,
-  systemManaged,
-  unsupported,
-}
-
 /// Schedules local notifications for event/todo reminders.
 class NotificationService implements NotificationGateway {
   static final NotificationService _instance = NotificationService._();
@@ -270,6 +257,7 @@ class NotificationService implements NotificationGateway {
   /// and print that as if it were the system state. A user who denied the
   /// prompt, or enabled notifications in System Settings without visiting the
   /// app, saw a stale label. Ask the OS each time instead.
+  @override
   Future<R9NotificationPermission> notificationPermission() async {
     if (!_initialized) await init();
     if (isAndroid) {

@@ -34,9 +34,11 @@ final reminderReconcilerProvider = Provider<ReminderReconciler>((ref) {
   // woken for: a granted/revoked permission, an exact-alarm grant, a timezone
   // change, or a window that drained while the process was suspended.
   final lifecycle = AppLifecycleListener(
-    onResume: () {
-      unawaited(NotificationService.refreshLocalTimeZone());
-      unawaited(reconciler.onAppResumed());
+    onResume: () async {
+      // Refresh first: scheduling converts wall-clock instants through
+      // `tz.local`, so a stale zone would shift the next batch.
+      await NotificationService.refreshLocalTimeZone();
+      await reconciler.onAppResumed();
     },
   );
   ref.onDispose(lifecycle.dispose);

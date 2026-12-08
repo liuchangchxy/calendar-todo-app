@@ -934,21 +934,21 @@ void main() {
         bool deleted = false,
         int? offsetSeconds,
       }) => SyncRecord(
-            id: 'remote-reminder',
-            type: RecordType.reminder,
-            payload: {
-              'parentType': 'todo',
-              'parentSyncId': 'reminder-parent',
-              'triggerTime': trigger.toUtc().toIso8601String(),
+        id: 'remote-reminder',
+        type: RecordType.reminder,
+        payload: {
+          'parentType': 'todo',
+          'parentSyncId': 'reminder-parent',
+          'triggerTime': trigger.toUtc().toIso8601String(),
           // The rule travels with the reminder (new sync contract).
           'offsetSeconds':
               offsetSeconds ??
               DateTime(2026, 6, 10, 9).difference(trigger).inSeconds,
-            },
-            rev: 1,
-            deleted: deleted,
-            serverTs: DateTime.utc(2026, 6, 1),
-          );
+        },
+        rev: 1,
+        deleted: deleted,
+        serverTs: DateTime.utc(2026, 6, 1),
+      );
       Future<void> apply(SyncRecord record) async {
         expect(
           await RecordScope.run(db, (tx) => applier.apply(record, tx)),
@@ -983,6 +983,63 @@ void main() {
       expect(await reminderRows(todoId), isEmpty);
       expect(await db.select(db.syncOutbox).get(), isEmpty);
     });
+
+    test(
+      'a reminder that arrives before its parent is relinked when the parent lands',
+      () async {
+        final seam = attachReconciler();
+        final applier = SyncApplier(db);
+        final early = SyncRecord(
+          id: 'early-reminder',
+          type: RecordType.reminder,
+          payload: {
+            'parentType': 'todo',
+            'parentSyncId': 'late-parent',
+            'triggerTime': DateTime(
+              2026,
+              6,
+              10,
+              10,
+              15,
+            ).toUtc().toIso8601String(),
+            'offsetSeconds': 45 * 60,
+          },
+          rev: 1,
+          deleted: false,
+          serverTs: DateTime.utc(2026, 6, 1),
+        );
+
+        expect(
+          await RecordScope.run(db, (tx) => applier.apply(early, tx)),
+          isTrue,
+        );
+        expect(
+          (await db.select(db.reminders).getSingle()).parentId,
+          0,
+          reason: 'the parent is not on this device yet',
+        );
+
+        expect(
+          await RecordScope.run(
+            db,
+            (tx) => applier.apply(
+              remoteTodo(id: 'late-parent', dueDate: DateTime(2026, 6, 10, 11)),
+              tx,
+            ),
+          ),
+          isTrue,
+        );
+
+        final row = await db.select(db.reminders).getSingle();
+        expect(row.parentId, isNot(0), reason: 'the parent must adopt it');
+        expect(row.triggerTime, DateTime(2026, 6, 10, 10, 15));
+        await waitUntil(() => seam.schedules.length == 1);
+        expect(
+          seam.schedules.single.triggerTime,
+          DateTime(2026, 6, 10, 10, 15),
+        );
+      },
+    );
 
     for (final reminderFirst in [false, true]) {
       test('同批父改期与远端提醒：reminderFirst=$reminderFirst', () async {

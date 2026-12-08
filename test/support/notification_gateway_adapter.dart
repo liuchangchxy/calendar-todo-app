@@ -27,6 +27,10 @@ final class TestNotificationGateway implements NotificationService {
   int get notificationBudget => 56;
 
   @override
+  Future<R9NotificationPermission> notificationPermission() async =>
+      R9NotificationPermission.granted;
+
+  @override
   Future<List<PendingNotification>> pendingNotifications() async {
     return <PendingNotification>[
       for (final notification in held.values)

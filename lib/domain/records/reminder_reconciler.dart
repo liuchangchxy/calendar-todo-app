@@ -67,6 +67,18 @@ final class ReminderReconciler {
       // notification. Schedule nothing and claim nothing.
       return;
     }
+
+    final permission = await _notifications.notificationPermission();
+    if (permission == R9NotificationPermission.notGranted) {
+      // Delivery is denied. Nothing scheduled now can fire, and the contract
+      // says the pending set must be empty rather than "scheduled but muted".
+      // A later grant + resume re-converges.
+      final held = await _pendingNotifications();
+      for (final row in held) {
+        await _cancel(row.id);
+      }
+      return;
+    }
     final now = _clock();
     final todos = await _db.select(_db.todos).get();
     final events = await _db.select(_db.events).get();
@@ -151,16 +163,21 @@ final class ReminderReconciler {
     // Cancel everything this app holds that is no longer desired. Legacy
     // payloads are cancelled here, which is also the migration path for old
     // single-slot notifications and old Snoozes.
+    //
+    // `pending` is the pre-schedule snapshot: an id in `desiredIds` was just
+    // (re)written above, so its old payload is already gone. Cancelling it here
+    // would delete the notification we just scheduled — on upgrade an old
+    // reminder id can collide with a new slot id (`reminder 17` → slot 17).
     final desiredIds = desiredById.keys.toSet();
     for (final row in pending) {
+      if (desiredIds.contains(row.id)) continue;
       final payload = row.payload;
       if (validSnoozes.any((snooze) => snooze.id == row.id)) continue;
       if (payload == null || payload.isLegacy) {
         await _cancel(row.id);
         continue;
       }
-      if (payload.kind == NotificationKind.series &&
-          !desiredIds.contains(row.id)) {
+      if (payload.kind == NotificationKind.series) {
         await _cancel(row.id);
       }
     }
