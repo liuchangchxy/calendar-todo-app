@@ -337,6 +337,7 @@ Future<void> _runAndVerify(File file) async {
     // v8: CalDAV sync columns dropped
     final calendarCols = await columnsOf('calendars');
     // v19: calendars carry a server revision so the entity can be pushed.
+    // v20: reminders carry their explicit rule (offset_seconds).
     expect(calendarCols, contains('server_rev'));
     expect(calendarCols, isNot(contains('caldav_href')));
     expect(calendarCols, isNot(contains('sync_token')));
@@ -450,13 +451,13 @@ void main() {
     });
 
     test(
-      'v11 → v19 marks legacy recurrence without inferring timezone or inventing instance state',
+      'v11 → v20 marks legacy recurrence without inferring timezone or inventing instance state',
       () async {
         final file = _createV11Database();
         try {
           final db = AppDatabase.forExecutor(NativeDatabase(file));
           try {
-            expect(db.schemaVersion, 19);
+            expect(db.schemaVersion, 20);
             final todos = await (db.select(
               db.todos,
             )..orderBy([(row) => OrderingTerm.asc(row.id)])).get();
@@ -520,10 +521,10 @@ void main() {
       },
     );
 
-    test('fresh database at v19 initializes correctly', () async {
+    test('fresh database at v20 initializes correctly', () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       try {
-        expect(db.schemaVersion, 19);
+        expect(db.schemaVersion, 20);
         expect(db.migration.onCreate, isNotNull);
         expect(db.migration.onUpgrade, isNotNull);
 

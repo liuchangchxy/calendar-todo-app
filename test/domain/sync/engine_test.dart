@@ -21,6 +21,7 @@ import 'package:dayspark/domain/sync/sync_outbox.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
 import 'package:dayspark_contracts/dayspark_contracts.dart';
 
+import '../../support/notification_gateway_adapter.dart';
 import 'sync_test_support.dart';
 
 class _MockNotificationService extends Mock implements NotificationService {}
@@ -217,6 +218,7 @@ void main() {
               parentType: 'event',
               parentId: id,
               triggerTime: trigger,
+              offsetSeconds: Value(startDt.difference(trigger).inSeconds),
             ),
           );
     }
@@ -248,6 +250,7 @@ void main() {
               parentType: 'todo',
               parentId: id,
               triggerTime: trigger,
+              offsetSeconds: Value(dueDate.difference(trigger).inSeconds),
             ),
           );
     }
@@ -283,7 +286,7 @@ void main() {
     final batches = <List<RecordChange>>[];
     final reconciler = ReminderReconciler(
       db: db,
-      notifications: notif,
+      notifications: TestNotificationGateway(notif),
       clock: () => now,
     );
     final subscription = RecordBus.of(db).changes.listen((batch) {
@@ -926,14 +929,21 @@ void main() {
             ),
           );
       final applier = SyncApplier(db);
-      SyncRecord reminder(DateTime trigger, {bool deleted = false}) =>
-          SyncRecord(
+      SyncRecord reminder(
+        DateTime trigger, {
+        bool deleted = false,
+        int? offsetSeconds,
+      }) => SyncRecord(
             id: 'remote-reminder',
             type: RecordType.reminder,
             payload: {
               'parentType': 'todo',
               'parentSyncId': 'reminder-parent',
               'triggerTime': trigger.toUtc().toIso8601String(),
+          // The rule travels with the reminder (new sync contract).
+          'offsetSeconds':
+              offsetSeconds ??
+              DateTime(2026, 6, 10, 9).difference(trigger).inSeconds,
             },
             rev: 1,
             deleted: deleted,
@@ -953,19 +963,23 @@ void main() {
 
       await apply(reminder(DateTime(2026, 6, 10, 8, 30)));
       await waitUntil(() => seam.schedules.length == 2);
-      expect(seam.cancels, [id]);
+      expect(
+        seam.cancels,
+        isEmpty,
+        reason: 'same slot is replaced atomically; no cancel round-trip',
+      );
       expect(seam.schedules.last.triggerTime, DateTime(2026, 6, 10, 8, 30));
       expect(seam.schedules, hasLength(2));
 
       await apply(reminder(DateTime(2026, 6, 10, 8, 30)));
       await waitUntil(() => seam.batches.length == 3);
       await seam.reconciler.handle(const []);
-      expect(seam.cancels, [id], reason: '重复 upsert 不得取消 snooze');
+      expect(seam.cancels, isEmpty, reason: '重复 upsert 不得取消 snooze');
       expect(seam.schedules, hasLength(2));
 
       await apply(reminder(DateTime(2026, 6, 10, 8, 30), deleted: true));
-      await waitUntil(() => seam.cancels.length == 2);
-      expect(seam.cancels, [id, id]);
+      await waitUntil(() => seam.cancels.length == 1);
+      expect(seam.cancels, [id]);
       expect(await reminderRows(todoId), isEmpty);
       expect(await db.select(db.syncOutbox).get(), isEmpty);
     });
@@ -989,22 +1003,38 @@ void main() {
         await (db.update(db.reminders)
               ..where((t) => t.id.equals(originals[2].id)))
             .write(const RemindersCompanion(syncId: Value('batch-unchanged')));
-        SyncRecord remoteReminder(String syncId, DateTime time) => SyncRecord(
+        SyncRecord remoteReminder(
+          String syncId,
+          DateTime time,
+          int offsetSeconds,
+        ) => SyncRecord(
           id: syncId,
           type: RecordType.reminder,
           payload: {
             'parentType': 'todo',
             'parentSyncId': 'batch-parent',
             'triggerTime': time.toUtc().toIso8601String(),
+            'offsetSeconds': offsetSeconds,
           },
           rev: 2,
           deleted: false,
           serverTs: DateTime.utc(2026, 6, 1),
         );
         final reminders = [
-          remoteReminder('batch-existing', DateTime(2026, 6, 10, 10, 15)),
-          remoteReminder('batch-new', DateTime(2026, 6, 10, 10, 30)),
-          remoteReminder('batch-unchanged', DateTime(2026, 6, 10, 8, 20)),
+          // 10:15 with the new due 11:00 is a 45-minute lead.
+          remoteReminder(
+            'batch-existing',
+            DateTime(2026, 6, 10, 10, 15),
+            45 * 60,
+          ),
+          remoteReminder('batch-new', DateTime(2026, 6, 10, 10, 30), 30 * 60),
+          // Unchanged reminder: its rule is still "40 minutes before due",
+          // even though the projection still carries the old instant.
+          remoteReminder(
+            'batch-unchanged',
+            DateTime(2026, 6, 10, 8, 20),
+            40 * 60,
+          ),
         ];
         final parent = remoteTodo(
           id: 'batch-parent',
@@ -1076,6 +1106,11 @@ void main() {
               .map((r) => r.id)
               .toList()
             ..sort();
+      // The OS must really hold the notifications before the tombstone, or the
+      // "cancel what is pending" assertion is vacuous.
+      await seam.reconciler.reconcileAll();
+      expect(seam.schedules, hasLength(2));
+      seam.schedules.clear();
       api.onPull = (cursor) => PullResponse(
         changes: [remoteTombstone(id: 'rec-gone')],
         nextCursor: 4,
@@ -1132,6 +1167,10 @@ void main() {
       );
       final reminderIds = (await reminderRows(id)).map((r) => r.id).toList()
         ..sort();
+      // Same precondition as the event tombstone: the OS holds both slots.
+      await seam.reconciler.reconcileAll();
+      expect(seam.schedules, hasLength(2));
+      seam.schedules.clear();
       api.onPull = (cursor) => PullResponse(
         changes: [remoteTombstone(id: 'rec-todo-gone', type: RecordType.todo)],
         nextCursor: 4,

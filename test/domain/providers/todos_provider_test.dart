@@ -11,6 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/notification_gateway_adapter.dart';
+
 class _MockNotificationService extends Mock implements NotificationService {}
 
 void main() {
@@ -18,6 +20,7 @@ void main() {
   late ProviderContainer container;
   late AppDatabase testDb;
   late _MockNotificationService notifMock;
+  late TestNotificationGateway gateway;
 
   setUpAll(() {
     registerFallbackValue(
@@ -61,9 +64,11 @@ void main() {
   // 等到消费端真把这次变更交给 OS（条件等待），再多让几轮以捕捉"多余的一次"
   // ——通道① 与重排器并存时这里会数到 2。
   Future<void> waitForNotifCalls({int cancels = 0, int schedules = 0}) async {
-    for (var i = 0;
+    for (
+      var i = 0;
         i < 200 && (cancelCalls < cancels || scheduleCalls < schedules);
-        i++) {
+      i++
+    ) {
       await pumpEventQueue(times: 5);
     }
     await pumpEventQueue(times: 50);
@@ -95,9 +100,14 @@ void main() {
         );
     container.read(reminderReconcilerProvider);
     await waitUntil(() => scheduleCalls > 0);
-    await (testDb.delete(testDb.reminders)..where((t) => t.parentId.equals(decoyId))).go();
-    await (testDb.delete(testDb.todos)..where((t) => t.id.equals(decoyId))).go();
+    await (testDb.delete(
+      testDb.reminders,
+    )..where((t) => t.parentId.equals(decoyId))).go();
+    await (testDb.delete(
+      testDb.todos,
+    )..where((t) => t.id.equals(decoyId))).go();
     reset(notifMock);
+    gateway.clearHeld();
     cancelCalls = 0;
     scheduleCalls = 0;
     stubNotificationService();
@@ -106,6 +116,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({'app_locale': 'en'});
     notifMock = _MockNotificationService();
+    gateway = TestNotificationGateway(notifMock);
     cancelCalls = 0;
     scheduleCalls = 0;
     stubNotificationService();
@@ -113,7 +124,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(testDb),
-        notificationServiceProvider.overrideWithValue(notifMock),
+        notificationServiceProvider.overrideWithValue(gateway),
       ],
     );
   });
@@ -360,12 +371,14 @@ void main() {
 
       final activeRoots = await testDb.todosDao.watchAllNotDeleted().first;
       expect(activeRoots.map((t) => t.id), contains(parentId));
-      final visibleChildren =
-          await testDb.todosDao.watchSubtasks(parentId).first;
+      final visibleChildren = await testDb.todosDao
+          .watchSubtasks(parentId)
+          .first;
       expect(visibleChildren.map((t) => t.id), contains(childId));
     });
 
-    test('restoreTodoProvider restores a trashed parent of the restored child',
+    test(
+      'restoreTodoProvider restores a trashed parent of the restored child',
         () async {
       await wireReconciler();
       final calId = await testDb
@@ -416,9 +429,9 @@ void main() {
       final parentReminderId = await testDb
           .into(testDb.reminders)
           .insert(parentReminder);
-      final parentReminderRow = await (testDb.select(testDb.reminders)
-            ..where((r) => r.id.equals(parentReminderId)))
-          .getSingle();
+        final parentReminderRow = await (testDb.select(
+          testDb.reminders,
+        )..where((r) => r.id.equals(parentReminderId))).getSingle();
 
       await container.read(restoreTodoProvider).call(childId);
 
@@ -433,8 +446,9 @@ void main() {
       expect(other.deletedAt != null, true);
       final activeRoots = await testDb.todosDao.watchAllNotDeleted().first;
       expect(activeRoots.map((t) => t.id), containsAll([parentId]));
-      final visibleChildren =
-          await testDb.todosDao.watchSubtasks(parentId).first;
+        final visibleChildren = await testDb.todosDao
+            .watchSubtasks(parentId)
+            .first;
       expect(visibleChildren.map((t) => t.id), contains(childId));
       verify(
         () => notifMock.scheduleFromReminder(
@@ -492,9 +506,11 @@ void main() {
       expect(middle.deletedAt == null, true);
       expect(leaf.deletedAt == null, true);
       expect(grandparent.deletedAt != null, true);
-    });
+      },
+    );
 
-    test('deleteTodoProvider cancels notifications for parent and children',
+    test(
+      'deleteTodoProvider cancels notifications for parent and children',
         () async {
       await wireReconciler();
       final calId = await testDb
@@ -508,6 +524,7 @@ void main() {
               summary: 'Parent',
               priority: const Value(1),
               status: const Value('NEEDS-ACTION'),
+                dueDate: Value(DateTime.now().add(const Duration(hours: 3))),
             ),
           );
       final childId = await testDb
@@ -519,6 +536,7 @@ void main() {
               priority: const Value(1),
               status: const Value('NEEDS-ACTION'),
               parentId: Value(parentId),
+                dueDate: Value(DateTime.now().add(const Duration(hours: 3))),
             ),
           );
       final otherId = await testDb
@@ -529,6 +547,7 @@ void main() {
               summary: 'Unrelated',
               priority: const Value(1),
               status: const Value('NEEDS-ACTION'),
+                dueDate: Value(DateTime.now().add(const Duration(hours: 3))),
             ),
           );
       Future<int> addReminder(int todoId) => testDb
@@ -543,6 +562,12 @@ void main() {
       final parentReminderId = await addReminder(parentId);
       final childReminderId = await addReminder(childId);
       final otherReminderId = await addReminder(otherId);
+        await container.read(reminderReconcilerProvider).reconcileAll();
+        await waitForNotifCalls(schedules: 3);
+        reset(notifMock);
+        cancelCalls = 0;
+        scheduleCalls = 0;
+        stubNotificationService();
 
       await container.read(deleteTodoProvider).call(parentId);
 
@@ -551,9 +576,11 @@ void main() {
       verify(() => notifMock.cancel(parentReminderId)).called(1);
       verify(() => notifMock.cancel(childReminderId)).called(1);
       verifyNever(() => notifMock.cancel(otherReminderId));
-    });
+      },
+    );
 
-    test('toggleTodoProvider complete cancels reminder notifications',
+    test(
+      'toggleTodoProvider complete cancels reminder notifications',
         () async {
       await wireReconciler();
       final calId = await testDb
@@ -567,6 +594,7 @@ void main() {
               summary: 'To complete',
               priority: const Value(5),
               status: const Value('NEEDS-ACTION'),
+                dueDate: Value(DateTime.now().add(const Duration(hours: 2))),
             ),
           );
       final reminderId = await testDb
@@ -578,6 +606,12 @@ void main() {
               triggerTime: DateTime.now().add(const Duration(hours: 1)),
             ),
           );
+        await container.read(reminderReconcilerProvider).reconcileAll();
+        await waitForNotifCalls(schedules: 1);
+        reset(notifMock);
+        cancelCalls = 0;
+        scheduleCalls = 0;
+        stubNotificationService();
 
       await container
           .read(toggleTodoProvider)
@@ -590,9 +624,11 @@ void main() {
         testDb.todos,
       )..where((t) => t.id.equals(todoId))).getSingle();
       expect(todo.status, 'COMPLETED');
-    });
+      },
+    );
 
-    test('toggleTodoProvider incomplete reschedules reminder notifications',
+    test(
+      'toggleTodoProvider incomplete reschedules reminder notifications',
         () async {
       await wireReconciler();
       final calId = await testDb
@@ -643,9 +679,11 @@ void main() {
         testDb.todos,
       )..where((t) => t.id.equals(todoId))).getSingle();
       expect(todo.status, 'NEEDS-ACTION');
-    });
+      },
+    );
 
-    test('restoreTodoProvider reschedules reminders of restored todos',
+    test(
+      'restoreTodoProvider reschedules reminders of restored todos',
         () async {
       await wireReconciler();
       final calId = await testDb
@@ -717,9 +755,11 @@ void main() {
           todoReminderBody: any(named: 'todoReminderBody'),
         ),
       ).called(1);
-    });
+      },
+    );
 
-    test('permanentDeleteTodoProvider cancels reminder notifications',
+    test(
+      'permanentDeleteTodoProvider cancels reminder notifications',
         () async {
       await wireReconciler();
       final calId = await testDb
@@ -733,7 +773,7 @@ void main() {
               summary: 'Forever gone',
               priority: const Value(1),
               status: const Value('NEEDS-ACTION'),
-              deletedAt: Value(DateTime.now()),
+                dueDate: Value(DateTime.now().add(const Duration(hours: 2))),
             ),
           );
       final reminderId = await testDb
@@ -745,6 +785,16 @@ void main() {
               triggerTime: DateTime.now().add(const Duration(hours: 1)),
             ),
           );
+        // Put it in the OS first, then trash it without a reconcile: permanent
+        // delete must cancel the notification the OS still holds.
+        await container.read(reminderReconcilerProvider).reconcileAll();
+        await waitForNotifCalls(schedules: 1);
+        await (testDb.update(testDb.todos)..where((t) => t.id.equals(todoId)))
+            .write(TodosCompanion(deletedAt: Value(DateTime.now())));
+        reset(notifMock);
+        cancelCalls = 0;
+        scheduleCalls = 0;
+        stubNotificationService();
 
       await container.read(permanentDeleteTodoProvider).call(todoId);
 
@@ -753,7 +803,8 @@ void main() {
       verify(() => notifMock.cancel(reminderId)).called(1);
       final reminders = await testDb.select(testDb.reminders).get();
       expect(reminders, isEmpty);
-    });
+      },
+    );
 
     test(
         'permanentDeleteTodoProvider cascades to direct children and their rows',
@@ -773,7 +824,7 @@ void main() {
               summary: 'Doomed parent',
               priority: const Value(1),
               status: const Value('NEEDS-ACTION'),
-              deletedAt: Value(DateTime.now()),
+                dueDate: Value(DateTime.now().add(const Duration(hours: 3))),
             ),
           );
       final childId = await testDb
@@ -785,7 +836,7 @@ void main() {
               priority: const Value(1),
               status: const Value('NEEDS-ACTION'),
               parentId: Value(parentId),
-              deletedAt: Value(DateTime.now()),
+                dueDate: Value(DateTime.now().add(const Duration(hours: 3))),
             ),
           );
       final otherId = await testDb
@@ -796,12 +847,15 @@ void main() {
               summary: 'Survivor',
               priority: const Value(1),
               status: const Value('NEEDS-ACTION'),
+                dueDate: Value(DateTime.now().add(const Duration(hours: 3))),
             ),
           );
       await testDb
           .into(testDb.todoTags)
           .insert(TodoTagsCompanion.insert(todoId: childId, tagId: tagId));
-      await testDb.into(testDb.attachments).insert(
+        await testDb
+            .into(testDb.attachments)
+            .insert(
             AttachmentsCompanion.insert(
               parentType: 'todo',
               parentId: childId,
@@ -821,6 +875,15 @@ void main() {
       final parentReminderId = await addReminder(parentId);
       final childReminderId = await addReminder(childId);
       final otherReminderId = await addReminder(otherId);
+        await container.read(reminderReconcilerProvider).reconcileAll();
+        await waitForNotifCalls(schedules: 3);
+        await (testDb.update(testDb.todos)
+              ..where((t) => t.id.isIn([parentId, childId])))
+            .write(TodosCompanion(deletedAt: Value(DateTime.now())));
+        reset(notifMock);
+        cancelCalls = 0;
+        scheduleCalls = 0;
+        stubNotificationService();
 
       await container.read(permanentDeleteTodoProvider).call(parentId);
 
@@ -837,7 +900,8 @@ void main() {
       verify(() => notifMock.cancel(parentReminderId)).called(1);
       verify(() => notifMock.cancel(childReminderId)).called(1);
       verifyNever(() => notifMock.cancel(otherReminderId));
-    });
+      },
+    );
 
     test('emptyTrashProvider cancels reminders of trashed todos', () async {
       await wireReconciler();
@@ -852,7 +916,7 @@ void main() {
               summary: 'In trash',
               priority: const Value(1),
               status: const Value('NEEDS-ACTION'),
-              deletedAt: Value(DateTime.now()),
+              dueDate: Value(DateTime.now().add(const Duration(hours: 2))),
             ),
           );
       final activeId = await testDb
@@ -863,6 +927,7 @@ void main() {
               summary: 'Active',
               priority: const Value(1),
               status: const Value('NEEDS-ACTION'),
+              dueDate: Value(DateTime.now().add(const Duration(hours: 2))),
             ),
           );
       final trashedReminderId = await testDb
@@ -883,6 +948,14 @@ void main() {
               triggerTime: DateTime.now().add(const Duration(hours: 1)),
             ),
           );
+      await container.read(reminderReconcilerProvider).reconcileAll();
+      await waitForNotifCalls(schedules: 2);
+      await (testDb.update(testDb.todos)..where((t) => t.id.equals(trashedId)))
+          .write(TodosCompanion(deletedAt: Value(DateTime.now())));
+      reset(notifMock);
+      cancelCalls = 0;
+      scheduleCalls = 0;
+      stubNotificationService();
 
       await container.read(emptyTrashProvider).call();
 

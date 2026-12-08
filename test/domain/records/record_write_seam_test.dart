@@ -32,6 +32,7 @@ import 'package:dayspark/infrastructure/platform/home_widget_service.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
 import 'package:dayspark_contracts/dayspark_contracts.dart';
 
+import '../../support/notification_gateway_adapter.dart';
 import '../sync/sync_test_support.dart';
 
 class _MockNotificationService extends Mock implements NotificationService {}
@@ -62,6 +63,7 @@ void main() {
   late AppDatabase db;
   late ProviderContainer container;
   late _MockNotificationService notif;
+  late TestNotificationGateway gateway;
   late List<Reminder> schedules;
   late List<int> cancels;
   late List<List<RecordChange>> batches;
@@ -101,6 +103,7 @@ void main() {
           }
         });
     notif = _MockNotificationService();
+    gateway = TestNotificationGateway(notif);
     schedules = <Reminder>[];
     cancels = <int>[];
     batches = <List<RecordChange>>[];
@@ -122,7 +125,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(db),
-        notificationServiceProvider.overrideWithValue(notif),
+        notificationServiceProvider.overrideWithValue(gateway),
       ],
     );
     calId = await db
@@ -217,9 +220,7 @@ void main() {
   Future<void> wireSeamConsumers({bool widget = false}) async {
     container.read(recordBusProvider).changes.listen(batches.add);
     if (widget) container.read(homeWidgetAutoRefreshProvider);
-    final sentinelTodo = await insertTodo(
-      dueDate: DateTime(2027, 1, 4, 9),
-    );
+    final sentinelTodo = await insertTodo(dueDate: DateTime(2027, 1, 4, 9));
     await insertReminder('todo', sentinelTodo, DateTime(2027, 1, 4, 8));
     container.read(reminderReconcilerProvider);
     await waitUntil(() => schedules.isNotEmpty);
@@ -231,13 +232,27 @@ void main() {
   // 等到"这次逻辑变更的期望平台调用条数"出现（条件等待，非固定轮数），再额外
   // 让若干轮——专门用来捕捉"多余的那一次"（通道① 与重排器并存时会各来一次）。
   Future<void> settleBatch({int cancelCount = 0, int scheduleCount = 0}) async {
-    for (var i = 0;
+    for (
+      var i = 0;
         i < 200 &&
             (cancels.length < cancelCount || schedules.length < scheduleCount);
-        i++) {
+      i++
+    ) {
       await pumpEventQueue(times: 5);
     }
     await pumpEventQueue(times: 50);
+  }
+
+  /// Schedules a fixture inserted directly into the database (bypassing the
+  /// write providers) and clears the recorded calls, so the action under test
+  /// starts from "the OS really holds this reminder". The old suite expected a
+  /// blind cancel of an id that had never been scheduled; the reconciler now
+  /// only cancels what the OS actually holds.
+  Future<void> scheduleFixture() async {
+    await container.read(reminderReconcilerProvider).reconcileAll();
+    await settleBatch();
+    schedules.clear();
+    cancels.clear();
   }
 
   group('单一动作（一次逻辑变更 = 恰好一次平台调用）', () {
@@ -270,11 +285,9 @@ void main() {
       await wireSeamConsumers();
       final todoId = await insertTodo(dueDate: DateTime(2027, 6, 2, 9));
       await insertReminder('todo', todoId, DateTime(2027, 6, 2, 8));
+      await scheduleFixture();
 
-      await container.read(toggleTodoProvider)(
-        id: todoId,
-        isCompleted: true,
-      );
+      await container.read(toggleTodoProvider)(id: todoId, isCompleted: true);
 
       await settleBatch(cancelCount: 1);
       expect(cancels, hasLength(1));
@@ -285,6 +298,7 @@ void main() {
       await wireSeamConsumers();
       final todoId = await insertTodo(dueDate: DateTime(2027, 6, 3, 9));
       await insertReminder('todo', todoId, DateTime(2027, 6, 3, 8));
+      await scheduleFixture();
 
       await container.read(deleteTodoProvider)(todoId);
 
@@ -297,6 +311,7 @@ void main() {
       await wireSeamConsumers();
       final todoId = await insertTodo(dueDate: DateTime(2027, 6, 4, 9));
       await insertReminder('todo', todoId, DateTime(2027, 6, 4, 8));
+      await scheduleFixture();
 
       await container.read(permanentDeleteTodoProvider)(todoId);
 
@@ -305,18 +320,22 @@ void main() {
       expect(schedules, isEmpty);
     });
 
-    test('S5 清空回收站 → 每条提醒恰好 1 次取消', () async {
+    test('S5 清空回收站 → 已撤销的提醒不产生额外平台调用', () async {
       await wireSeamConsumers();
-      final todoId = await insertTodo(
-        dueDate: DateTime(2027, 6, 5, 9),
-        deletedAt: DateTime(2027, 6, 4),
-      );
+      final todoId = await insertTodo(dueDate: DateTime(2027, 6, 5, 9));
       await insertReminder('todo', todoId, DateTime(2027, 6, 5, 8));
+      await scheduleFixture();
+
+      await container.read(deleteTodoProvider)(todoId);
+      await settleBatch(cancelCount: 1);
+      expect(cancels, hasLength(1), reason: '软删时撤掉已排的通知');
+      schedules.clear();
+      cancels.clear();
 
       await container.read(emptyTrashProvider)();
 
-      await settleBatch(cancelCount: 1);
-      expect(cancels, hasLength(1));
+      await settleBatch();
+      expect(cancels, isEmpty, reason: '已经没有待发通知可撤');
       expect(schedules, isEmpty);
     });
 
@@ -363,10 +382,7 @@ void main() {
       );
       await insertReminder('todo', todoId, DateTime(2027, 6, 8, 8));
 
-      await container.read(toggleTodoProvider)(
-        id: todoId,
-        isCompleted: false,
-      );
+      await container.read(toggleTodoProvider)(id: todoId, isCompleted: false);
 
       await settleBatch(scheduleCount: 1);
       expect(schedules, hasLength(1));
@@ -392,6 +408,7 @@ void main() {
       await wireSeamConsumers();
       final eventId = await insertEvent(start: DateTime(2027, 6, 10, 9));
       await insertReminder('event', eventId, DateTime(2027, 6, 10, 8, 55));
+      await scheduleFixture();
 
       await container.read(deleteEventProvider)(eventId);
 
@@ -412,6 +429,7 @@ void main() {
         eventId,
         DateTime(2027, 6, 14, 8, 55),
       );
+      await scheduleFixture();
 
       await container.read(deleteEventProvider)(eventId);
 
@@ -447,6 +465,7 @@ void main() {
         eventId,
         DateTime(2027, 6, 15, 8, 55),
       );
+      await scheduleFixture();
 
       await container.read(deleteEventProvider)(eventId);
       await settleBatch(cancelCount: 1);
@@ -474,7 +493,7 @@ void main() {
     // 参考时间为空的父行（无 dueDate 的待办）在 SPEC §3.5 规则 4 里属 inactive
     // 档：撤掉通道① 后由重排器统一判定——旧内联通道无条件重排，是与规则 4 相左
     // 的历史行为。reminder 行保留为惰性（不删行）。
-    test('S12 取消完成但父行无参考时间 → 恰好 1 次取消（不是重排）', () async {
+    test('S12 取消完成但父行无参考时间 → 无待发通知可撤、行保留', () async {
       await wireSeamConsumers();
       final todoId = await insertTodo(status: 'COMPLETED');
       final reminderId = await insertReminder(
@@ -485,8 +504,8 @@ void main() {
 
       await container.read(toggleTodoProvider)(id: todoId, isCompleted: false);
 
-      await settleBatch(cancelCount: 1);
-      expect(cancels, hasLength(1));
+      await settleBatch();
+      expect(cancels, isEmpty, reason: '没有参考时间就从未排过，也就没有幽灵可撤');
       expect(schedules, isEmpty);
       final rows = await db.select(db.reminders).get();
       expect(rows.where((r) => r.id == reminderId), hasLength(1));
@@ -528,6 +547,7 @@ void main() {
       await wireSeamConsumers();
       final eventId = await insertEvent(start: DateTime(2027, 6, 11, 9));
       await insertReminder('event', eventId, DateTime(2027, 6, 11, 8, 55));
+      await scheduleFixture();
 
       await container.read(hardDeleteEventWithChildrenProvider)(eventId);
 
@@ -629,7 +649,6 @@ void main() {
     });
   });
 
-
   group('ICS 导入', () {
     String icsWith(String body) =>
         'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n'
@@ -682,8 +701,9 @@ void main() {
       await IcsService(db).importIcs(ics, calId);
 
       await waitForWidgetRefresh(
-        () => (store[HomeWidgetService.snapshotKey] as String? ?? '')
-            .contains('Imported today'),
+        () => (store[HomeWidgetService.snapshotKey] as String? ?? '').contains(
+          'Imported today',
+        ),
       );
       final snapshot =
           jsonDecode(store[HomeWidgetService.snapshotKey] as String)
@@ -708,7 +728,7 @@ void main() {
       final scoped = ProviderContainer(
         overrides: [
           databaseProvider.overrideWithValue(db),
-          notificationServiceProvider.overrideWithValue(notif),
+          notificationServiceProvider.overrideWithValue(gateway),
           syncTokenStoreProvider.overrideWithValue(MemoryTokenStore()),
           accountAuthApiFactoryProvider.overrideWithValue(
             (baseUrl) => _FakeAuthApi(
@@ -750,8 +770,11 @@ void main() {
           );
 
       await pumpEventQueue(times: 50);
-      expect(await db.select(db.syncOutbox).get(), isEmpty,
-          reason: '切换身份必须清空 Outbox 防止跨账号泄漏');
+      expect(
+        await db.select(db.syncOutbox).get(),
+        isEmpty,
+        reason: '切换身份必须清空 Outbox 防止跨账号泄漏',
+      );
       expect(schedules, isEmpty, reason: '参考时间与父状态都没变 → 零平台调用');
       expect(cancels, isEmpty);
 
@@ -774,11 +797,11 @@ void main() {
   // referenceChanged 是 T4 applier 应用"远端改期"时用的那一格：父行已被写（写它的人
   // 未必知道旧值），这里只登记位移，由重排器按 Δ 搬移行内时刻并物化回写。
   group('referenceChanged（位移登记格）', () {
-    test('R1a 父行已改 + 只登记位移 → 按 Δ 位移、物化回写、恰好 1 次调度', () async {
+    test('R1a 改 due → 按 Δ 位移一次、物化回写、恰好 1 次调度', () async {
       await wireSeamConsumers();
       final oldDue = DateTime(2027, 7, 1, 9);
       final newDue = DateTime(2027, 7, 1, 15);
-      final todoId = await insertTodo(dueDate: newDue);
+      final todoId = await insertTodo(dueDate: oldDue);
       final reminderId = await insertReminder(
         'todo',
         todoId,
@@ -787,12 +810,11 @@ void main() {
 
       await RecordScope.run(
         db,
-        (tx) => ReminderWriter.referenceChanged(
+        (tx) => TodoWriter.updateTodo(
           db,
           tx,
-          parentType: 'todo',
-          parentId: todoId,
-          previousReference: oldDue,
+          todoId,
+          TodosCompanion(dueDate: Value(newDue)),
         ),
       );
 
@@ -803,7 +825,7 @@ void main() {
       expect(
         await reminderTriggerTime(reminderId),
         DateTime(2027, 7, 1, 14),
-        reason: '位移结果必须物化回写，否则第二次改期会按上一段位移漂移',
+        reason: '位移结果必须与父行写入同事务落库，否则崩溃后会永久停在旧时刻',
       );
       expect(cancels, isEmpty);
     });
@@ -841,55 +863,36 @@ void main() {
       expect(cancels, isEmpty);
     });
 
-    test('R1c 成对：同值重复登记 → 0 调用；真的变了再登记 → 立刻位移（名字即契约）', () async {
+    test('R1c 成对：同值改期 → 0 调用；真的变了再改 → 立刻位移', () async {
       await wireSeamConsumers();
       final due = DateTime(2027, 7, 3, 9);
       final todoId = await insertTodo(dueDate: due);
       await insertReminder('todo', todoId, DateTime(2027, 7, 3, 8));
+      await scheduleFixture();
 
       await RecordScope.run(
         db,
-        (tx) => ReminderWriter.referenceChanged(
+        (tx) => TodoWriter.updateTodo(
           db,
           tx,
-          parentType: 'todo',
-          parentId: todoId,
-          previousReference: due,
+          todoId,
+          TodosCompanion(dueDate: Value(due)),
         ),
       );
-      await settleBatch(scheduleCount: 1);
-      schedules.clear();
-      cancels.clear();
-
-      await RecordScope.run(
-        db,
-        (tx) => ReminderWriter.referenceChanged(
-          db,
-          tx,
-          parentType: 'todo',
-          parentId: todoId,
-          previousReference: due,
-        ),
-      );
-
       await settleBatch();
       expect(schedules, isEmpty);
       expect(cancels, isEmpty);
 
-      // 成对的正向：applier 真把父行改到别处后再登记同一个 previousReference，
-      // 位移必须发生（这条把"静默 no-op"与"真的无变化"区分开）。
+      // 成对的正向：父行真的改到别处后，位移必须发生（这条把"静默 no-op"与
+      // "真的无变化"区分开）。
       final laterDue = DateTime(2027, 7, 3, 13);
-      await (db.update(db.todos)..where((t) => t.id.equals(todoId))).write(
-        TodosCompanion(dueDate: Value(laterDue)),
-      );
       await RecordScope.run(
         db,
-        (tx) => ReminderWriter.referenceChanged(
+        (tx) => TodoWriter.updateTodo(
           db,
           tx,
-          parentType: 'todo',
-          parentId: todoId,
-          previousReference: due,
+          todoId,
+          TodosCompanion(dueDate: Value(laterDue)),
         ),
       );
 

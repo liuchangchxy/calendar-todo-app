@@ -93,23 +93,6 @@ final createReminderProvider =
           );
     });
 
-/// Schedules an existing reminder row with locale-resolved strings.
-final scheduleReminderProvider = Provider<Future<void> Function(Reminder)>((
-  ref,
-) {
-  final notifService = ref.read(notificationServiceProvider);
-  return (Reminder reminder) async {
-    final strings = await loadNotificationStrings();
-    await notifService.scheduleFromReminder(
-      reminder,
-      eventReminderTitle: strings.eventReminderTitle,
-      todoReminderTitle: strings.todoReminderTitle,
-      eventReminderBody: strings.eventReminderBody,
-      todoReminderBody: strings.todoReminderBody,
-    );
-  };
-});
-
 /// Cancels notifications and deletes reminder rows for a parent.
 final clearRemindersProvider = Provider<Future<void> Function(String, int)>((
   ref,

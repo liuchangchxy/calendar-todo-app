@@ -29,6 +29,13 @@ final class EventWriter {
   ) async {
     final existing = await _row(db, id);
     await (db.update(db.events)..where((t) => t.id.equals(id))).write(data);
+    await ReminderWriter.shiftForReferenceChange(
+      db,
+      parentType: 'event',
+      parentId: id,
+      previous: existing?.startDt,
+      next: data.startDt.present ? data.startDt.value : existing?.startDt,
+    );
     await SyncOutbox.enqueueUpsert(db, RecordType.event, id);
     tx.applied(RecordType.event, id, previousReference: existing?.startDt);
   }
@@ -154,6 +161,13 @@ final class EventWriter {
             updatedAt: Value(DateTime.now()),
           ),
         );
+        await ReminderWriter.shiftForReferenceChange(
+          db,
+          parentType: 'event',
+          parentId: existing.id,
+          previous: existing.startDt,
+          next: data.startDt.present ? data.startDt.value : existing.startDt,
+        );
         await SyncOutbox.enqueueUpsert(db, RecordType.event, existing.id);
         tx.applied(RecordType.event, existing.id);
         return existing.id;
@@ -194,6 +208,15 @@ final class EventWriter {
     await (db.update(
       db.events,
     )..where((t) => t.id.equals(existingId))).write(data);
+    await ReminderWriter.shiftForReferenceChange(
+      db,
+      parentType: 'event',
+      parentId: existingId,
+      previous: previousReference,
+      next: data.startDt.present ? data.startDt.value : previousReference,
+      onlyUnsynced: true,
+      enqueue: false,
+    );
     tx.applied(
       RecordType.event,
       existingId,

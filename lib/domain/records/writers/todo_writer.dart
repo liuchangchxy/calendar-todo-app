@@ -89,6 +89,13 @@ final class TodoWriter {
     await (db.update(
       db.todos,
     )..where((t) => t.id.equals(id))).write(effectiveWithWindow);
+    await ReminderWriter.shiftForReferenceChange(
+      db,
+      parentType: 'todo',
+      parentId: id,
+      previous: existing.dueDate,
+      next: due,
+    );
     await _invalidateAllocationsAfterCompletion(db, tx, id);
     await SyncOutbox.enqueueUpsert(db, RecordType.todo, id);
     tx.applied(RecordType.todo, id, previousReference: existing.dueDate);
@@ -225,6 +232,15 @@ final class TodoWriter {
             id: Value(existing.id),
             updatedAt: Value(DateTime.now()),
           ),
+        );
+        await ReminderWriter.shiftForReferenceChange(
+          db,
+          parentType: 'todo',
+          parentId: existing.id,
+          previous: existing.dueDate,
+          next: importData.dueDate.present
+              ? importData.dueDate.value
+              : existing.dueDate,
         );
         await SyncOutbox.enqueueUpsert(db, RecordType.todo, existing.id);
         tx.applied(RecordType.todo, existing.id);
@@ -618,6 +634,15 @@ final class TodoWriter {
     await (db.update(
       db.todos,
     )..where((t) => t.id.equals(existingId))).write(effective);
+    await ReminderWriter.shiftForReferenceChange(
+      db,
+      parentType: 'todo',
+      parentId: existingId,
+      previous: previousReference,
+      next: data.dueDate.present ? data.dueDate.value : previousReference,
+      onlyUnsynced: true,
+      enqueue: false,
+    );
     await _invalidateAllocationsAfterCompletion(
       db,
       tx,

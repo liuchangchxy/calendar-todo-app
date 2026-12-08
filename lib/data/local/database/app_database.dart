@@ -46,7 +46,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 19;
+  int get schemaVersion => 20;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -226,6 +226,27 @@ class AppDatabase extends _$AppDatabase {
         // colour / Default flag). Existing rows keep rev 0 and sync_id NULL;
         // the first enqueue assigns the identity, exactly like other types.
         await _addColumnIfMissing(m, calendars, calendars.serverRev);
+      }
+      if (from < 20) {
+        // R9.1 recurring reminders: the reminder stores the rule (offset from
+        // the parent's reference), not only a materialised instant. Backfill
+        // from the current pair so every existing reminder keeps its lead
+        // time; parents without a reference leave the column NULL.
+        await _addColumnIfMissing(m, reminders, reminders.offsetSeconds);
+        await customStatement('''
+          UPDATE reminders
+          SET offset_seconds = (
+            CASE parent_type
+              WHEN 'event' THEN (
+                SELECT start_dt FROM events WHERE events.id = reminders.parent_id
+              )
+              ELSE (
+                SELECT due_date FROM todos WHERE todos.id = reminders.parent_id
+              )
+            END
+          ) - trigger_time
+          WHERE offset_seconds IS NULL
+        ''');
       }
       // Ensure default calendar exists for existing installs
       if (from >= 1) {

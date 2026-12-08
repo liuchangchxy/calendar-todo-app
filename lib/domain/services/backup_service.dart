@@ -132,6 +132,7 @@ class BackupService {
               'parentType': r.parentType,
               'parentId': r.parentId,
               'triggerTime': r.triggerTime.toUtc().toIso8601String(),
+              'offsetSeconds': r.offsetSeconds,
               'isTriggered': r.isTriggered,
               'syncId': r.syncId,
               'parentSyncId': r.parentSyncId,
@@ -672,6 +673,7 @@ class BackupService {
           triggerTime: Value(
             DateTime.parse(r['triggerTime'] as String).toUtc(),
           ),
+          offsetSeconds: Value(r['offsetSeconds'] as int?),
           isTriggered: Value(r['isTriggered'] as bool? ?? false),
           syncId: Value(syncId),
           parentSyncId: Value(parentSyncId),

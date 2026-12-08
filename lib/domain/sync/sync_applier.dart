@@ -446,26 +446,56 @@ class SyncApplier {
     final parentSyncId = optionalString(payload['parentSyncId']);
     final triggerTime = requireDateTime(payload, 'triggerTime');
     final isTriggered = optionalBool(payload['isTriggered']) ?? false;
+    final rawOffset = payload['offsetSeconds'];
+    var offsetSeconds = rawOffset is int ? rawOffset : null;
 
     var parentId = 0;
+    DateTime? parentReference;
     if (parentSyncId != null && parentSyncId.isNotEmpty) {
       if (parentType == 'event') {
         final ev = await (db.select(
           db.events,
         )..where((e) => e.syncId.equals(parentSyncId))).getSingleOrNull();
-        if (ev != null) parentId = ev.id;
+        if (ev != null) {
+          parentId = ev.id;
+          parentReference = ev.startDt;
+        }
       } else {
         final td = await (db.select(
           db.todos,
         )..where((t) => t.syncId.equals(parentSyncId))).getSingleOrNull();
-        if (td != null) parentId = td.id;
+        if (td != null) {
+          parentId = td.id;
+          parentReference = td.dueDate;
+        }
       }
     }
+    // A peer running the new model sends the rule. Older payloads fall back to
+    // the row's existing rule when the instant did not change, otherwise to
+    // the current parent pair.
+    if (offsetSeconds == null) {
+      final unchangedInstant =
+          existing != null &&
+          existing.triggerTime.isAtSameMomentAs(triggerTime);
+      offsetSeconds = unchangedInstant
+          ? existing.offsetSeconds
+          : parentReference?.difference(triggerTime).inSeconds;
+    }
+
+    // The row stores the projection of the rule onto the parent's current
+    // reference, not the sender's instant. Using the sender's instant made the
+    // result depend on whether this device had already applied the parent's
+    // new reference (reminder-before-parent and parent-before-reminder
+    // diverged, and a later pull re-created an already-moved time).
+    final projectedTrigger = offsetSeconds != null && parentReference != null
+        ? parentReference.subtract(Duration(seconds: offsetSeconds))
+        : triggerTime;
 
     final companion = RemindersCompanion(
       parentType: Value(parentType),
       parentId: Value(parentId),
-      triggerTime: Value(triggerTime),
+      triggerTime: Value(projectedTrigger),
+      offsetSeconds: Value(offsetSeconds),
       isTriggered: Value(isTriggered),
       syncId: Value(record.id),
       parentSyncId: Value(parentSyncId),
@@ -476,7 +506,8 @@ class SyncApplier {
         existing == null ||
         existing.parentType != parentType ||
         existing.parentId != parentId ||
-        !existing.triggerTime.isAtSameMomentAs(triggerTime) ||
+        !existing.triggerTime.isAtSameMomentAs(projectedTrigger) ||
+        existing.offsetSeconds != offsetSeconds ||
         existing.isTriggered != isTriggered;
     final int reminderId;
     if (existing == null) {

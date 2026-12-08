@@ -4871,6 +4871,17 @@ class $RemindersTable extends Reminders
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _offsetSecondsMeta = const VerificationMeta(
+    'offsetSeconds',
+  );
+  @override
+  late final GeneratedColumn<int> offsetSeconds = GeneratedColumn<int>(
+    'offset_seconds',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _isTriggeredMeta = const VerificationMeta(
     'isTriggered',
   );
@@ -4924,6 +4935,7 @@ class $RemindersTable extends Reminders
     parentType,
     parentId,
     triggerTime,
+    offsetSeconds,
     isTriggered,
     syncId,
     parentSyncId,
@@ -4970,6 +4982,15 @@ class $RemindersTable extends Reminders
       );
     } else if (isInserting) {
       context.missing(_triggerTimeMeta);
+    }
+    if (data.containsKey('offset_seconds')) {
+      context.handle(
+        _offsetSecondsMeta,
+        offsetSeconds.isAcceptableOrUnknown(
+          data['offset_seconds']!,
+          _offsetSecondsMeta,
+        ),
+      );
     }
     if (data.containsKey('is_triggered')) {
       context.handle(
@@ -5026,6 +5047,10 @@ class $RemindersTable extends Reminders
         DriftSqlType.dateTime,
         data['${effectivePrefix}trigger_time'],
       )!,
+      offsetSeconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}offset_seconds'],
+      ),
       isTriggered: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_triggered'],
@@ -5056,6 +5081,15 @@ class Reminder extends DataClass implements Insertable<Reminder> {
   final String parentType;
   final int parentId;
   final DateTime triggerTime;
+
+  /// The rule, not the instant: how far before the parent's reference time
+  /// this reminder fires. The reminder "fires 1 hour before the due date", so
+  /// moving the due date moves the projection without editing the rule.
+  ///
+  /// Null on rows that predate the column (the v20 migration backfills them
+  /// from `reference − trigger_time`) and on rows whose parent has no
+  /// reference time (nothing to be relative to).
+  final int? offsetSeconds;
   final bool isTriggered;
   final String? syncId;
   final String? parentSyncId;
@@ -5065,6 +5099,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     required this.parentType,
     required this.parentId,
     required this.triggerTime,
+    this.offsetSeconds,
     required this.isTriggered,
     this.syncId,
     this.parentSyncId,
@@ -5077,6 +5112,9 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     map['parent_type'] = Variable<String>(parentType);
     map['parent_id'] = Variable<int>(parentId);
     map['trigger_time'] = Variable<DateTime>(triggerTime);
+    if (!nullToAbsent || offsetSeconds != null) {
+      map['offset_seconds'] = Variable<int>(offsetSeconds);
+    }
     map['is_triggered'] = Variable<bool>(isTriggered);
     if (!nullToAbsent || syncId != null) {
       map['sync_id'] = Variable<String>(syncId);
@@ -5094,6 +5132,9 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       parentType: Value(parentType),
       parentId: Value(parentId),
       triggerTime: Value(triggerTime),
+      offsetSeconds: offsetSeconds == null && nullToAbsent
+          ? const Value.absent()
+          : Value(offsetSeconds),
       isTriggered: Value(isTriggered),
       syncId: syncId == null && nullToAbsent
           ? const Value.absent()
@@ -5115,6 +5156,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       parentType: serializer.fromJson<String>(json['parentType']),
       parentId: serializer.fromJson<int>(json['parentId']),
       triggerTime: serializer.fromJson<DateTime>(json['triggerTime']),
+      offsetSeconds: serializer.fromJson<int?>(json['offsetSeconds']),
       isTriggered: serializer.fromJson<bool>(json['isTriggered']),
       syncId: serializer.fromJson<String?>(json['syncId']),
       parentSyncId: serializer.fromJson<String?>(json['parentSyncId']),
@@ -5129,6 +5171,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       'parentType': serializer.toJson<String>(parentType),
       'parentId': serializer.toJson<int>(parentId),
       'triggerTime': serializer.toJson<DateTime>(triggerTime),
+      'offsetSeconds': serializer.toJson<int?>(offsetSeconds),
       'isTriggered': serializer.toJson<bool>(isTriggered),
       'syncId': serializer.toJson<String?>(syncId),
       'parentSyncId': serializer.toJson<String?>(parentSyncId),
@@ -5141,6 +5184,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     String? parentType,
     int? parentId,
     DateTime? triggerTime,
+    Value<int?> offsetSeconds = const Value.absent(),
     bool? isTriggered,
     Value<String?> syncId = const Value.absent(),
     Value<String?> parentSyncId = const Value.absent(),
@@ -5150,6 +5194,9 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     parentType: parentType ?? this.parentType,
     parentId: parentId ?? this.parentId,
     triggerTime: triggerTime ?? this.triggerTime,
+    offsetSeconds: offsetSeconds.present
+        ? offsetSeconds.value
+        : this.offsetSeconds,
     isTriggered: isTriggered ?? this.isTriggered,
     syncId: syncId.present ? syncId.value : this.syncId,
     parentSyncId: parentSyncId.present ? parentSyncId.value : this.parentSyncId,
@@ -5165,6 +5212,9 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       triggerTime: data.triggerTime.present
           ? data.triggerTime.value
           : this.triggerTime,
+      offsetSeconds: data.offsetSeconds.present
+          ? data.offsetSeconds.value
+          : this.offsetSeconds,
       isTriggered: data.isTriggered.present
           ? data.isTriggered.value
           : this.isTriggered,
@@ -5183,6 +5233,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           ..write('parentType: $parentType, ')
           ..write('parentId: $parentId, ')
           ..write('triggerTime: $triggerTime, ')
+          ..write('offsetSeconds: $offsetSeconds, ')
           ..write('isTriggered: $isTriggered, ')
           ..write('syncId: $syncId, ')
           ..write('parentSyncId: $parentSyncId, ')
@@ -5197,6 +5248,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     parentType,
     parentId,
     triggerTime,
+    offsetSeconds,
     isTriggered,
     syncId,
     parentSyncId,
@@ -5210,6 +5262,7 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           other.parentType == this.parentType &&
           other.parentId == this.parentId &&
           other.triggerTime == this.triggerTime &&
+          other.offsetSeconds == this.offsetSeconds &&
           other.isTriggered == this.isTriggered &&
           other.syncId == this.syncId &&
           other.parentSyncId == this.parentSyncId &&
@@ -5221,6 +5274,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
   final Value<String> parentType;
   final Value<int> parentId;
   final Value<DateTime> triggerTime;
+  final Value<int?> offsetSeconds;
   final Value<bool> isTriggered;
   final Value<String?> syncId;
   final Value<String?> parentSyncId;
@@ -5230,6 +5284,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     this.parentType = const Value.absent(),
     this.parentId = const Value.absent(),
     this.triggerTime = const Value.absent(),
+    this.offsetSeconds = const Value.absent(),
     this.isTriggered = const Value.absent(),
     this.syncId = const Value.absent(),
     this.parentSyncId = const Value.absent(),
@@ -5240,6 +5295,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     required String parentType,
     required int parentId,
     required DateTime triggerTime,
+    this.offsetSeconds = const Value.absent(),
     this.isTriggered = const Value.absent(),
     this.syncId = const Value.absent(),
     this.parentSyncId = const Value.absent(),
@@ -5252,6 +5308,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     Expression<String>? parentType,
     Expression<int>? parentId,
     Expression<DateTime>? triggerTime,
+    Expression<int>? offsetSeconds,
     Expression<bool>? isTriggered,
     Expression<String>? syncId,
     Expression<String>? parentSyncId,
@@ -5262,6 +5319,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
       if (parentType != null) 'parent_type': parentType,
       if (parentId != null) 'parent_id': parentId,
       if (triggerTime != null) 'trigger_time': triggerTime,
+      if (offsetSeconds != null) 'offset_seconds': offsetSeconds,
       if (isTriggered != null) 'is_triggered': isTriggered,
       if (syncId != null) 'sync_id': syncId,
       if (parentSyncId != null) 'parent_sync_id': parentSyncId,
@@ -5274,6 +5332,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     Value<String>? parentType,
     Value<int>? parentId,
     Value<DateTime>? triggerTime,
+    Value<int?>? offsetSeconds,
     Value<bool>? isTriggered,
     Value<String?>? syncId,
     Value<String?>? parentSyncId,
@@ -5284,6 +5343,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
       parentType: parentType ?? this.parentType,
       parentId: parentId ?? this.parentId,
       triggerTime: triggerTime ?? this.triggerTime,
+      offsetSeconds: offsetSeconds ?? this.offsetSeconds,
       isTriggered: isTriggered ?? this.isTriggered,
       syncId: syncId ?? this.syncId,
       parentSyncId: parentSyncId ?? this.parentSyncId,
@@ -5305,6 +5365,9 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     }
     if (triggerTime.present) {
       map['trigger_time'] = Variable<DateTime>(triggerTime.value);
+    }
+    if (offsetSeconds.present) {
+      map['offset_seconds'] = Variable<int>(offsetSeconds.value);
     }
     if (isTriggered.present) {
       map['is_triggered'] = Variable<bool>(isTriggered.value);
@@ -5328,6 +5391,7 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
           ..write('parentType: $parentType, ')
           ..write('parentId: $parentId, ')
           ..write('triggerTime: $triggerTime, ')
+          ..write('offsetSeconds: $offsetSeconds, ')
           ..write('isTriggered: $isTriggered, ')
           ..write('syncId: $syncId, ')
           ..write('parentSyncId: $parentSyncId, ')
@@ -10614,6 +10678,7 @@ typedef $$RemindersTableCreateCompanionBuilder =
       required String parentType,
       required int parentId,
       required DateTime triggerTime,
+      Value<int?> offsetSeconds,
       Value<bool> isTriggered,
       Value<String?> syncId,
       Value<String?> parentSyncId,
@@ -10625,6 +10690,7 @@ typedef $$RemindersTableUpdateCompanionBuilder =
       Value<String> parentType,
       Value<int> parentId,
       Value<DateTime> triggerTime,
+      Value<int?> offsetSeconds,
       Value<bool> isTriggered,
       Value<String?> syncId,
       Value<String?> parentSyncId,
@@ -10657,6 +10723,11 @@ class $$RemindersTableFilterComposer
 
   ColumnFilters<DateTime> get triggerTime => $composableBuilder(
     column: $table.triggerTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get offsetSeconds => $composableBuilder(
+    column: $table.offsetSeconds,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10710,6 +10781,11 @@ class $$RemindersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get offsetSeconds => $composableBuilder(
+    column: $table.offsetSeconds,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isTriggered => $composableBuilder(
     column: $table.isTriggered,
     builder: (column) => ColumnOrderings(column),
@@ -10753,6 +10829,11 @@ class $$RemindersTableAnnotationComposer
 
   GeneratedColumn<DateTime> get triggerTime => $composableBuilder(
     column: $table.triggerTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get offsetSeconds => $composableBuilder(
+    column: $table.offsetSeconds,
     builder: (column) => column,
   );
 
@@ -10805,6 +10886,7 @@ class $$RemindersTableTableManager
                 Value<String> parentType = const Value.absent(),
                 Value<int> parentId = const Value.absent(),
                 Value<DateTime> triggerTime = const Value.absent(),
+                Value<int?> offsetSeconds = const Value.absent(),
                 Value<bool> isTriggered = const Value.absent(),
                 Value<String?> syncId = const Value.absent(),
                 Value<String?> parentSyncId = const Value.absent(),
@@ -10814,6 +10896,7 @@ class $$RemindersTableTableManager
                 parentType: parentType,
                 parentId: parentId,
                 triggerTime: triggerTime,
+                offsetSeconds: offsetSeconds,
                 isTriggered: isTriggered,
                 syncId: syncId,
                 parentSyncId: parentSyncId,
@@ -10825,6 +10908,7 @@ class $$RemindersTableTableManager
                 required String parentType,
                 required int parentId,
                 required DateTime triggerTime,
+                Value<int?> offsetSeconds = const Value.absent(),
                 Value<bool> isTriggered = const Value.absent(),
                 Value<String?> syncId = const Value.absent(),
                 Value<String?> parentSyncId = const Value.absent(),
@@ -10834,6 +10918,7 @@ class $$RemindersTableTableManager
                 parentType: parentType,
                 parentId: parentId,
                 triggerTime: triggerTime,
+                offsetSeconds: offsetSeconds,
                 isTriggered: isTriggered,
                 syncId: syncId,
                 parentSyncId: parentSyncId,

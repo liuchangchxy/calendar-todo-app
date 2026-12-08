@@ -69,13 +69,17 @@ class _R9NotificationSettingsState extends ConsumerState<R9NotificationSettings>
   Widget build(BuildContext context) {
     final s = context.r9s;
     final platform = defaultTargetPlatform;
+    // The platform's real ability to deliver, not a generic "not web" test.
+    // Windows (this build's stub) and Linux cannot schedule at all, and the
+    // page must not promise otherwise.
+    final available = NotificationService().supportsScheduling;
     final showsAlarm =
-        !kIsWeb &&
+        available &&
         (platform == TargetPlatform.android || platform == TargetPlatform.iOS);
     final showsApplePermission =
-        !kIsWeb &&
+        available &&
         (platform == TargetPlatform.iOS || platform == TargetPlatform.macOS);
-    final showsExactAlarm = !kIsWeb && platform == TargetPlatform.android;
+    final showsExactAlarm = available && platform == TargetPlatform.android;
     final permission = ref.watch(r9NotificationPermissionProvider).valueOrNull;
     final permissionLabel = switch (permission) {
       R9NotificationPermission.granted => s.permissionGranted,
@@ -96,7 +100,7 @@ class _R9NotificationSettingsState extends ConsumerState<R9NotificationSettings>
           children: [
             R9Field(
               label: s.platformCapability,
-              value: !kIsWeb
+              value: available
                   ? s.notificationsAvailable
                   : s.notificationsUnsupported,
               mutedValue: true,

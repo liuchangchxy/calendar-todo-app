@@ -6,14 +6,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/local/database/app_database.dart';
 import '../../domain/providers/account_provider.dart';
 import '../../domain/providers/calendar_view_provider.dart';
 import '../../domain/providers/database_provider.dart';
 import '../../domain/providers/feature_flags_provider.dart';
 import '../../domain/providers/locale_provider.dart';
+import '../../domain/providers/record_bus_provider.dart';
 import '../../domain/providers/sync_client_provider.dart';
 import '../../domain/providers/theme_provider.dart';
 import '../../domain/providers/todos_provider.dart';
+import '../../domain/records/todo_occurrence.dart';
 import '../../infrastructure/platform/notification_service.dart';
 import '../../l10n/r9_locale.dart';
 import '../../l10n/r9_strings.dart';
@@ -246,18 +249,28 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
     service.onNotificationAction =
         (actionId, parentId, parentType, reminderId, {occurrenceId}) async {
           if (!mounted) return;
+          final db = ref.read(databaseProvider);
+          // A notification can outlive the record it named (deleted, resynced,
+          // or re-created). Validate the action against current data before
+          // writing anything, so an old notification never acts on a new row.
+          if (reminderId != null) {
+            final reminder = await (db.select(
+              db.reminders,
+            )..where((row) => row.id.equals(reminderId))).getSingleOrNull();
+            if (reminder == null ||
+                reminder.parentType != parentType ||
+                reminder.parentId != parentId) {
+              return;
+            }
+          }
           if (actionId == NotificationActions.markComplete &&
               parentType == 'todo') {
-            final db = ref.read(databaseProvider);
             final todo = await (db.select(
               db.todos,
             )..where((row) => row.id.equals(parentId))).getSingleOrNull();
             if (!mounted) return;
-            if (todo == null) return;
-            final recurring =
-                (todo.rrule != null && todo.rrule!.isNotEmpty) ||
-                (todo.recurrenceRule != null &&
-                    todo.recurrenceRule!.isNotEmpty);
+            if (todo == null || todo.deletedAt != null) return;
+            final recurring = r9TodoRecurring(todo);
             if (recurring && (occurrenceId == null || occurrenceId.isEmpty)) {
               // An old notification or a series-level reminder has no instance
               // identity; completing the series would be a guess.
@@ -268,6 +281,14 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
                 SnackBar(content: Text(r9s.chooseOccurrenceToComplete)),
               );
               return;
+            }
+            if (recurring && occurrenceId != null) {
+              // The rule may have changed since this notification was
+              // scheduled; a settled/absent occurrence is a no-op, not a
+              // write against whatever instance now has the same ordinal.
+              if (!await _occurrenceStillPending(db, todo.id, occurrenceId)) {
+                return;
+              }
             }
             try {
               await ref.read(toggleTodoProvider)(
@@ -283,12 +304,19 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
                 ).showR9SnackBar(SnackBar(content: Text(r9s.completionFailed)));
               }
             }
+            if (mounted) {
+              unawaited(ref.read(reminderReconcilerProvider).reconcileAll());
+            }
           } else if (actionId == NotificationActions.snooze) {
             if (reminderId == null) return;
+            final title = await _notificationTitle(db, parentType, parentId);
+            if (!mounted) return;
             final newTime = DateTime.now().add(const Duration(hours: 1));
             await NotificationService().snooze(
-              id: reminderId,
-              title: parentType == 'event' ? r9s.event : r9s.todo,
+              // Snooze owns its own slot. Reusing the series id made the next
+              // series occurrence and the snooze overwrite each other.
+              id: snoozeSlotId(reminderId),
+              title: title ?? (parentType == 'event' ? r9s.event : r9s.todo),
               body: r9s.snoozedReminder,
               scheduledTime: newTime,
               payload: NotificationPayload(
@@ -296,10 +324,57 @@ class _R9AppShellState extends ConsumerState<R9AppShell> {
                 parentId: parentId,
                 reminderId: reminderId,
                 occurrenceId: occurrenceId,
+                kind: NotificationKind.snooze,
+                fireAt: newTime,
               ).encode(),
             );
+            if (mounted) {
+              unawaited(ref.read(reminderReconcilerProvider).reconcileAll());
+            }
           }
         };
+  }
+
+  /// Whether the occurrence named by a notification is still one the user may
+  /// complete: it exists in the series and has not already been settled.
+  Future<bool> _occurrenceStillPending(
+    AppDatabase db,
+    int todoId,
+    String occurrenceId,
+  ) async {
+    final todo = await (db.select(
+      db.todos,
+    )..where((row) => row.id.equals(todoId))).getSingleOrNull();
+    if (todo == null || todo.syncId == null) return false;
+    if (!isOccurrenceStillValidForSeries(todo, occurrenceId)) return false;
+    final state =
+        await (db.select(db.taskInstanceStates)
+              ..where((row) => row.todoSyncId.equals(todo.syncId!))
+              ..where((row) => row.occurrenceId.equals(occurrenceId)))
+            .getSingleOrNull();
+    if (state == null) return true;
+    return state.status != 'completed' && state.status != 'skipped';
+  }
+
+  Future<String?> _notificationTitle(
+    AppDatabase db,
+    String parentType,
+    int parentId,
+  ) async {
+    try {
+      if (parentType == 'event') {
+        final event = await (db.select(
+          db.events,
+        )..where((row) => row.id.equals(parentId))).getSingleOrNull();
+        return event?.summary;
+      }
+      final todo = await (db.select(
+        db.todos,
+      )..where((row) => row.id.equals(parentId))).getSingleOrNull();
+      return todo?.summary;
+    } catch (_) {
+      return null;
+    }
   }
 
   @override

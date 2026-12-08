@@ -12,12 +12,16 @@ import 'package:dayspark/domain/providers/record_bus_provider.dart';
 import 'package:dayspark/domain/providers/reminders_provider.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
 
+import '../../support/notification_gateway_adapter.dart';
+
 class _MockNotificationService extends Mock implements NotificationService {}
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
   late AppDatabase testDb;
   late _MockNotificationService notifMock;
+  late TestNotificationGateway gateway;
   late int cancelCalls;
   late int scheduleCalls;
 
@@ -47,9 +51,11 @@ void main() {
   // 等到消费端真把这次变更交给 OS（条件等待），再多让几轮以捕捉"多余的一次"
   // ——通道① 与重排器并存时这里会数到 2。
   Future<void> waitForNotifCalls({int cancels = 0, int schedules = 0}) async {
-    for (var i = 0;
+    for (
+      var i = 0;
         i < 200 && (cancelCalls < cancels || scheduleCalls < schedules);
-        i++) {
+      i++
+    ) {
       await pumpEventQueue(times: 5);
     }
     await pumpEventQueue(times: 50);
@@ -82,9 +88,14 @@ void main() {
         );
     container.read(reminderReconcilerProvider);
     await waitUntil(() => scheduleCalls > 0);
-    await (testDb.delete(testDb.reminders)..where((t) => t.parentId.equals(decoyId))).go();
-    await (testDb.delete(testDb.events)..where((t) => t.id.equals(decoyId))).go();
+    await (testDb.delete(
+      testDb.reminders,
+    )..where((t) => t.parentId.equals(decoyId))).go();
+    await (testDb.delete(
+      testDb.events,
+    )..where((t) => t.id.equals(decoyId))).go();
     reset(notifMock);
+    gateway.clearHeld();
     cancelCalls = 0;
     scheduleCalls = 0;
     stubNotificationService();
@@ -106,6 +117,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({'app_locale': 'en'});
     notifMock = _MockNotificationService();
+    gateway = TestNotificationGateway(notifMock);
     cancelCalls = 0;
     scheduleCalls = 0;
     stubNotificationService();
@@ -113,7 +125,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(testDb),
-        notificationServiceProvider.overrideWithValue(notifMock),
+        notificationServiceProvider.overrideWithValue(gateway),
       ],
     );
   });
@@ -183,7 +195,8 @@ void main() {
       expect(event.summary, 'New Event');
     });
 
-    test('deleteEventProvider cancels reminder notifications on soft delete',
+    test(
+      'deleteEventProvider cancels reminder notifications on soft delete',
         () async {
       await wireReconciler();
       final calId = await testDb
@@ -208,25 +221,29 @@ void main() {
               triggerTime: DateTime.now().add(const Duration(hours: 1)),
             ),
           );
+        await container.read(reminderReconcilerProvider).reconcileAll();
+        await waitForNotifCalls(schedules: 1);
+        reset(notifMock);
+        cancelCalls = 0;
+        scheduleCalls = 0;
+        stubNotificationService();
 
       await container.read(deleteEventProvider).call(eventId);
 
       await waitForNotifCalls(cancels: 1);
       verify(() => notifMock.cancel(reminderId)).called(1);
       final reminders = await testDb.select(testDb.reminders).get();
-      expect(
-        reminders.map((r) => r.id),
-        [reminderId],
-        reason: '软删保留提醒行（与待办侧对称），恢复才能重挂',
-      );
+        expect(reminders.map((r) => r.id), [
+          reminderId,
+        ], reason: '软删保留提醒行（与待办侧对称），恢复才能重挂');
       final event = await (testDb.select(
         testDb.events,
       )..where((t) => t.id.equals(eventId))).getSingle();
       expect(event.deletedAt, isNotNull);
-    });
+      },
+    );
 
-    test('hardDeleteEventWithChildrenProvider cancels notifications',
-        () async {
+    test('hardDeleteEventWithChildrenProvider cancels notifications', () async {
       await wireReconciler();
       final calId = await testDb
           .into(testDb.calendars)
@@ -250,6 +267,12 @@ void main() {
               triggerTime: DateTime.now().add(const Duration(hours: 1)),
             ),
           );
+      await container.read(reminderReconcilerProvider).reconcileAll();
+      await waitForNotifCalls(schedules: 1);
+      reset(notifMock);
+      cancelCalls = 0;
+      scheduleCalls = 0;
+      stubNotificationService();
 
       await container.read(hardDeleteEventWithChildrenProvider).call(eventId);
 
@@ -259,7 +282,8 @@ void main() {
       expect(events, isEmpty);
     });
 
-    test('emptyEventTrashProvider cancels notifications of trashed events',
+    test(
+      'emptyEventTrashProvider cancels notifications of trashed events',
         () async {
       await wireReconciler();
       final calId = await testDb
@@ -273,7 +297,6 @@ void main() {
               summary: summary,
               startDt: DateTime(2026, 6, 1),
               endDt: DateTime(2026, 6, 1, 1),
-              deletedAt: Value(DateTime.now()),
             ),
           );
       final trashedId = await addTrashedEvent('Trashed');
@@ -305,6 +328,15 @@ void main() {
               triggerTime: DateTime.now().add(const Duration(hours: 1)),
             ),
           );
+        await container.read(reminderReconcilerProvider).reconcileAll();
+        await waitForNotifCalls(schedules: 2);
+        await (testDb.update(testDb.events)
+              ..where((e) => e.id.equals(trashedId)))
+            .write(EventsCompanion(deletedAt: Value(DateTime.now())));
+        reset(notifMock);
+        cancelCalls = 0;
+        scheduleCalls = 0;
+        stubNotificationService();
 
       await container.read(emptyEventTrashProvider).call();
 
@@ -313,6 +345,7 @@ void main() {
       verifyNever(() => notifMock.cancel(activeReminderId));
       final events = await testDb.select(testDb.events).get();
       expect(events.map((e) => e.id), [activeId]);
-    });
+      },
+    );
   });
 }

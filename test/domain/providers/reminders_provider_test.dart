@@ -13,6 +13,8 @@ import 'package:dayspark/domain/providers/record_bus_provider.dart';
 import 'package:dayspark/domain/providers/reminders_provider.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
 
+import '../../support/notification_gateway_adapter.dart';
+
 class _MockNotificationService extends Mock implements NotificationService {}
 
 void main() {
@@ -20,6 +22,7 @@ void main() {
   late AppDatabase testDb;
   late ProviderContainer container;
   late _MockNotificationService notifMock;
+  late TestNotificationGateway gateway;
   late int cancelCalls;
   late int scheduleCalls;
 
@@ -92,6 +95,7 @@ void main() {
       testDb.todos,
     )..where((t) => t.id.equals(decoyId))).go();
     reset(notifMock);
+    gateway.clearHeld();
     cancelCalls = 0;
     scheduleCalls = 0;
     stubNotificationService();
@@ -113,6 +117,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({'app_locale': 'en'});
     notifMock = _MockNotificationService();
+    gateway = TestNotificationGateway(notifMock);
     cancelCalls = 0;
     scheduleCalls = 0;
     stubNotificationService();
@@ -120,7 +125,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(testDb),
-        notificationServiceProvider.overrideWithValue(notifMock),
+        notificationServiceProvider.overrideWithValue(gateway),
       ],
     );
   });
@@ -283,6 +288,7 @@ void main() {
               summary: summary,
               priority: const Value(1),
               status: const Value('NEEDS-ACTION'),
+              dueDate: Value(DateTime.now().add(const Duration(hours: 3))),
             ),
           );
       Future<int> addReminder(int todoId) => testDb
@@ -299,6 +305,12 @@ void main() {
       final reminderA1 = await addReminder(todoA);
       final reminderA2 = await addReminder(todoA);
       final reminderB = await addReminder(todoB);
+      await container.read(reminderReconcilerProvider).reconcileAll();
+      await waitForNotifCalls(schedules: 3);
+      reset(notifMock);
+      cancelCalls = 0;
+      scheduleCalls = 0;
+      stubNotificationService();
 
       await container.read(clearRemindersProvider).call('todo', todoA);
 

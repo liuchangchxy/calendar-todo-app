@@ -146,6 +146,10 @@ Map<String, Object?> reminderToPayload(Reminder reminder) => <String, Object?>{
   'parentType': reminder.parentType,
   'parentSyncId': reminder.parentSyncId,
   'triggerTime': isoOf(reminder.triggerTime),
+  // The rule travels with the reminder. Without it a peer that receives the
+  // parent's new reference cannot tell whether this trigger already includes
+  // the move, which made reminder/parent arrival order decide the result.
+  'offsetSeconds': reminder.offsetSeconds,
   'isTriggered': reminder.isTriggered,
 };
 
