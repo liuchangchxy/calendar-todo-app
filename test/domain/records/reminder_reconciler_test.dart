@@ -400,6 +400,134 @@ void main() {
     );
   });
 
+  Future<int> addEvent({
+    required DateTime start,
+    required String rrule,
+    required DateTime trigger,
+    String? exdates,
+  }) async {
+    final eventId = await db
+        .into(db.events)
+        .insert(
+          EventsCompanion.insert(
+            calendarId: calId,
+            summary: 'Event',
+            startDt: start,
+            endDt: start.add(const Duration(hours: 1)),
+            rrule: Value(rrule),
+            exdates: Value(exdates),
+          ),
+        );
+    await addReminder(eventId, trigger, parentType: 'event');
+    return eventId;
+  }
+
+  test('a bounded COUNT rule keeps its remaining occurrences', () async {
+    await addEvent(
+      start: DateTime(2026, 6, 1, 9),
+      rrule: 'FREQ=DAILY;COUNT=3',
+      trigger: DateTime(2026, 6, 1, 8),
+    );
+
+    await reconciler.reconcileAll();
+
+    expect(os.fireAts, [DateTime(2026, 6, 2, 8), DateTime(2026, 6, 3, 8)]);
+    final occurrenceIds = os.held.values
+        .map((entry) => entry.payload.occurrenceId)
+        .toSet();
+    expect(occurrenceIds, {
+      '2026-06-02T09:00:00.000',
+      '2026-06-03T09:00:00.000',
+    });
+  });
+
+  test('an UNTIL rule stops on its boundary and never spills over', () async {
+    await addEvent(
+      start: DateTime(2026, 6, 1, 9),
+      rrule: 'FREQ=DAILY;UNTIL=20260603T090000Z',
+      trigger: DateTime(2026, 6, 1, 8),
+    );
+
+    await reconciler.reconcileAll();
+
+    expect(os.fireAts, [DateTime(2026, 6, 2, 8), DateTime(2026, 6, 3, 8)]);
+  });
+
+  test('EXDATE removal still holds after the window skip', () async {
+    await addEvent(
+      start: DateTime(2026, 6, 1, 9),
+      rrule: 'FREQ=DAILY',
+      trigger: DateTime(2026, 6, 1, 8),
+      exdates: '2026-06-02T09:00:00.000',
+    );
+
+    await reconciler.reconcileAll();
+
+    final occurrenceIds = os.held.values
+        .map((entry) => entry.payload.occurrenceId)
+        .toSet();
+    expect(occurrenceIds, isNot(contains('2026-06-02T09:00:00.000')));
+    expect(occurrenceIds, contains('2026-06-03T09:00:00.000'));
+  });
+
+  test(
+    'a series whose DTSTART is after the window still starts there',
+    () async {
+      await addEvent(
+        start: DateTime(2026, 12, 1, 9),
+        rrule: 'FREQ=DAILY',
+        trigger: DateTime(2026, 11, 30, 8),
+      );
+
+      await reconciler.reconcileAll();
+
+      expect(os.fireAts.first, DateTime(2026, 11, 30, 8));
+      expect(
+        os.held.values.first.payload.occurrenceId,
+        '2026-12-01T09:00:00.000',
+      );
+    },
+  );
+
+  test('daily wall-clock reminders keep 08:00 across a DST change', () async {
+    final dstNow = DateTime(2026, 3, 7, 12);
+    final dstReconciler = ReminderReconciler(
+      db: db,
+      notifications: os,
+      clock: () => dstNow,
+    );
+    await addEvent(
+      start: DateTime(2026, 3, 7, 9),
+      rrule: 'FREQ=DAILY',
+      trigger: DateTime(2026, 3, 7, 8),
+    );
+
+    await dstReconciler.reconcileAll();
+
+    expect(os.fireAts.take(3), [
+      DateTime(2026, 3, 8, 8),
+      DateTime(2026, 3, 9, 8),
+      DateTime(2026, 3, 10, 8),
+    ]);
+  });
+
+  test('a ten-year-old daily series still finds its next occurrence', () async {
+    await addEvent(
+      start: DateTime(2016, 1, 1, 9),
+      rrule: 'FREQ=DAILY',
+      trigger: DateTime(2016, 1, 1, 8),
+    );
+
+    await reconciler.reconcileAll();
+
+    expect(os.held, isNotEmpty);
+    expect(os.fireAts.first, DateTime(2026, 6, 2, 8));
+    expect(
+      os.held.values.first.payload.occurrenceId,
+      '2026-06-02T09:00:00.000',
+    );
+  });
+
   test('a weekly series pre-schedules several future occurrences', () async {
     final todoId = await createSeries();
     await addReminder(todoId, DateTime(2026, 6, 8, 8));
@@ -798,6 +926,48 @@ void main() {
     expect(
       os.held.values.where((entry) => entry.payload.parentId == weekly),
       isNotEmpty,
+    );
+  });
+
+  test('expansion cost does not grow with the age of a daily series', () async {
+    Future<int> medianReconcileMicros(DateTime start) async {
+      await (db.delete(db.reminders)).go();
+      await (db.delete(db.events)).go();
+      os.held.clear();
+      for (var i = 0; i < 40; i++) {
+        final occurrence = start.add(Duration(minutes: i));
+        await addEvent(
+          start: occurrence,
+          rrule: 'FREQ=DAILY',
+          trigger: occurrence.subtract(const Duration(hours: 1)),
+        );
+      }
+      await reconciler.reconcileAll();
+      final samples = <int>[];
+      for (var i = 0; i < 3; i++) {
+        final watch = Stopwatch()..start();
+        await reconciler.reconcileAll();
+        watch.stop();
+        samples.add(watch.elapsedMicroseconds);
+      }
+      samples.sort();
+      return samples[1];
+    }
+
+    final aged = await medianReconcileMicros(DateTime(2016, 1, 1, 9));
+    final recent = await medianReconcileMicros(DateTime(2026, 5, 1, 9));
+    // ignore: avoid_print
+    print(
+      'F11 expansion: ten-year daily series ${aged}us, '
+      'one-month daily series ${recent}us',
+    );
+
+    // Not a benchmark: a guard against walking every historical instance.
+    // Before the `after` bound this ratio was ~50x for these inputs.
+    expect(
+      aged,
+      lessThan(recent * 8 + 150000),
+      reason: 'expanding an old daily series must not scan its history',
     );
   });
 }

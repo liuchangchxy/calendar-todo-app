@@ -1,3 +1,4 @@
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -94,6 +95,63 @@ void main() {
         isEmpty,
         reason: 'cancel must remove the slot from the platform pending list',
       );
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  testWidgets(
+    'a background Snooze action reaches the real plugin on its own slot',
+    (tester) async {
+      final service = NotificationService();
+      await service.init();
+      expect(service.supportsScheduling, isTrue);
+
+      const reminderId = 991234;
+      final slot = snoozeSlotId(reminderId);
+      await service.cancel(slot);
+      expect(
+        (await service.pendingNotifications()).where((p) => p.id == slot),
+        isEmpty,
+        reason: 'start from a clean slot',
+      );
+
+      final response = NotificationResponse(
+        notificationResponseType:
+            NotificationResponseType.selectedNotificationAction,
+        id: slot,
+        actionId: NotificationActions.snooze,
+        payload: NotificationPayload(
+          parentType: 'todo',
+          parentId: 1,
+          reminderId: reminderId,
+          occurrenceId: 'v2:DATE:2026-06-01',
+          kind: NotificationKind.series,
+          fireAt: DateTime.now(),
+        ).encode(),
+      );
+
+      // Exercise the shipped handler with a stubbed database read; the real
+      // database path needs an iOS device and is recorded as unverified. The
+      // delivery below is the real plugin.
+      await NotificationService.handleBackgroundResponse(
+        response,
+        resolveParent: (_) async =>
+            const BackgroundParent(allowed: true, title: 'Background snooze'),
+      );
+
+      final mine = (await service.pendingNotifications())
+          .where((p) => p.id == slot)
+          .toList();
+      expect(
+        mine,
+        hasLength(1),
+        reason: 'the background action must schedule the Snooze slot',
+      );
+      expect(mine.single.payload?.kind, NotificationKind.snooze);
+      expect(mine.single.payload?.occurrenceId, 'v2:DATE:2026-06-01');
+      expect(mine.single.title, 'Background snooze');
+
+      await service.cancel(slot);
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );

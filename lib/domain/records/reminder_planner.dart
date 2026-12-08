@@ -418,7 +418,20 @@ final class ReminderPlanner {
       59,
     );
     final result = <DateTime>[];
-    for (final instance in rule.getInstances(start: startUtcFields)) {
+    // Skip every instance before the window instead of walking them one by
+    // one: a daily series anchored years ago otherwise costs one iteration per
+    // elapsed day on every reconcile. rrule's `after` fast-forwards the daily
+    // case and still honours COUNT/UNTIL because it only drops results, not
+    // occurrences. When DTSTART is itself after the window start, there is
+    // nothing to skip (and rrule asserts `after >= start`).
+    final after = windowStartUtc.isAfter(startUtcFields)
+        ? windowStartUtc
+        : null;
+    for (final instance in rule.getInstances(
+      start: startUtcFields,
+      after: after,
+      includeAfter: true,
+    )) {
       if (instance.isAfter(windowEndUtc)) break;
       if (instance.isBefore(windowStartUtc)) continue;
       final occurrenceStart = DateTime(

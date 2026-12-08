@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui' show Locale;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -6,9 +9,58 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/utils/platform_target.dart';
 import '../../data/local/database/app_database.dart';
+import '../../data/local/database/connect_flutter.dart';
+import '../../domain/providers/locale_provider.dart' show resolveAppLocale;
+import '../../l10n/app_localizations.dart';
 import 'notification_gateway.dart';
 
 export 'notification_gateway.dart';
+
+/// Entry point for a notification action tapped while the app is suspended or
+/// terminated. iOS runs this in a headless engine (a separate isolate), so the
+/// function must stay top-level and keep the entry-point annotation; without
+/// it the tree shaker removes the callback the native side looks up.
+@pragma('vm:entry-point')
+void notificationTapBackground(NotificationResponse response) {
+  // The headless engine outlives the action, so the async work is safe; a
+  // failure still must not surface as an unhandled isolate error.
+  unawaited(
+    NotificationService.handleBackgroundResponse(response).catchError((
+      Object error,
+    ) {
+      debugPrint('notification: background action failed: $error');
+    }),
+  );
+}
+
+/// What the background action learned from the current database.
+///
+/// [allowed] is false only when the reminder or its parent no longer exists or
+/// no longer matches the notification. A failed read keeps the action allowed
+/// with no title: the next foreground reconcile validates it again.
+final class BackgroundParent {
+  const BackgroundParent({required this.allowed, this.title});
+
+  final bool allowed;
+  final String? title;
+}
+
+/// A Snooze the background isolate intends to schedule.
+final class BackgroundSnooze {
+  const BackgroundSnooze({
+    required this.id,
+    required this.fireAt,
+    required this.title,
+    required this.body,
+    required this.payload,
+  });
+
+  final int id;
+  final DateTime fireAt;
+  final String title;
+  final String body;
+  final NotificationPayload payload;
+}
 
 /// Schedules local notifications for event/todo reminders.
 class NotificationService implements NotificationGateway {
@@ -101,6 +153,10 @@ class NotificationService implements NotificationGateway {
     await _plugin.initialize(
       settings: settings,
       onDidReceiveNotificationResponse: _handleResponse,
+      // Non-foreground actions (Snooze) are delivered to a headless isolate on
+      // iOS; without this callback the system would wake the app, find no
+      // entry point and drop the action.
+      onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
     );
 
     // §20.1: a notification that launched the app is not delivered to the
@@ -219,6 +275,120 @@ class NotificationService implements NotificationGateway {
         parsed.parentType,
         occurrenceId: parsed.occurrenceId,
       );
+    }
+  }
+
+  /// Handles an action delivered to the headless isolate.
+  ///
+  /// The headless engine may run while the app is suspended or terminated, so
+  /// this path cannot touch Riverpod, the UI or the live database provider. It
+  /// validates the reminder with a short-lived connection, then schedules the
+  /// Snooze on its own slot. Validation is best-effort: a failed read must not
+  /// swallow the user's action, and the next foreground reconcile cancels a
+  /// Snooze whose occurrence is no longer valid.
+  ///
+  /// [resolveParent] and [deliver] exist so tests can exercise the action
+  /// routing without a platform or a real database.
+  static Future<void> handleBackgroundResponse(
+    NotificationResponse response, {
+    DateTime Function() clock = DateTime.now,
+    Future<BackgroundParent> Function(NotificationPayload payload)?
+    resolveParent,
+    Future<void> Function(BackgroundSnooze snooze)? deliver,
+  }) async {
+    if (response.actionId != NotificationActions.snooze) return;
+    final payload = NotificationPayload.tryParse(response.payload ?? '');
+    final reminderId = payload?.reminderId;
+    if (payload == null || reminderId == null) return;
+    if (reminderId <= 0 || reminderId > kMaxReminderId) return;
+
+    final parent = await (resolveParent ?? _readBackgroundParent)(payload);
+    if (!parent.allowed) return;
+
+    final fireAt = clock().add(const Duration(hours: 1));
+    final strings = await _backgroundStrings();
+    final snooze = BackgroundSnooze(
+      id: snoozeSlotId(reminderId),
+      fireAt: fireAt,
+      title:
+          parent.title ??
+          (payload.parentType == 'event'
+              ? strings.eventReminder
+              : strings.todoReminder),
+      body: strings.snoozedReminder,
+      payload: NotificationPayload(
+        parentType: payload.parentType,
+        parentId: payload.parentId,
+        reminderId: reminderId,
+        occurrenceId: payload.occurrenceId,
+        kind: NotificationKind.snooze,
+        fireAt: fireAt,
+      ),
+    );
+
+    if (deliver != null) {
+      await deliver(snooze);
+      return;
+    }
+    await NotificationService().snooze(
+      id: snooze.id,
+      title: snooze.title,
+      body: snooze.body,
+      scheduledTime: snooze.fireAt,
+      payload: snooze.payload.encode(),
+    );
+  }
+
+  static Future<BackgroundParent> _readBackgroundParent(
+    NotificationPayload payload,
+  ) async {
+    AppDatabase? db;
+    try {
+      db = AppDatabase.forExecutor(openFlutterDatabase());
+      final reminderId = payload.reminderId;
+      if (reminderId == null) return const BackgroundParent(allowed: false);
+      final reminder = await (db.select(
+        db.reminders,
+      )..where((row) => row.id.equals(reminderId))).getSingleOrNull();
+      if (reminder == null ||
+          reminder.parentType != payload.parentType ||
+          reminder.parentId != payload.parentId) {
+        return const BackgroundParent(allowed: false);
+      }
+      if (payload.parentType == 'event') {
+        final event = await (db.select(
+          db.events,
+        )..where((row) => row.id.equals(payload.parentId))).getSingleOrNull();
+        if (event == null || event.deletedAt != null) {
+          return const BackgroundParent(allowed: false);
+        }
+        return BackgroundParent(allowed: true, title: event.summary);
+      }
+      final todo = await (db.select(
+        db.todos,
+      )..where((row) => row.id.equals(payload.parentId))).getSingleOrNull();
+      if (todo == null || todo.deletedAt != null) {
+        return const BackgroundParent(allowed: false);
+      }
+      return BackgroundParent(allowed: true, title: todo.summary);
+    } catch (error) {
+      debugPrint('notification: background parent lookup failed: $error');
+      return const BackgroundParent(allowed: true);
+    } finally {
+      try {
+        await db?.close();
+      } catch (error) {
+        debugPrint('notification: background database close failed: $error');
+      }
+    }
+  }
+
+  static Future<AppLocalizations> _backgroundStrings() async {
+    try {
+      return await AppLocalizations.delegate.load(await resolveAppLocale());
+    } catch (error) {
+      debugPrint('notification: background strings failed: $error');
+      return AppLocalizations.delegate.load(const Locale('en'));
     }
   }
 
