@@ -260,9 +260,9 @@ const Implemented = Schema.Struct({
   blockers: Schema.String,
 });
 
-// v3 of the issue lifecycle. Every run started under v1 and v2 has ended, so
-// those registrations are retired (the versioning rule only keeps a superseded
-// version while one of its runs is unfinished).
+// The issue lifecycle body. Version 4 is the current registration; v1–v3 are
+// retired because every run started under them had ended, which is what the
+// versioning rule requires before a version may be dropped.
 function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number }) {
   return Effect.fn(function* () {
     const { key, attempt } = task;
