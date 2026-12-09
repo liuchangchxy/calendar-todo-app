@@ -10,6 +10,8 @@ import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/ui/pages/home/home_page.dart';
+import 'package:dayspark/ui/pages/account/account_page.dart';
+import 'package:dayspark/ui/pages/me/me_page.dart';
 import 'package:dayspark/ui/pages/settings/settings_page.dart';
 import 'package:dayspark/ui/pages/event/event_detail_page.dart';
 import 'package:dayspark/ui/pages/event/event_form_page.dart';
@@ -146,9 +148,14 @@ class _TodoDetailLoader extends ConsumerWidget {
 }
 
 class _EventDetailLoader extends ConsumerWidget {
-  const _EventDetailLoader({required this.id});
+  const _EventDetailLoader({required this.id, this.occurrenceStart});
 
   final int id;
+
+  /// §20.2: set when the link named one occurrence of a series. The detail
+  /// then opens that instance (its own day and its read-only scope) instead
+  /// of the series anchor.
+  final DateTime? occurrenceStart;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -164,6 +171,29 @@ class _EventDetailLoader extends ConsumerWidget {
           return _MissingObjectPage(
             message:
                 l?.missingEventParam ?? 'This link did not carry an event.',
+          );
+        }
+        final start = occurrenceStart;
+        if (start != null && event.rrule != null && event.rrule!.isNotEmpty) {
+          final localStart = start.toLocal();
+          final localEnd = localStart.add(event.end.difference(event.start));
+          return EventDetailPage(
+            event: CalendaEventAdapter(
+              drifId: event.drifId,
+              calendarId: event.calendarId,
+              title: event.title,
+              description: event.description,
+              location: event.location,
+              color: event.color,
+              isAllDay: event.isAllDay,
+              rrule: event.rrule,
+              // The rendered occurrence, with the row's own anchor preserved.
+              start: localStart,
+              end: localEnd,
+              seriesStart: event.start,
+              seriesEnd: event.end,
+              occurrenceStart: localStart,
+            ),
           );
         }
         return EventDetailPage(event: event);
@@ -258,6 +288,7 @@ abstract final class AppRouter {
               contextDate: date == null
                   ? null
                   : DateTime(date.year, date.month, date.day),
+              asEvent: state.uri.queryParameters['type'] == 'event',
             ),
           );
         },
@@ -268,8 +299,28 @@ abstract final class AppRouter {
           GoRoute(
             path: '/settings',
             name: 'settings',
+            pageBuilder: (context, state) {
+              // §16: 我的 opens each preference as its own subpage, so the
+              // section travels in the URL and the page renders just that one.
+              final raw = state.uri.queryParameters['section'];
+              final section = raw == null
+                  ? null
+                  : SettingsSectionId.values
+                        .where((value) => value.name == raw)
+                        .firstOrNull;
+              return _pageTransition(SettingsPage(initialSection: section));
+            },
+          ),
+          GoRoute(
+            path: '/me',
+            name: 'me',
+            pageBuilder: (context, state) => _pageTransition(const MePage()),
+          ),
+          GoRoute(
+            path: '/account',
+            name: 'account',
             pageBuilder: (context, state) =>
-                _pageTransition(const SettingsPage()),
+                _pageTransition(const AccountPage()),
           ),
           GoRoute(
             path: '/event/new',
@@ -277,6 +328,9 @@ abstract final class AppRouter {
             pageBuilder: (context, state) {
               final start = state.uri.queryParameters['start'];
               final end = state.uri.queryParameters['end'];
+              final allDay = state.uri.queryParameters['allDay'] == 'true';
+              final summary = state.uri.queryParameters['summary'];
+              final location = state.uri.queryParameters['location'];
               final date = DateTime.tryParse(
                 state.uri.queryParameters['date'] ?? '',
               );
@@ -297,6 +351,12 @@ abstract final class AppRouter {
                     );
               return _pageTransition(
                 EventFormPage(
+                  initialAllDay: allDay,
+                  initialSummary: summary,
+                  initialLocation: location,
+                  initialCalendarId: int.tryParse(
+                    state.uri.queryParameters['calendarId'] ?? '',
+                  ),
                   initialStart: start != null
                       ? DateTime.fromMillisecondsSinceEpoch(
                           int.tryParse(start) ??
@@ -327,7 +387,17 @@ abstract final class AppRouter {
               }
               final id = int.tryParse(state.uri.queryParameters['id'] ?? '');
               if (id != null && id > 0) {
-                return _pageTransition(_EventDetailLoader(id: id));
+                final occurrenceMs = int.tryParse(
+                  state.uri.queryParameters['occurrenceStart'] ?? '',
+                );
+                return _pageTransition(
+                  _EventDetailLoader(
+                    id: id,
+                    occurrenceStart: occurrenceMs == null || occurrenceMs <= 0
+                        ? null
+                        : DateTime.fromMillisecondsSinceEpoch(occurrenceMs),
+                  ),
+                );
               }
               return _pageTransition(
                 _missingObjectPage(
@@ -364,6 +434,10 @@ abstract final class AppRouter {
               final start = state.uri.queryParameters['start'];
               final end = state.uri.queryParameters['end'];
               final due = state.uri.queryParameters['due'];
+              // §5.5: the deadline kind is explicit, never inferred from a
+              // 00:00 clock. ``due`` alone means a date-only deadline.
+              final dueWithTime =
+                  state.uri.queryParameters['dueHasTime'] == 'true';
               // A malformed link yields nothing, not 1970: an empty field is
               // honest, a fabricated date is not.
               DateTime? parse(String? value) {
@@ -375,11 +449,16 @@ abstract final class AppRouter {
                     ? null
                     : DateTime.fromMillisecondsSinceEpoch(millis);
               }
+
               return _pageTransition(
                 TodoFormPage(
                   parentId: parentId,
                   source: state.uri.queryParameters['source'],
+                  initialCalendarId: int.tryParse(
+                    state.uri.queryParameters['calendarId'] ?? '',
+                  ),
                   initialDueDate: parse(due),
+                  initialDueHasTime: due == null ? null : dueWithTime,
                   initialExecutionStart: parse(start),
                   initialExecutionEnd: parse(end),
                   initialSummary: state.uri.queryParameters['summary'],
@@ -391,9 +470,14 @@ abstract final class AppRouter {
             path: '/todo/detail',
             name: 'todoDetail',
             pageBuilder: (context, state) {
-              final todo = state.extra;
-              if (todo is Todo) {
-                return _pageTransition(TodoDetailPage(todo: todo));
+              final extra = state.extra;
+              if (extra is (Todo, String?)) {
+                return _pageTransition(
+                  TodoDetailPage(todo: extra.$1, occurrenceId: extra.$2),
+                );
+              }
+              if (extra is Todo) {
+                return _pageTransition(TodoDetailPage(todo: extra));
               }
               final id = int.tryParse(state.uri.queryParameters['id'] ?? '');
               if (id != null && id > 0) {
@@ -426,8 +510,13 @@ abstract final class AppRouter {
           GoRoute(
             path: '/search',
             name: 'search',
-            pageBuilder: (context, state) =>
-                _pageTransition(const SearchPage()),
+            pageBuilder: (context, state) {
+              // The query travels in the URL so a desktop overlay and the
+              // mobile page are one surface: reopening (or deep-linking) the
+              // search keeps what was typed (§14.5).
+              final query = state.uri.queryParameters['q'];
+              return _pageTransition(SearchPage(initialQuery: query));
+            },
           ),
           GoRoute(
             path: '/tags',

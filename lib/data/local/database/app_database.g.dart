@@ -91,6 +91,21 @@ class $CalendarsTable extends Calendars
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _isDefaultMeta = const VerificationMeta(
+    'isDefault',
+  );
+  @override
+  late final GeneratedColumn<bool> isDefault = GeneratedColumn<bool>(
+    'is_default',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_default" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _syncIdMeta = const VerificationMeta('syncId');
   @override
   late final GeneratedColumn<String> syncId = GeneratedColumn<String>(
@@ -99,6 +114,18 @@ class $CalendarsTable extends Calendars
     true,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
+  );
+  static const VerificationMeta _serverRevMeta = const VerificationMeta(
+    'serverRev',
+  );
+  @override
+  late final GeneratedColumn<int> serverRev = GeneratedColumn<int>(
+    'server_rev',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
   );
   @override
   List<GeneratedColumn> get $columns => [
@@ -109,7 +136,9 @@ class $CalendarsTable extends Calendars
     lastSyncedAt,
     isActive,
     sortOrder,
+    isDefault,
     syncId,
+    serverRev,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -167,10 +196,22 @@ class $CalendarsTable extends Calendars
         sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
       );
     }
+    if (data.containsKey('is_default')) {
+      context.handle(
+        _isDefaultMeta,
+        isDefault.isAcceptableOrUnknown(data['is_default']!, _isDefaultMeta),
+      );
+    }
     if (data.containsKey('sync_id')) {
       context.handle(
         _syncIdMeta,
         syncId.isAcceptableOrUnknown(data['sync_id']!, _syncIdMeta),
+      );
+    }
+    if (data.containsKey('server_rev')) {
+      context.handle(
+        _serverRevMeta,
+        serverRev.isAcceptableOrUnknown(data['server_rev']!, _serverRevMeta),
       );
     }
     return context;
@@ -210,10 +251,18 @@ class $CalendarsTable extends Calendars
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
       )!,
+      isDefault: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_default'],
+      )!,
       syncId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}sync_id'],
       ),
+      serverRev: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}server_rev'],
+      )!,
     );
   }
 
@@ -231,7 +280,15 @@ class Calendar extends DataClass implements Insertable<Calendar> {
   final DateTime? lastSyncedAt;
   final bool isActive;
   final int sortOrder;
+
+  /// R9.1 §23: the Default Calendar is a persisted, synced attribute of the
+  /// calendar row — not "whichever calendar happens to be first".
+  final bool isDefault;
   final String? syncId;
+
+  /// Server revision of the calendar record, the base for LWW pushes. 0 means
+  /// "never acknowledged by the server" — the first push creates it.
+  final int serverRev;
   const Calendar({
     required this.id,
     required this.name,
@@ -240,7 +297,9 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     this.lastSyncedAt,
     required this.isActive,
     required this.sortOrder,
+    required this.isDefault,
     this.syncId,
+    required this.serverRev,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -254,9 +313,11 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     }
     map['is_active'] = Variable<bool>(isActive);
     map['sort_order'] = Variable<int>(sortOrder);
+    map['is_default'] = Variable<bool>(isDefault);
     if (!nullToAbsent || syncId != null) {
       map['sync_id'] = Variable<String>(syncId);
     }
+    map['server_rev'] = Variable<int>(serverRev);
     return map;
   }
 
@@ -271,9 +332,11 @@ class Calendar extends DataClass implements Insertable<Calendar> {
           : Value(lastSyncedAt),
       isActive: Value(isActive),
       sortOrder: Value(sortOrder),
+      isDefault: Value(isDefault),
       syncId: syncId == null && nullToAbsent
           ? const Value.absent()
           : Value(syncId),
+      serverRev: Value(serverRev),
     );
   }
 
@@ -290,7 +353,9 @@ class Calendar extends DataClass implements Insertable<Calendar> {
       lastSyncedAt: serializer.fromJson<DateTime?>(json['lastSyncedAt']),
       isActive: serializer.fromJson<bool>(json['isActive']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      isDefault: serializer.fromJson<bool>(json['isDefault']),
       syncId: serializer.fromJson<String?>(json['syncId']),
+      serverRev: serializer.fromJson<int>(json['serverRev']),
     );
   }
   @override
@@ -304,7 +369,9 @@ class Calendar extends DataClass implements Insertable<Calendar> {
       'lastSyncedAt': serializer.toJson<DateTime?>(lastSyncedAt),
       'isActive': serializer.toJson<bool>(isActive),
       'sortOrder': serializer.toJson<int>(sortOrder),
+      'isDefault': serializer.toJson<bool>(isDefault),
       'syncId': serializer.toJson<String?>(syncId),
+      'serverRev': serializer.toJson<int>(serverRev),
     };
   }
 
@@ -316,7 +383,9 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     Value<DateTime?> lastSyncedAt = const Value.absent(),
     bool? isActive,
     int? sortOrder,
+    bool? isDefault,
     Value<String?> syncId = const Value.absent(),
+    int? serverRev,
   }) => Calendar(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -325,7 +394,9 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     lastSyncedAt: lastSyncedAt.present ? lastSyncedAt.value : this.lastSyncedAt,
     isActive: isActive ?? this.isActive,
     sortOrder: sortOrder ?? this.sortOrder,
+    isDefault: isDefault ?? this.isDefault,
     syncId: syncId.present ? syncId.value : this.syncId,
+    serverRev: serverRev ?? this.serverRev,
   );
   Calendar copyWithCompanion(CalendarsCompanion data) {
     return Calendar(
@@ -338,7 +409,9 @@ class Calendar extends DataClass implements Insertable<Calendar> {
           : this.lastSyncedAt,
       isActive: data.isActive.present ? data.isActive.value : this.isActive,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      isDefault: data.isDefault.present ? data.isDefault.value : this.isDefault,
       syncId: data.syncId.present ? data.syncId.value : this.syncId,
+      serverRev: data.serverRev.present ? data.serverRev.value : this.serverRev,
     );
   }
 
@@ -352,7 +425,9 @@ class Calendar extends DataClass implements Insertable<Calendar> {
           ..write('lastSyncedAt: $lastSyncedAt, ')
           ..write('isActive: $isActive, ')
           ..write('sortOrder: $sortOrder, ')
-          ..write('syncId: $syncId')
+          ..write('isDefault: $isDefault, ')
+          ..write('syncId: $syncId, ')
+          ..write('serverRev: $serverRev')
           ..write(')'))
         .toString();
   }
@@ -366,7 +441,9 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     lastSyncedAt,
     isActive,
     sortOrder,
+    isDefault,
     syncId,
+    serverRev,
   );
   @override
   bool operator ==(Object other) =>
@@ -379,7 +456,9 @@ class Calendar extends DataClass implements Insertable<Calendar> {
           other.lastSyncedAt == this.lastSyncedAt &&
           other.isActive == this.isActive &&
           other.sortOrder == this.sortOrder &&
-          other.syncId == this.syncId);
+          other.isDefault == this.isDefault &&
+          other.syncId == this.syncId &&
+          other.serverRev == this.serverRev);
 }
 
 class CalendarsCompanion extends UpdateCompanion<Calendar> {
@@ -390,7 +469,9 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
   final Value<DateTime?> lastSyncedAt;
   final Value<bool> isActive;
   final Value<int> sortOrder;
+  final Value<bool> isDefault;
   final Value<String?> syncId;
+  final Value<int> serverRev;
   const CalendarsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -399,7 +480,9 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     this.lastSyncedAt = const Value.absent(),
     this.isActive = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.isDefault = const Value.absent(),
     this.syncId = const Value.absent(),
+    this.serverRev = const Value.absent(),
   });
   CalendarsCompanion.insert({
     this.id = const Value.absent(),
@@ -409,7 +492,9 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     this.lastSyncedAt = const Value.absent(),
     this.isActive = const Value.absent(),
     this.sortOrder = const Value.absent(),
+    this.isDefault = const Value.absent(),
     this.syncId = const Value.absent(),
+    this.serverRev = const Value.absent(),
   }) : name = Value(name);
   static Insertable<Calendar> custom({
     Expression<int>? id,
@@ -419,7 +504,9 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     Expression<DateTime>? lastSyncedAt,
     Expression<bool>? isActive,
     Expression<int>? sortOrder,
+    Expression<bool>? isDefault,
     Expression<String>? syncId,
+    Expression<int>? serverRev,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -429,7 +516,9 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
       if (lastSyncedAt != null) 'last_synced_at': lastSyncedAt,
       if (isActive != null) 'is_active': isActive,
       if (sortOrder != null) 'sort_order': sortOrder,
+      if (isDefault != null) 'is_default': isDefault,
       if (syncId != null) 'sync_id': syncId,
+      if (serverRev != null) 'server_rev': serverRev,
     });
   }
 
@@ -441,7 +530,9 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     Value<DateTime?>? lastSyncedAt,
     Value<bool>? isActive,
     Value<int>? sortOrder,
+    Value<bool>? isDefault,
     Value<String?>? syncId,
+    Value<int>? serverRev,
   }) {
     return CalendarsCompanion(
       id: id ?? this.id,
@@ -451,7 +542,9 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       isActive: isActive ?? this.isActive,
       sortOrder: sortOrder ?? this.sortOrder,
+      isDefault: isDefault ?? this.isDefault,
       syncId: syncId ?? this.syncId,
+      serverRev: serverRev ?? this.serverRev,
     );
   }
 
@@ -479,8 +572,14 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
+    if (isDefault.present) {
+      map['is_default'] = Variable<bool>(isDefault.value);
+    }
     if (syncId.present) {
       map['sync_id'] = Variable<String>(syncId.value);
+    }
+    if (serverRev.present) {
+      map['server_rev'] = Variable<int>(serverRev.value);
     }
     return map;
   }
@@ -495,7 +594,9 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
           ..write('lastSyncedAt: $lastSyncedAt, ')
           ..write('isActive: $isActive, ')
           ..write('sortOrder: $sortOrder, ')
-          ..write('syncId: $syncId')
+          ..write('isDefault: $isDefault, ')
+          ..write('syncId: $syncId, ')
+          ..write('serverRev: $serverRev')
           ..write(')'))
         .toString();
   }
@@ -1451,6 +1552,31 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _dueHasTimeMeta = const VerificationMeta(
+    'dueHasTime',
+  );
+  @override
+  late final GeneratedColumn<bool> dueHasTime = GeneratedColumn<bool>(
+    'due_has_time',
+    aliasedName,
+    true,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("due_has_time" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _completionReversibleUntilMeta =
+      const VerificationMeta('completionReversibleUntil');
+  @override
+  late final GeneratedColumn<DateTime> completionReversibleUntil =
+      GeneratedColumn<DateTime>(
+        'completion_reversible_until',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _startDateMeta = const VerificationMeta(
     'startDate',
   );
@@ -1709,6 +1835,8 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
     calendarId,
     summary,
     dueDate,
+    dueHasTime,
+    completionReversibleUntil,
     startDate,
     priority,
     status,
@@ -1768,6 +1896,24 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
       context.handle(
         _dueDateMeta,
         dueDate.isAcceptableOrUnknown(data['due_date']!, _dueDateMeta),
+      );
+    }
+    if (data.containsKey('due_has_time')) {
+      context.handle(
+        _dueHasTimeMeta,
+        dueHasTime.isAcceptableOrUnknown(
+          data['due_has_time']!,
+          _dueHasTimeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('completion_reversible_until')) {
+      context.handle(
+        _completionReversibleUntilMeta,
+        completionReversibleUntil.isAcceptableOrUnknown(
+          data['completion_reversible_until']!,
+          _completionReversibleUntilMeta,
+        ),
       );
     }
     if (data.containsKey('start_date')) {
@@ -1966,6 +2112,14 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}due_date'],
       ),
+      dueHasTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}due_has_time'],
+      ),
+      completionReversibleUntil: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}completion_reversible_until'],
+      ),
       startDate: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}start_date'],
@@ -2072,6 +2226,18 @@ class Todo extends DataClass implements Insertable<Todo> {
   final int calendarId;
   final String summary;
   final DateTime? dueDate;
+
+  /// R9.1 §23: whether [dueDate] means a calendar day or a moment in the day.
+  ///
+  /// Stored explicitly because a midnight value cannot tell the two apart —
+  /// a deadline the user set for "today" and one they set for "today at 00:00"
+  /// were written identically. Null on legacy rows; the readers fall back to
+  /// the old midnight test until the next write stamps it.
+  final bool? dueHasTime;
+
+  /// Until when cancelling this completion restores the allocations it
+  /// released (§8.4: about 5 seconds). Null means the window is closed.
+  final DateTime? completionReversibleUntil;
   final DateTime? startDate;
   final int priority;
   final String status;
@@ -2100,6 +2266,8 @@ class Todo extends DataClass implements Insertable<Todo> {
     required this.calendarId,
     required this.summary,
     this.dueDate,
+    this.dueHasTime,
+    this.completionReversibleUntil,
     this.startDate,
     required this.priority,
     required this.status,
@@ -2132,6 +2300,14 @@ class Todo extends DataClass implements Insertable<Todo> {
     map['summary'] = Variable<String>(summary);
     if (!nullToAbsent || dueDate != null) {
       map['due_date'] = Variable<DateTime>(dueDate);
+    }
+    if (!nullToAbsent || dueHasTime != null) {
+      map['due_has_time'] = Variable<bool>(dueHasTime);
+    }
+    if (!nullToAbsent || completionReversibleUntil != null) {
+      map['completion_reversible_until'] = Variable<DateTime>(
+        completionReversibleUntil,
+      );
     }
     if (!nullToAbsent || startDate != null) {
       map['start_date'] = Variable<DateTime>(startDate);
@@ -2199,6 +2375,13 @@ class Todo extends DataClass implements Insertable<Todo> {
       dueDate: dueDate == null && nullToAbsent
           ? const Value.absent()
           : Value(dueDate),
+      dueHasTime: dueHasTime == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dueHasTime),
+      completionReversibleUntil:
+          completionReversibleUntil == null && nullToAbsent
+          ? const Value.absent()
+          : Value(completionReversibleUntil),
       startDate: startDate == null && nullToAbsent
           ? const Value.absent()
           : Value(startDate),
@@ -2265,6 +2448,10 @@ class Todo extends DataClass implements Insertable<Todo> {
       calendarId: serializer.fromJson<int>(json['calendarId']),
       summary: serializer.fromJson<String>(json['summary']),
       dueDate: serializer.fromJson<DateTime?>(json['dueDate']),
+      dueHasTime: serializer.fromJson<bool?>(json['dueHasTime']),
+      completionReversibleUntil: serializer.fromJson<DateTime?>(
+        json['completionReversibleUntil'],
+      ),
       startDate: serializer.fromJson<DateTime?>(json['startDate']),
       priority: serializer.fromJson<int>(json['priority']),
       status: serializer.fromJson<String>(json['status']),
@@ -2310,6 +2497,10 @@ class Todo extends DataClass implements Insertable<Todo> {
       'calendarId': serializer.toJson<int>(calendarId),
       'summary': serializer.toJson<String>(summary),
       'dueDate': serializer.toJson<DateTime?>(dueDate),
+      'dueHasTime': serializer.toJson<bool?>(dueHasTime),
+      'completionReversibleUntil': serializer.toJson<DateTime?>(
+        completionReversibleUntil,
+      ),
       'startDate': serializer.toJson<DateTime?>(startDate),
       'priority': serializer.toJson<int>(priority),
       'status': serializer.toJson<String>(status),
@@ -2347,6 +2538,8 @@ class Todo extends DataClass implements Insertable<Todo> {
     int? calendarId,
     String? summary,
     Value<DateTime?> dueDate = const Value.absent(),
+    Value<bool?> dueHasTime = const Value.absent(),
+    Value<DateTime?> completionReversibleUntil = const Value.absent(),
     Value<DateTime?> startDate = const Value.absent(),
     int? priority,
     String? status,
@@ -2375,6 +2568,10 @@ class Todo extends DataClass implements Insertable<Todo> {
     calendarId: calendarId ?? this.calendarId,
     summary: summary ?? this.summary,
     dueDate: dueDate.present ? dueDate.value : this.dueDate,
+    dueHasTime: dueHasTime.present ? dueHasTime.value : this.dueHasTime,
+    completionReversibleUntil: completionReversibleUntil.present
+        ? completionReversibleUntil.value
+        : this.completionReversibleUntil,
     startDate: startDate.present ? startDate.value : this.startDate,
     priority: priority ?? this.priority,
     status: status ?? this.status,
@@ -2421,6 +2618,12 @@ class Todo extends DataClass implements Insertable<Todo> {
           : this.calendarId,
       summary: data.summary.present ? data.summary.value : this.summary,
       dueDate: data.dueDate.present ? data.dueDate.value : this.dueDate,
+      dueHasTime: data.dueHasTime.present
+          ? data.dueHasTime.value
+          : this.dueHasTime,
+      completionReversibleUntil: data.completionReversibleUntil.present
+          ? data.completionReversibleUntil.value
+          : this.completionReversibleUntil,
       startDate: data.startDate.present ? data.startDate.value : this.startDate,
       priority: data.priority.present ? data.priority.value : this.priority,
       status: data.status.present ? data.status.value : this.status,
@@ -2476,6 +2679,8 @@ class Todo extends DataClass implements Insertable<Todo> {
           ..write('calendarId: $calendarId, ')
           ..write('summary: $summary, ')
           ..write('dueDate: $dueDate, ')
+          ..write('dueHasTime: $dueHasTime, ')
+          ..write('completionReversibleUntil: $completionReversibleUntil, ')
           ..write('startDate: $startDate, ')
           ..write('priority: $priority, ')
           ..write('status: $status, ')
@@ -2509,6 +2714,8 @@ class Todo extends DataClass implements Insertable<Todo> {
     calendarId,
     summary,
     dueDate,
+    dueHasTime,
+    completionReversibleUntil,
     startDate,
     priority,
     status,
@@ -2541,6 +2748,8 @@ class Todo extends DataClass implements Insertable<Todo> {
           other.calendarId == this.calendarId &&
           other.summary == this.summary &&
           other.dueDate == this.dueDate &&
+          other.dueHasTime == this.dueHasTime &&
+          other.completionReversibleUntil == this.completionReversibleUntil &&
           other.startDate == this.startDate &&
           other.priority == this.priority &&
           other.status == this.status &&
@@ -2571,6 +2780,8 @@ class TodosCompanion extends UpdateCompanion<Todo> {
   final Value<int> calendarId;
   final Value<String> summary;
   final Value<DateTime?> dueDate;
+  final Value<bool?> dueHasTime;
+  final Value<DateTime?> completionReversibleUntil;
   final Value<DateTime?> startDate;
   final Value<int> priority;
   final Value<String> status;
@@ -2599,6 +2810,8 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     this.calendarId = const Value.absent(),
     this.summary = const Value.absent(),
     this.dueDate = const Value.absent(),
+    this.dueHasTime = const Value.absent(),
+    this.completionReversibleUntil = const Value.absent(),
     this.startDate = const Value.absent(),
     this.priority = const Value.absent(),
     this.status = const Value.absent(),
@@ -2628,6 +2841,8 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     required int calendarId,
     required String summary,
     this.dueDate = const Value.absent(),
+    this.dueHasTime = const Value.absent(),
+    this.completionReversibleUntil = const Value.absent(),
     this.startDate = const Value.absent(),
     this.priority = const Value.absent(),
     this.status = const Value.absent(),
@@ -2658,6 +2873,8 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     Expression<int>? calendarId,
     Expression<String>? summary,
     Expression<DateTime>? dueDate,
+    Expression<bool>? dueHasTime,
+    Expression<DateTime>? completionReversibleUntil,
     Expression<DateTime>? startDate,
     Expression<int>? priority,
     Expression<String>? status,
@@ -2687,6 +2904,9 @@ class TodosCompanion extends UpdateCompanion<Todo> {
       if (calendarId != null) 'calendar_id': calendarId,
       if (summary != null) 'summary': summary,
       if (dueDate != null) 'due_date': dueDate,
+      if (dueHasTime != null) 'due_has_time': dueHasTime,
+      if (completionReversibleUntil != null)
+        'completion_reversible_until': completionReversibleUntil,
       if (startDate != null) 'start_date': startDate,
       if (priority != null) 'priority': priority,
       if (status != null) 'status': status,
@@ -2723,6 +2943,8 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     Value<int>? calendarId,
     Value<String>? summary,
     Value<DateTime?>? dueDate,
+    Value<bool?>? dueHasTime,
+    Value<DateTime?>? completionReversibleUntil,
     Value<DateTime?>? startDate,
     Value<int>? priority,
     Value<String>? status,
@@ -2752,6 +2974,9 @@ class TodosCompanion extends UpdateCompanion<Todo> {
       calendarId: calendarId ?? this.calendarId,
       summary: summary ?? this.summary,
       dueDate: dueDate ?? this.dueDate,
+      dueHasTime: dueHasTime ?? this.dueHasTime,
+      completionReversibleUntil:
+          completionReversibleUntil ?? this.completionReversibleUntil,
       startDate: startDate ?? this.startDate,
       priority: priority ?? this.priority,
       status: status ?? this.status,
@@ -2795,6 +3020,14 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     }
     if (dueDate.present) {
       map['due_date'] = Variable<DateTime>(dueDate.value);
+    }
+    if (dueHasTime.present) {
+      map['due_has_time'] = Variable<bool>(dueHasTime.value);
+    }
+    if (completionReversibleUntil.present) {
+      map['completion_reversible_until'] = Variable<DateTime>(
+        completionReversibleUntil.value,
+      );
     }
     if (startDate.present) {
       map['start_date'] = Variable<DateTime>(startDate.value);
@@ -2883,6 +3116,8 @@ class TodosCompanion extends UpdateCompanion<Todo> {
           ..write('calendarId: $calendarId, ')
           ..write('summary: $summary, ')
           ..write('dueDate: $dueDate, ')
+          ..write('dueHasTime: $dueHasTime, ')
+          ..write('completionReversibleUntil: $completionReversibleUntil, ')
           ..write('startDate: $startDate, ')
           ..write('priority: $priority, ')
           ..write('status: $status, ')
@@ -6851,7 +7086,9 @@ typedef $$CalendarsTableCreateCompanionBuilder =
       Value<DateTime?> lastSyncedAt,
       Value<bool> isActive,
       Value<int> sortOrder,
+      Value<bool> isDefault,
       Value<String?> syncId,
+      Value<int> serverRev,
     });
 typedef $$CalendarsTableUpdateCompanionBuilder =
     CalendarsCompanion Function({
@@ -6862,7 +7099,9 @@ typedef $$CalendarsTableUpdateCompanionBuilder =
       Value<DateTime?> lastSyncedAt,
       Value<bool> isActive,
       Value<int> sortOrder,
+      Value<bool> isDefault,
       Value<String?> syncId,
+      Value<int> serverRev,
     });
 
 final class $$CalendarsTableReferences
@@ -6952,8 +7191,18 @@ class $$CalendarsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<bool> get isDefault => $composableBuilder(
+    column: $table.isDefault,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get syncId => $composableBuilder(
     column: $table.syncId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get serverRev => $composableBuilder(
+    column: $table.serverRev,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7052,8 +7301,18 @@ class $$CalendarsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isDefault => $composableBuilder(
+    column: $table.isDefault,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get syncId => $composableBuilder(
     column: $table.syncId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get serverRev => $composableBuilder(
+    column: $table.serverRev,
     builder: (column) => ColumnOrderings(column),
   );
 }
@@ -7090,8 +7349,14 @@ class $$CalendarsTableAnnotationComposer
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
 
+  GeneratedColumn<bool> get isDefault =>
+      $composableBuilder(column: $table.isDefault, builder: (column) => column);
+
   GeneratedColumn<String> get syncId =>
       $composableBuilder(column: $table.syncId, builder: (column) => column);
+
+  GeneratedColumn<int> get serverRev =>
+      $composableBuilder(column: $table.serverRev, builder: (column) => column);
 
   Expression<T> eventsRefs<T extends Object>(
     Expression<T> Function($$EventsTableAnnotationComposer a) f,
@@ -7179,7 +7444,9 @@ class $$CalendarsTableTableManager
                 Value<DateTime?> lastSyncedAt = const Value.absent(),
                 Value<bool> isActive = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
+                Value<bool> isDefault = const Value.absent(),
                 Value<String?> syncId = const Value.absent(),
+                Value<int> serverRev = const Value.absent(),
               }) => CalendarsCompanion(
                 id: id,
                 name: name,
@@ -7188,7 +7455,9 @@ class $$CalendarsTableTableManager
                 lastSyncedAt: lastSyncedAt,
                 isActive: isActive,
                 sortOrder: sortOrder,
+                isDefault: isDefault,
                 syncId: syncId,
+                serverRev: serverRev,
               ),
           createCompanionCallback:
               ({
@@ -7199,7 +7468,9 @@ class $$CalendarsTableTableManager
                 Value<DateTime?> lastSyncedAt = const Value.absent(),
                 Value<bool> isActive = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
+                Value<bool> isDefault = const Value.absent(),
                 Value<String?> syncId = const Value.absent(),
+                Value<int> serverRev = const Value.absent(),
               }) => CalendarsCompanion.insert(
                 id: id,
                 name: name,
@@ -7208,7 +7479,9 @@ class $$CalendarsTableTableManager
                 lastSyncedAt: lastSyncedAt,
                 isActive: isActive,
                 sortOrder: sortOrder,
+                isDefault: isDefault,
                 syncId: syncId,
+                serverRev: serverRev,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -7878,6 +8151,8 @@ typedef $$TodosTableCreateCompanionBuilder =
       required int calendarId,
       required String summary,
       Value<DateTime?> dueDate,
+      Value<bool?> dueHasTime,
+      Value<DateTime?> completionReversibleUntil,
       Value<DateTime?> startDate,
       Value<int> priority,
       Value<String> status,
@@ -7908,6 +8183,8 @@ typedef $$TodosTableUpdateCompanionBuilder =
       Value<int> calendarId,
       Value<String> summary,
       Value<DateTime?> dueDate,
+      Value<bool?> dueHasTime,
+      Value<DateTime?> completionReversibleUntil,
       Value<DateTime?> startDate,
       Value<int> priority,
       Value<String> status,
@@ -8014,6 +8291,16 @@ class $$TodosTableFilterComposer extends Composer<_$AppDatabase, $TodosTable> {
 
   ColumnFilters<DateTime> get dueDate => $composableBuilder(
     column: $table.dueDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get dueHasTime => $composableBuilder(
+    column: $table.dueHasTime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get completionReversibleUntil => $composableBuilder(
+    column: $table.completionReversibleUntil,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8230,6 +8517,16 @@ class $$TodosTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get dueHasTime => $composableBuilder(
+    column: $table.dueHasTime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get completionReversibleUntil => $composableBuilder(
+    column: $table.completionReversibleUntil,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get startDate => $composableBuilder(
     column: $table.startDate,
     builder: (column) => ColumnOrderings(column),
@@ -8386,6 +8683,16 @@ class $$TodosTableAnnotationComposer
 
   GeneratedColumn<DateTime> get dueDate =>
       $composableBuilder(column: $table.dueDate, builder: (column) => column);
+
+  GeneratedColumn<bool> get dueHasTime => $composableBuilder(
+    column: $table.dueHasTime,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get completionReversibleUntil => $composableBuilder(
+    column: $table.completionReversibleUntil,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get startDate =>
       $composableBuilder(column: $table.startDate, builder: (column) => column);
@@ -8588,6 +8895,9 @@ class $$TodosTableTableManager
                 Value<int> calendarId = const Value.absent(),
                 Value<String> summary = const Value.absent(),
                 Value<DateTime?> dueDate = const Value.absent(),
+                Value<bool?> dueHasTime = const Value.absent(),
+                Value<DateTime?> completionReversibleUntil =
+                    const Value.absent(),
                 Value<DateTime?> startDate = const Value.absent(),
                 Value<int> priority = const Value.absent(),
                 Value<String> status = const Value.absent(),
@@ -8616,6 +8926,8 @@ class $$TodosTableTableManager
                 calendarId: calendarId,
                 summary: summary,
                 dueDate: dueDate,
+                dueHasTime: dueHasTime,
+                completionReversibleUntil: completionReversibleUntil,
                 startDate: startDate,
                 priority: priority,
                 status: status,
@@ -8646,6 +8958,9 @@ class $$TodosTableTableManager
                 required int calendarId,
                 required String summary,
                 Value<DateTime?> dueDate = const Value.absent(),
+                Value<bool?> dueHasTime = const Value.absent(),
+                Value<DateTime?> completionReversibleUntil =
+                    const Value.absent(),
                 Value<DateTime?> startDate = const Value.absent(),
                 Value<int> priority = const Value.absent(),
                 Value<String> status = const Value.absent(),
@@ -8674,6 +8989,8 @@ class $$TodosTableTableManager
                 calendarId: calendarId,
                 summary: summary,
                 dueDate: dueDate,
+                dueHasTime: dueHasTime,
+                completionReversibleUntil: completionReversibleUntil,
                 startDate: startDate,
                 priority: priority,
                 status: status,

@@ -1,0 +1,14 @@
+{
+  "app": "DaySpark",
+  "data": {
+    "todos": [
+      { "id": "a", "title": "A", "parentId": "b", "cal": "c1", "tags": [] },
+      { "id": "b", "title": "B", "parentId": "a", "cal": "c1", "tags": [] }
+    ],
+    "events": [],
+    "calendars": [{ "id": "c1", "name": "C1", "color": "#5F7183", "dcolor": "#5F7183" }],
+    "tags": [],
+    "trash": [],
+    "defaultCal": "c1"
+  }
+}

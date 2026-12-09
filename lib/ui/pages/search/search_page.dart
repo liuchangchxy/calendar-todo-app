@@ -17,13 +17,20 @@ import 'package:dayspark/domain/models/calendar_event_adapter.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/search_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
+import 'package:dayspark/domain/providers/calendar_view_provider.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/ds.dart';
+import 'package:dayspark/ui/pages/todo/a2_composer.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'package:dayspark/ui/widgets/todo/todo_list_tile.dart';
 
 class SearchPage extends ConsumerStatefulWidget {
-  const SearchPage({super.key});
+  const SearchPage({super.key, this.initialQuery});
+
+  /// A query handed in by the route. Landed from a link or a reopened overlay,
+  /// it is already a real answer request, not a draft, so it is applied at
+  /// once rather than debounced again.
+  final String? initialQuery;
 
   @override
   ConsumerState<SearchPage> createState() => _SearchPageState();
@@ -33,12 +40,25 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
   String _query = '';
-  int _eventPage = 1;
-  int _todoPage = 1;
   int _selected = 0;
   Timer? _debounceTimer;
 
   SearchResults? _shown;
+
+  /// A stable empty answer, so an empty query does not allocate a new value on
+  /// every build and re-trigger the post-frame `_shown` update forever.
+  static final AsyncValue<SearchResults> _emptyResults =
+      AsyncValue<SearchResults>.data(SearchResults([], []));
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialQuery?.trim() ?? '';
+    if (initial.isNotEmpty) {
+      _query = initial;
+      _searchController.text = initial;
+    }
+  }
 
   @override
   void dispose() {
@@ -51,24 +71,16 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Future<void> _openDetail(String path, Object extra) async {
     await context.push(path, extra: extra);
     if (!mounted || _query.isEmpty) return;
-    ref.invalidate(searchResultsProvider(_query));
-    ref.invalidate(
-      pagedSearchResultsProvider(
-        SearchQueryState(
-          query: _query,
-          eventPage: _eventPage,
-          todoPage: _todoPage,
-        ),
-      ),
-    );
+    // §14.5: an edit made in Detail must show up in the answer the user
+    // returns to. Refresh the rows this session already loaded in place
+    // instead of invalidating the query and collapsing back to page 1.
+    await ref.read(searchSessionProvider(_query).notifier).refreshLoaded();
   }
 
   void _submitSearch(String query) {
     _debounceTimer?.cancel();
     setState(() {
       _query = query.trim();
-      _eventPage = 1;
-      _todoPage = 1;
       _selected = 0;
     });
   }
@@ -88,8 +100,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _searchController.clear();
     setState(() {
       _query = '';
-      _eventPage = 1;
-      _todoPage = 1;
       _selected = 0;
       _shown = null;
     });
@@ -106,10 +116,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   void _openHit(_SearchHit hit) {
     switch (hit.kind) {
       case _SearchHitKind.event:
-        _openDetail(
-          '/event/detail',
-          CalendaEventAdapter.fromDrift(hit.event!),
-        );
+        _openDetail('/event/detail', CalendaEventAdapter.fromDrift(hit.event!));
       case _SearchHitKind.todo:
         _openDetail('/todo/detail', hit.todo!);
     }
@@ -121,6 +128,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final hits = _hits(results);
     if (hits.isEmpty) return;
     _openHit(hits[_selected.clamp(0, hits.length - 1)]);
+  }
+
+  /// §14.5: carry the typed title only. The draft starts on the Browse Date
+  /// with no Due and no Allocation, because the search result was never a
+  /// source of schedule.
+  void _createFromQuery(ComposerKind kind) {
+    final title = _query.trim();
+    showA2Composer(
+      context,
+      contextDate: ref.read(viewedDateProvider),
+      initialSummary: title.isEmpty ? null : title,
+      initialKind: kind,
+    );
   }
 
   void _close() {
@@ -141,12 +161,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final desktop = isWorkspaceLayout(context);
-    final queryState = SearchQueryState(
-      query: _query,
-      eventPage: _eventPage,
-      todoPage: _todoPage,
-    );
-    final resultsAsync = ref.watch(pagedSearchResultsProvider(queryState));
+    final resultsAsync = _query.isEmpty
+        ? _emptyResults
+        : ref.watch(searchSessionProvider(_query));
     final loading = resultsAsync.isLoading;
     final fresh = resultsAsync.valueOrNull;
     // Keep the previous answer readable while the next query loads, but never
@@ -166,7 +183,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     Widget resultBody({required bool shrinkWrap}) => _query.isEmpty
         ? _suggestions(context, ref, l, desktop, shrinkWrap: shrinkWrap)
         : resultsAsync.hasError && results == null
-        ? _failure(context, l, queryState)
+        ? _failure(context, l, _query)
         : _results(
             context,
             ref,
@@ -205,9 +222,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   color: context.ds.surface,
                   borderRadius: BorderRadius.circular(AppRadii.xl),
                   border: Border.all(color: context.ds.line),
-                  boxShadow: AppShadows.two(
-                    Theme.of(context).brightness,
-                  ),
+                  boxShadow: AppShadows.two(Theme.of(context).brightness),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Material(
@@ -307,11 +322,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             height: 44,
             child: IconButton(
               padding: EdgeInsets.zero,
-              icon: Icon(
-                CupertinoIcons.back,
-                size: 20,
-                color: ds.ink2,
-              ),
+              icon: Icon(CupertinoIcons.back, size: 20, color: ds.ink2),
               onPressed: _close,
             ),
           ),
@@ -324,11 +335,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               height: 44,
               child: IconButton(
                 padding: EdgeInsets.zero,
-                icon: Icon(
-                  CupertinoIcons.clear,
-                  size: 14,
-                  color: ds.faint,
-                ),
+                icon: Icon(CupertinoIcons.clear, size: 14, color: ds.faint),
                 onPressed: _clear,
               ),
             )
@@ -360,10 +367,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
         contentPadding: EdgeInsets.zero,
-        hintStyle: AppTypography.body.copyWith(
-          color: ds.faint,
-          fontSize: size,
-        ),
+        hintStyle: AppTypography.body.copyWith(color: ds.faint, fontSize: size),
       ),
       textInputAction: TextInputAction.search,
       onSubmitted: _handleSubmitted,
@@ -374,14 +378,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         }
         setState(() {});
         _debounceTimer?.cancel();
-        _debounceTimer = Timer(const Duration(milliseconds: 300), () {
+        // §14.4: a single ~150ms debounce layer; results should visibly
+        // change well inside 200ms of the user stopping.
+        _debounceTimer = Timer(kSearchDebounce, () {
           if (!mounted) return;
           final text = _searchController.text.trim();
           if (text.isNotEmpty) {
             setState(() {
               _query = text;
-              _eventPage = 1;
-              _todoPage = 1;
               _selected = 0;
             });
           }
@@ -406,20 +410,13 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           const Spacer(),
           const DsKeyCap('esc'),
           const SizedBox(width: AppSpacing.s1),
-          Text(
-            l.close,
-            style: AppTypography.small.copyWith(color: ds.ink3),
-          ),
+          Text(l.close, style: AppTypography.small.copyWith(color: ds.ink3)),
         ],
       ),
     );
   }
 
-  Widget _failure(
-    BuildContext context,
-    AppLocalizations l,
-    SearchQueryState q,
-  ) {
+  Widget _failure(BuildContext context, AppLocalizations l, String query) {
     final ds = context.ds;
     return Center(
       child: Container(
@@ -451,7 +448,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               label: l.retry,
               tone: DsButtonTone.secondary,
               small: true,
-              onPressed: () => ref.invalidate(pagedSearchResultsProvider(q)),
+              onPressed: () => ref.invalidate(searchSessionProvider(query)),
             ),
           ],
         ),
@@ -474,83 +471,127 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       return const Center(child: CircularProgressIndicator());
     }
     if (results.isEmpty) {
+      // §14.5: a miss offers the same thing the query was about — a new task
+      // or event carrying the typed title, never a copy of a nearby row.
       return DsEmpty(
+        key: const ValueKey('search-empty'),
         icon: CupertinoIcons.search,
         title: l.noResults,
         message: l.searchEmptyHint,
+        action: Wrap(
+          spacing: AppSpacing.s2,
+          alignment: WrapAlignment.center,
+          children: [
+            DsButton(
+              key: const ValueKey('search-create-todo'),
+              label: l.newTodo,
+              tone: DsButtonTone.secondary,
+              small: true,
+              icon: CupertinoIcons.add,
+              onPressed: () => _createFromQuery(ComposerKind.todo),
+            ),
+            DsButton(
+              key: const ValueKey('search-create-event'),
+              label: l.newEvent,
+              tone: DsButtonTone.secondary,
+              small: true,
+              icon: CupertinoIcons.add,
+              onPressed: () => _createFromQuery(ComposerKind.event),
+            ),
+          ],
+        ),
       );
     }
     final calendars = ref.watch(calendarsProvider).valueOrNull ?? const [];
     final horizontal = desktop ? 18.0 : AppSpacing.s4;
     var index = 0;
-    return ListView(
-      key: const PageStorageKey('search-results'),
-      shrinkWrap: shrinkWrap,
-      padding: EdgeInsets.only(
-        top: desktop ? 6 : 4,
-        bottom: AppSpacing.s6,
+    // §14.5: returning from Detail keeps the query (the controller and _query
+    // survive), and PageStorage keeps the scroll offset and selection for this
+    // surface. The key is the query so a genuinely new answer starts at the
+    // top instead of inheriting an offset that no longer means anything.
+    // §14.4: the next page starts when the answer is nearly scrolled out,
+    // not on a timer and not on every frame — the listener only reacts to
+    // the user moving the list.
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (notification.metrics.extentAfter < 240) {
+          _loadMoreFromScroll(results, loading);
+        }
+        return false;
+      },
+      child: ListView(
+        key: PageStorageKey('search-results-${results.query}'),
+        shrinkWrap: shrinkWrap,
+        padding: EdgeInsets.only(top: desktop ? 6 : 4, bottom: AppSpacing.s6),
+        children: [
+          if (results.events.isNotEmpty) ...[
+            _groupHeader(context, l.events, results.events.length, desktop),
+            for (final event in results.events)
+              _eventRow(
+                context,
+                l,
+                event,
+                calendars,
+                selected == index,
+                desktop,
+                horizontal,
+                index: index++,
+                hits: hits,
+              ),
+            if (results.hasMoreEvents)
+              _loadMore(l, _loadNext, desktop, loading || results.loadingMore),
+          ],
+          if (results.todos.isNotEmpty) ...[
+            _groupHeader(
+              context,
+              l.todos,
+              results.todos.length,
+              desktop,
+              topGap: results.events.isNotEmpty,
+            ),
+            for (final todo in results.todos)
+              _todoRow(
+                context,
+                todo,
+                selected == index,
+                desktop,
+                horizontal,
+                index: index++,
+                () {
+                  final all = _shown == null
+                      ? const <_SearchHit>[]
+                      : _hits(_shown!);
+                  final at = all.indexWhere((hit) => identical(hit.todo, todo));
+                  if (at >= 0 && at != _selected) {
+                    setState(() => _selected = at);
+                  }
+                },
+              ),
+            if (results.hasMoreTodos)
+              _loadMore(l, _loadNext, desktop, loading || results.loadingMore),
+          ],
+        ],
       ),
-      children: [
-        if (results.events.isNotEmpty) ...[
-          _groupHeader(
-            context,
-            l.events,
-            results.events.length,
-            desktop,
-          ),
-          for (final event in results.events)
-            _eventRow(
-              context,
-              l,
-              event,
-              calendars,
-              selected == index++,
-              desktop,
-              horizontal,
-            ),
-          if (results.hasMoreEvents)
-            _loadMore(l, () {
-              setState(() {
-                _eventPage++;
-                _selected = 0;
-              });
-            }, desktop, loading),
-        ],
-        if (results.todos.isNotEmpty) ...[
-          _groupHeader(
-            context,
-            l.todos,
-            results.todos.length,
-            desktop,
-            topGap: results.events.isNotEmpty,
-          ),
-          for (final todo in results.todos)
-            _todoRow(
-              context,
-              todo,
-              selected == index++,
-              desktop,
-              horizontal,
-              () {
-                final all = _shown == null
-                    ? const <_SearchHit>[]
-                    : _hits(_shown!);
-                final at = all.indexWhere((hit) => identical(hit.todo, todo));
-                if (at >= 0 && at != _selected) {
-                  setState(() => _selected = at);
-                }
-              },
-            ),
-          if (results.hasMoreTodos)
-            _loadMore(l, () {
-              setState(() {
-                _todoPage++;
-                _selected = 0;
-              });
-            }, desktop, loading),
-        ],
-      ],
     );
+  }
+
+  /// Appends the next page of both groups. The session asks the database for
+  /// the offset it has not read yet (§14.4), and guards repeat triggers while
+  /// that page is in flight.
+  void _loadNext() {
+    if (_query.isEmpty) return;
+    setState(() => _selected = 0);
+    unawaited(ref.read(searchSessionProvider(_query).notifier).loadMore());
+  }
+
+  /// Extends whichever groups still have rows beyond the current page.
+  ///
+  /// Guarded by [loading]: overwriting state while the current page is being
+  /// read would either re-append the same rows or start a second request for
+  /// a page already in flight.
+  void _loadMoreFromScroll(SearchResults results, bool loading) {
+    if (loading || results.loadingMore || !results.hasMore) return;
+    unawaited(ref.read(searchSessionProvider(_query).notifier).loadMore());
   }
 
   Widget _groupHeader(
@@ -589,10 +630,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           const Spacer(),
           Text(
             '$count',
-            style: AppTypography.small.copyWith(
-              color: ds.faint,
-              fontSize: 11,
-            ),
+            style: AppTypography.small.copyWith(color: ds.faint, fontSize: 11),
           ),
         ],
       ),
@@ -606,8 +644,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     List<Calendar> calendars,
     bool selected,
     bool desktop,
-    double horizontal,
-  ) {
+    double horizontal, {
+    required int index,
+    required List<_SearchHit> hits,
+  }) {
     final ds = context.ds;
     final calendar = calendars
         .where((c) => c.id == event.calendarId)
@@ -616,11 +656,15 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         ? ds.faint
         : ColorUtils.parseHex(calendar.color);
     return _SearchRowFrame(
+      key: ValueKey('search-event-${event.id}'),
+      index: index,
       selected: selected,
       height: desktop ? 52 : 56,
       onTap: () => _openHit(_SearchHit.event(event)),
       onHover: () {
-        final hits = _shown == null ? const <_SearchHit>[] : _hits(_shown!);
+        // The hit list belongs to the answer being shown; an event id also
+        // appears in the tag/calendar tiers, so the position comes from the
+        // caller's list, which is the same order the rows were laid out in.
         final at = hits.indexWhere((hit) => identical(hit.event, event));
         if (at >= 0 && at != _selected) {
           setState(() => _selected = at);
@@ -663,9 +707,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     bool selected,
     bool desktop,
     double horizontal,
-    VoidCallback onHover,
-  ) {
+    VoidCallback onHover, {
+    required int index,
+  }) {
     return _SearchRowFrame(
+      key: ValueKey('search-todo-${todo.id}'),
+      index: index,
       selected: selected,
       height: desktop ? 52 : 56,
       horizontal: 0,
@@ -725,12 +772,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     }
     return ListView(
       shrinkWrap: shrinkWrap,
-      padding: EdgeInsets.only(
-        top: desktop ? 6 : 4,
-        bottom: AppSpacing.s6,
-      ),
+      padding: EdgeInsets.only(top: desktop ? 6 : 4, bottom: AppSpacing.s6),
       children: [
-        _groupHeader(context, l.searchSuggestions, inbox.take(5).length, desktop),
+        _groupHeader(
+          context,
+          l.searchSuggestions,
+          inbox.take(5).length,
+          desktop,
+        ),
         for (final todo in inbox.take(5))
           Padding(
             padding: EdgeInsets.symmetric(horizontal: desktop ? 6 : 0),
@@ -773,9 +822,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
 class _SearchRowFrame extends StatelessWidget {
   const _SearchRowFrame({
+    super.key,
     required this.selected,
     required this.height,
     required this.child,
+    required this.index,
     this.onTap,
     this.onHover,
     this.horizontal = 18,
@@ -784,6 +835,12 @@ class _SearchRowFrame extends StatelessWidget {
   final bool selected;
   final double height;
   final Widget child;
+
+  /// Position among this answer's hits, 0-based.
+  ///
+  /// §14.4: the next page is loaded when a row near the end becomes
+  /// visible, without a measurement pass on every frame.
+  final int index;
   final VoidCallback? onTap;
   final VoidCallback? onHover;
   final double horizontal;
@@ -818,13 +875,9 @@ class _SearchRowFrame extends StatelessWidget {
 }
 
 class _SearchHit {
-  const _SearchHit.event(this.event)
-    : kind = _SearchHitKind.event,
-      todo = null;
+  const _SearchHit.event(this.event) : kind = _SearchHitKind.event, todo = null;
 
-  const _SearchHit.todo(this.todo)
-    : kind = _SearchHitKind.todo,
-      event = null;
+  const _SearchHit.todo(this.todo) : kind = _SearchHitKind.todo, event = null;
 
   final _SearchHitKind kind;
   final Event? event;

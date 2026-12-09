@@ -1,0 +1,58 @@
+PASS U43 a blank plan time keeps the review open and writes nothing {"open":true,"err":"计划时间不能为空；请填写如「2026-12-01 09:00–10:00」。","allocs":0}
+PASS U43 a valid plan time applies normally {"open":false,"allocs":1}
+PASS U44 start later than the visible end is rejected, not silently rewritten {"before":0,"after":0,"open":true,"err":"结束需要晚于开始。"}
+PASS U44 a corrected valid range is accepted and saved exactly {"open":false,"start":"2026-12-01T18:00","end":"2026-12-01T19:00"}
+PASS U45 missed instances are selectable in the AI review {"opened":true,"missedIn":true,"listed":["2026-11-09","2026-11-16","2026-11-23"],"missed":["2026-11-23","2026-11-16","2026-11-09"],"pageRows":12,"rows":["2026-11-09","2026-11-16","2026-11-23","2026-11-30","2026-12-07","2026-12-14","2026-12-21","2026-12-28","2027-01-04","2027-01-11","2027-01-18","2027-01-25"]}
+PASS U45 a real instance beyond 120 days is selectable {"far":"2027-06-18","opened":true,"inList":true,"n":12}
+PASS U46 AI undo is refused after the created todo was edited {"clicked":true,"still":true,"msg":"这次提案创建的内容之后已有后续内容或修改（如子任务、计划）；撤销会覆盖新工作，因此不再可用"}
+PASS U47 a failed AI write keeps the edited review card open and writes nothing {"open":true,"field":true,"before":1,"after":1,"msg":"本地存储写入失败：本次提案没有应用（1 项已回滚）。请检查浏览器存储权限后重试。"}
+PASS U47 the kept card can be retried directly {"retried":true,"open":false,"allocs":2}
+PASS U58 a refused final commit returns false and leaves memory/disk/log unchanged {"res":false,"mem":0,"disk":0,"logBefore":4,"logAfter":4}
+PASS U76 partial success records applied/failed/skipped per item {"res":true,"status":["applied","failed","skipped"],"diskStatus":["applied","failed","skipped"],"applied":true,"created":true,"skipped":false}
+PASS U75 the proposal record and its objects are in the same committed payload {"res":true,"status":["applied","failed","skipped"],"diskStatus":["applied","failed","skipped"],"applied":true,"created":true,"skipped":false}
+PASS U78 composing Enter does not generate; committed Enter does {"composingOpen":false,"committedOpen":true}
+PASS U79 AI undo refuses partial persistence and keeps the proposal intact {"clicked":true,"still":true,"msg":"本地存储写入失败：本次撤销没有生效，提案内容与记录保持原样"}
+PASS U53 AI config is persisted; a failed save is reported {"saved":"u53-model","failMsg":"本地存储写入失败：配置只在本次页面有效"}
+PASS U49 typing mid-title keeps the same input, caret and selection {"same":true,"caret":2,"sug":true,"value":"明天写论文"}
+PASS U50 the composer input is stable during composition and IME Enter does not submit {"same":true,"openAfter":true,"objs":0}
+PASS U51 the plan picker does not copy the deadline time or date {"start":"","chip":"12 月 3 日 · 周四","browse":"12 月 3 日"}
+PASS U77 composing Esc does not close the dialog; normal Esc does {"composing":true,"after":false}
+PASS U83 undo of enabling repeat restores the plain todo and its plans {"on":{"repeat":true,"occ":true},"clicked":true,"repeat":false,"occ":true,"archived":true}
+PASS U84/R8-A an edited rule keeps every remaining plan on a real instance {"rule":"monthly","ask":true,"askNamed":true,"allocs":1,"bad":0,"unowned":0}
+PASS U85 an emptied event title is restored, never stored empty {"model":"U85日程","shown":"U85日程","disk":"U85日程"}
+PASS U86 repeat off clears occStart/EXDATE; re-enabling anchors on the current start {"off":{"repeat":null,"exdates":0},"on":{"repeat":true,"occStart":"2026-11-30","exdates":0},"today":"2026-11-30"}
+PASS U87 composing Enter creates no subtask; normal Enter creates exactly one {"during":0,"after":1}
+PASS U80 desktop→mobile→desktop keeps every detail level {"mobile":{"ds":["u80a","u80b","u80c"],"tab":"today"},"back":{"id":"u80c","trail":["u80a","u80b"],"stack":0}}
+PASS U81 every public plan writer refuses a failed write and rolls memory back {"add":true,"upd":true,"del":true,"rest":true,"n":1,"kept":"11:00"}
+PASS U82 each occurrence row shows only its own plan (desktop and mobile) {"r1a":true,"r1b":true,"r2a":true,"r2b":true,"m1a":true,"m1b":true,"m2a":true,"m2b":true}
+PASS U105 a failed cancel-completion keeps both plain and occurrence done states {"r1":false,"plainDone":true,"r2":false,"occDone":true}
+PASS U106 an old completion Undo cannot resurrect plans after a later arrange {"before":1,"after":1,"ids":["a-mx3by5qi-z"],"msg":"撤销没有执行：完成之后又有新的计划安排；撤销会恢复过期计划，因此不再可用。当前状态保持不变"}
+PASS U107 one arrange operation makes exactly one storage commit {"writes":1,"n":1}
+PASS U88 deleting a middle calendar trashes its cross-calendar subtree, and Undo restores the chain {"setup":{"ready":true},"done":{"live":["u88t1"],"bad":0,"clicked":true,"live2":["u88t1","u88t2","u88t3"],"chain":true,"cals":true}}
+PASS U89 calendar-delete Undo does not overwrite a later calendar change {"setup":{"dialog":true},"done":{"moved":"u89b","clicked":true,"now":"u89c","restored":true}}
+PASS U90 tag Undo re-links the restored live object, not a stale trash copy {"stripped":true,"beforeUndo":true,"clicked":true,"live":true,"tagged":true}
+PASS U91 “restore as independent” survives a missing calendar and clears parentId {"first":true,"second":true,"live":true,"cal":"personal","calOk":true}
+PASS U92 restoring a parent cannot be undone over a child added later {"clicked":true,"parent":true,"kid":true,"msg":"恢复后已经新增了子任务「U92新子任务」；先处理它，再撤销这次恢复"}
+PASS U108 undoing an earlier child deletion is refused once the parent is gone {"clicked":true,"childLive":false,"msg":"父任务也已被删除；先恢复父任务，再恢复这个子任务"}
+PASS U109 restoring an event after its calendar was deleted uses a real calendar {"clicked":true,"live":true,"cal":"personal","calOk":true}
+PASS U52 list preferences hide/show calendar and deadline in both list views and persist {"meta":false,"due":false,"rowCal":false,"rowDue":false,"mCal":false,"mDue":false,"backCal":true,"backDue":true}
+PASS U56 a cross-midnight plan is judged on today’s segment and rolls over at its real end {"eMin":63,"renders":1,"view":"today","aux":null,"overlay":null,"detail":null,"composer":null,"search":false,"active":"BODY"}
+PASS U57 midnight rollover defers the repaint while an edit is open, then refreshes {"kept":{"same":true,"value":"未提交编辑","model":"U57原文","pending":true},"cleared":true}
+PASS U98 ordinal BYDAY is visibly unsupported; plain BYDAY still parses {"bad":["BYDAY=1MO"],"good":[1,3]}
+PASS U100 an absolute reminder round-trips as the same real moment (true UTC) {"tr":"TRIGGER;VALUE=DATE-TIME:20261202T003000Z","at":"2026-12-02T08:30"}
+PASS U99 a UTC series shifts its EXDATEs with the same offset {"imp":{"preview":{"text":"导入 ICSu99.ics1 个对象导入到日历个人默认工作家事健康生活学习预览1日程0待办0重复0失败/跳过取消导入 1 个","ok":true},"result":"导入完成u99.ics1 个对象1已导入0跳过重复0失败全部可处理对象都已导入，没有失败项。重复判定按稳定 UID；同一文件再次导入不会生成第二份。完成"},"obj":{"start":"2026-12-03T00:00","occ":"2026-12-03","ex":["2026-12-10"],"uid":true}}
+PASS U103 imported UIDs are committed with the objects {"start":"2026-12-03T00:00","occ":"2026-12-03","ex":["2026-12-10"],"uid":true}
+PASS U101 a repeating todo reminder imports against DTSTART, not DUE {"imp":{"preview":{"text":"导入 ICSu101.ics2 个对象导入到日历个人默认工作家事健康生活学习预览0日程2待办0重复0失败/跳过取消导入 2 个","ok":true},"result":"导入完成u101.ics2 个对象2已导入0跳过重复0失败全部可处理对象都已导入，没有失败项。重复判定按稳定 UID；同一文件再次导入不会生成第二份。完成"},"obj":{"a":{"occ":"2026-12-01","due":{"hasTime":true,"date":"2026-12-05","time":"18:00"},"rem":"2026-12-01T08:00"},"b":{"occ":"2026-12-02","due":{"hasTime":true,"date":"2026-12-06","time":"02:00"},"rem":"2026-12-02T08:00"}}}
+PASS U104 a UTC DTSTART anchors the series and reminder on its converted local date {"occ":"2026-12-02","due":{"hasTime":true,"date":"2026-12-06","time":"02:00"},"rem":"2026-12-02T08:00"}
+PASS U102 a 23:30 event without DTEND ends on the real next day, never 24:00 {"imp":{"preview":{"text":"导入 ICSu102.ics1 个对象导入到日历个人默认工作家事健康生活学习预览1日程0待办0重复0失败/跳过取消导入 1 个","ok":true},"result":"导入完成u102.ics1 个对象1已导入0跳过重复0失败全部可处理对象都已导入，没有失败项。重复判定按稳定 UID；同一文件再次导入不会生成第二份。完成"},"obj":{"start":"2026-12-10T23:30","end":"2026-12-11T00:30"}}
+PASS U97 a live draft is repaired after a dataset swap {"ok":true,"cal":"personal","calOk":true,"tags":[]}
+PASS U93 a backup with non-array fields is rejected cleanly and changes nothing {"dlg":{"text":"备份无法恢复这个文件不是完整的 R9.1 备份。当前数据没有被修改。问题1todos 不是数组关闭","ok":true},"unchanged":true}
+PASS U94 a self-parent is rejected before persistence {"dlg":{"text":"备份无法恢复这个文件不是完整的 R9.1 备份。当前数据没有被修改。问题1子任务「自引用」的父子关系存在循环关闭","ok":true},"unchanged":true}
+PASS U94 an A→B→A cycle is rejected before persistence {"dlg":{"text":"备份无法恢复这个文件不是完整的 R9.1 备份。当前数据没有被修改。问题2子任务「A」的父子关系存在循环子任务「B」的父子关系存在循环关闭","ok":true},"unchanged":true}
+PASS U96 the stored dataset is exactly the normalized live dataset {"ok":true,"same":true,"restored":true}
+PASS U95 a refused restore-undo reports failure and keeps the restored dataset {"clicked":true,"stillRestored":true,"msg":"撤销写入失败：数据仍保持恢复后的版本，本地存储未更新"}
+PASS U54 logout state is persisted and survives reload {"prefs":{"loggedIn":false,"sync":"offline"},"afterRefresh":{"loggedIn":false,"sync":"offline"}}
+PASS U55 login reads the edited server address, shows it and persists login without the password {"shown":true,"saved":{"loggedIn":true,"server":"https://u55.example","email":"u55@example.com","pw":""}}
+PASS U54 login state survives reload {"loggedIn":true,"email":"u55@example.com","server":"https://u55.example"}
+ERRORS []
+SUMMARY {"pass":56,"fail":0}

@@ -101,7 +101,9 @@ void main() {
     // picker; without the strip a distant day was arrow taps only.
     expect(find.byKey(const ValueKey('todos-date-strip')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('todos-date-strip')));
+    // §5.2: tapping a day only moves the selection; the way to a distant date
+    // is the calendar button at the end of the window.
+    await tester.tap(find.byKey(const ValueKey('todos-date-strip-picker')));
     await _settle(tester);
 
     // A window gets the same grid in a centred card, not a sheet from an edge.
@@ -153,9 +155,9 @@ void main() {
     // The shortcut is the point: no picker on the way back.
     expect(find.text('Month'), findsNothing);
 
-    // Browsing today, the strip is the only entry, and it opens the picker.
+    // Browsing today, the shortcut is gone and the calendar button remains.
     expect(find.byKey(const ValueKey('todos-date-strip-today')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('todos-date-strip')));
+    await tester.tap(find.byKey(const ValueKey('todos-date-strip-picker')));
     await _settle(tester);
     expect(find.text('Month'), findsOneWidget);
 
@@ -178,7 +180,7 @@ void main() {
     await _settle(tester);
 
     // The title says which view is open and the chevron says it can change.
-    expect(find.text('All Tasks'), findsWidgets);
+    expect(find.text('All'), findsWidgets);
     expect(find.byIcon(CupertinoIcons.chevron_down), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('todos-mode-switch')));
@@ -186,7 +188,7 @@ void main() {
 
     expect(find.byType(DsDialog), findsOneWidget);
     expect(find.byType(BottomSheet), findsNothing);
-    await tester.tap(find.text('By date').last);
+    await tester.tap(find.text('Due').last);
     await _settle(tester);
 
     final container = ProviderScope.containerOf(

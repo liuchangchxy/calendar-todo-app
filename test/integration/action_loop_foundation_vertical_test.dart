@@ -282,7 +282,7 @@ void main() {
           container: container,
           child: A2TodayPage(
             now: slotStart,
-            onOpenTodo: (todo) => opened = todo,
+            onOpenTodo: (todo, _) => opened = todo,
             onOpenEvent: (_) {},
             onToggleTodo: (_, __, ___) async => true,
             onOpenUnplanned: () {},
@@ -294,12 +294,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
 
-      // The allocation is drawn as exactly one titled block on the timeline.
-      expect(find.text('Ship Action Loop Foundation'), findsOneWidget);
+      // The allocation starts at the page clock: the Now card names it and
+      // the schedule draws the block itself. Both route to the todo.
+      expect(find.text('Ship Action Loop Foundation'), findsNWidgets(2));
 
-      // Tapping the block routes to the todo's detail, exactly as the page's
-      // onTodoTap wiring does.
-      await tester.tap(find.text('Ship Action Loop Foundation'));
+      await tester.tap(find.text('Ship Action Loop Foundation').first);
       await tester.pumpAndSettle();
       expect(opened?.id, todoId);
 

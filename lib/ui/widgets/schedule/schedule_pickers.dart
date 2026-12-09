@@ -86,12 +86,19 @@ String formatMoment(BuildContext context, DateTime value) {
 }
 
 /// A deadline that may be date-only reads without a meaningless `00:00`.
-String formatDeadline(BuildContext context, DateTime value) {
+///
+/// [hasClock] is the row's explicit `dueHasTime`; passing null keeps the legacy
+/// midnight test for callers that only have a bare DateTime.
+String formatDeadline(
+  BuildContext context,
+  DateTime value, {
+  bool? hasClock,
+}) {
   final l = AppLocalizations.of(context)!;
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(value.year, value.month, value.day);
-  final dateOnly = value.hour == 0 && value.minute == 0;
+  final dateOnly = !(hasClock ?? (value.hour != 0 || value.minute != 0));
   final dayLabel = day == today
       ? l.today
       : day == today.add(const Duration(days: 1))

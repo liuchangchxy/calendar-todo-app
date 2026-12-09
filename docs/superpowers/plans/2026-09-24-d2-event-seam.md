@@ -1,3 +1,5 @@
+> 历史资料：内容中的旧冻结规则、视觉方向、阶段和执行要求已被替代；现行入口为仓库根目录的 `docs/START_HERE.md`。
+
 # 债务2 — 统一事件缝（post-commit 领域事件 record-applied / record-removed）
 
 > 来源：`docs/START_HERE.md` 队列第 1 项（= §3 A 的 D2，2026-09-24 架构评审产出）。评审原文明细未入库；下面的事实全部**从代码重建并逐条核验**（含 drift 2.31.0 源码级核实）。

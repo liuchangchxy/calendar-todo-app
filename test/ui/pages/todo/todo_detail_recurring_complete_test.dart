@@ -158,7 +158,11 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('14:00–15:00'));
     await _settle(tester);
-    await tester.tap(find.byType(FilledButton));
+    // R9.1's desktop composer is a 680px draft card whose action is a custom
+    // button; the scheduling verb names the slot it will write.
+    await tester.tap(
+      find.text('Plan to ${DateTime.now().month}/${DateTime.now().day} 14:00–15:00'),
+    );
     await _settle(tester);
 
     expect(

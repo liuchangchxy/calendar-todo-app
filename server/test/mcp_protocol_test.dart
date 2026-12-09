@@ -12,6 +12,8 @@ const Set<String> frozenTools = {
   'get_task',
   'list_task_occurrences',
   'list_task_allocations',
+  'list_tags',
+  'list_calendars',
   'schedule_task',
   'reschedule_task_allocation',
   'cancel_task_allocation',
@@ -37,6 +39,8 @@ const Set<String> readOnlyTools = {
   'get_task',
   'list_task_occurrences',
   'list_task_allocations',
+  'list_tags',
+  'list_calendars',
   'search',
   'find_free_time',
   'list_trash',
@@ -78,10 +82,12 @@ Future<Map<String, dynamic>> _json(Response response) async {
 }
 
 Future<Map<String, String>> _register(AppServer app, String email) async {
-  final response = await _request(app.handler, 'POST', '/auth/register', body: {
-    'email': email,
-    'password': 'password123',
-  });
+  final response = await _request(
+    app.handler,
+    'POST',
+    '/auth/register',
+    body: {'email': email, 'password': 'password123'},
+  );
   expect(response.statusCode, 201, reason: 'register must succeed');
   final body = await _json(response);
   return {
@@ -130,46 +136,53 @@ void main() {
     await app.close();
   });
 
-  test('initialize roundtrip echoes a supported protocol version and serverInfo',
-      () async {
-    final body = await _rpc(
-      app,
-      token,
-      'initialize',
-      params: {
-        'protocolVersion': '2025-03-26',
-        'capabilities': <String, Object?>{},
-        'clientInfo': {'name': 'test-client', 'version': '1.0'},
-      },
-    );
-    final result = body['result'] as Map<String, dynamic>;
-    expect(result['protocolVersion'], '2025-03-26');
-    // Reference the constant, not a literal: the value is pinned against
-    // pubspec.yaml by tool/check_version_consistency.sh, so a literal here
-    // would just re-assert the drift.
-    expect(result['serverInfo'], {'name': 'dayspark', 'version': mcpServerVersion});
-    final capabilities = result['capabilities'] as Map<String, dynamic>;
-    expect((capabilities['tools'] as Map)['listChanged'], false);
-    expect((capabilities['resources'] as Map)['listChanged'], false);
-    expect(body['id'], 1);
-    expect(body['jsonrpc'], '2.0');
-  });
+  test(
+    'initialize roundtrip echoes a supported protocol version and serverInfo',
+    () async {
+      final body = await _rpc(
+        app,
+        token,
+        'initialize',
+        params: {
+          'protocolVersion': '2025-03-26',
+          'capabilities': <String, Object?>{},
+          'clientInfo': {'name': 'test-client', 'version': '1.0'},
+        },
+      );
+      final result = body['result'] as Map<String, dynamic>;
+      expect(result['protocolVersion'], '2025-03-26');
+      // Reference the constant, not a literal: the value is pinned against
+      // pubspec.yaml by tool/check_version_consistency.sh, so a literal here
+      // would just re-assert the drift.
+      expect(result['serverInfo'], {
+        'name': 'dayspark',
+        'version': mcpServerVersion,
+      });
+      final capabilities = result['capabilities'] as Map<String, dynamic>;
+      expect((capabilities['tools'] as Map)['listChanged'], false);
+      expect((capabilities['resources'] as Map)['listChanged'], false);
+      expect(body['id'], 1);
+      expect(body['jsonrpc'], '2.0');
+    },
+  );
 
-  test('initialize falls back to the latest version for an unknown client version',
-      () async {
-    final body = await _rpc(
-      app,
-      token,
-      'initialize',
-      params: {
-        'protocolVersion': '1999-01-01',
-        'capabilities': <String, Object?>{},
-        'clientInfo': {'name': 'old-client', 'version': '0.1'},
-      },
-    );
-    final result = body['result'] as Map<String, dynamic>;
-    expect(result['protocolVersion'], '2025-06-18');
-  });
+  test(
+    'initialize falls back to the latest version for an unknown client version',
+    () async {
+      final body = await _rpc(
+        app,
+        token,
+        'initialize',
+        params: {
+          'protocolVersion': '1999-01-01',
+          'capabilities': <String, Object?>{},
+          'clientInfo': {'name': 'old-client', 'version': '0.1'},
+        },
+      );
+      final result = body['result'] as Map<String, dynamic>;
+      expect(result['protocolVersion'], '2025-06-18');
+    },
+  );
 
   test('ping returns an empty result', () async {
     final body = await _rpc(app, token, 'ping');
@@ -198,104 +211,122 @@ void main() {
   });
 
   test(
-      'unauthenticated /mcp returns 401 with WWW-Authenticate pointing at the OAuth resource metadata',
-      () async {
-    final response = await _request(
-      app.handler,
-      'POST',
-      '/mcp',
-      body: {
-        'jsonrpc': '2.0',
-        'id': 1,
-        'method': 'initialize',
-        'params': {'protocolVersion': '2025-06-18'},
-      },
-    );
-    expect(response.statusCode, 401);
-    final www = response.headers['www-authenticate'];
-    expect(www, isNotNull, reason: 'RFC 9728 discovery header is required');
-    expect(www, contains('Bearer'));
-    expect(www, contains('resource_metadata='));
-    expect(www, contains('/.well-known/oauth-protected-resource'));
-    final body = await _json(response);
-    expect(body['error'], isNotNull);
-    expect((body['error'] as Map)['code'], errUnauthorized);
-  });
+    'unauthenticated /mcp returns 401 with WWW-Authenticate pointing at the OAuth resource metadata',
+    () async {
+      final response = await _request(
+        app.handler,
+        'POST',
+        '/mcp',
+        body: {
+          'jsonrpc': '2.0',
+          'id': 1,
+          'method': 'initialize',
+          'params': {'protocolVersion': '2025-06-18'},
+        },
+      );
+      expect(response.statusCode, 401);
+      final www = response.headers['www-authenticate'];
+      expect(www, isNotNull, reason: 'RFC 9728 discovery header is required');
+      expect(www, contains('Bearer'));
+      expect(www, contains('resource_metadata='));
+      expect(www, contains('/.well-known/oauth-protected-resource'));
+      final body = await _json(response);
+      expect(body['error'], isNotNull);
+      expect((body['error'] as Map)['code'], errUnauthorized);
+    },
+  );
 
-  test('invalid bearer token returns 401 with the same WWW-Authenticate challenge',
-      () async {
-    final response = await _request(
-      app.handler,
-      'POST',
-      '/mcp',
-      token: 'not-a-token',
-      body: {
-        'jsonrpc': '2.0',
-        'id': 1,
-        'method': 'ping',
-      },
-    );
-    expect(response.statusCode, 401);
-    expect(
-      response.headers['www-authenticate'],
-      contains('/.well-known/oauth-protected-resource'),
-    );
-    expect(((await _json(response))['error'] as Map)['code'], errUnauthorized);
-  });
+  test(
+    'invalid bearer token returns 401 with the same WWW-Authenticate challenge',
+    () async {
+      final response = await _request(
+        app.handler,
+        'POST',
+        '/mcp',
+        token: 'not-a-token',
+        body: {'jsonrpc': '2.0', 'id': 1, 'method': 'ping'},
+      );
+      expect(response.statusCode, 401);
+      expect(
+        response.headers['www-authenticate'],
+        contains('/.well-known/oauth-protected-resource'),
+      );
+      expect(
+        ((await _json(response))['error'] as Map)['code'],
+        errUnauthorized,
+      );
+    },
+  );
 
-  test('tools/list exposes exactly the frozen tools with schemas and annotations',
-      () async {
-    final body = await _rpc(app, token, 'tools/list');
-    final tools = (body['result'] as Map)['tools'] as List<dynamic>;
-    final names = tools.map((t) => (t as Map)['name'] as String).toSet();
-    expect(names, frozenTools, reason: 'frozen table is the contract');
-    expect(tools, hasLength(frozenTools.length));
+  test(
+    'tools/list exposes exactly the frozen tools with schemas and annotations',
+    () async {
+      final body = await _rpc(app, token, 'tools/list');
+      final tools = (body['result'] as Map)['tools'] as List<dynamic>;
+      final names = tools.map((t) => (t as Map)['name'] as String).toSet();
+      expect(names, frozenTools, reason: 'frozen table is the contract');
+      expect(tools, hasLength(frozenTools.length));
 
-    for (final raw in tools) {
-      final tool = raw as Map<String, dynamic>;
-      expect(tool['description'], isA<String>());
-      expect((tool['description'] as String).isNotEmpty, isTrue);
-      final schema = tool['inputSchema'] as Map<String, dynamic>;
-      expect(schema['type'], 'object');
-      expect(schema['properties'], isA<Map<String, dynamic>>());
+      for (final raw in tools) {
+        final tool = raw as Map<String, dynamic>;
+        expect(tool['description'], isA<String>());
+        expect((tool['description'] as String).isNotEmpty, isTrue);
+        final schema = tool['inputSchema'] as Map<String, dynamic>;
+        expect(schema['type'], 'object');
+        expect(schema['properties'], isA<Map<String, dynamic>>());
 
-      final annotations = tool['annotations'] as Map<String, dynamic>;
-      final name = tool['name'] as String;
-      expect(annotations['readOnlyHint'], readOnlyTools.contains(name),
-          reason: '$name readOnlyHint');
-      if (readOnlyTools.contains(name)) {
-        expect(annotations['destructiveHint'], isNot(true),
-            reason: '$name is read-only');
-      } else {
-        expect(annotations['readOnlyHint'], false);
-        if (destructiveTools.contains(name)) {
-          expect(annotations['destructiveHint'], true,
-              reason: '$name soft-deletes data');
+        final annotations = tool['annotations'] as Map<String, dynamic>;
+        final name = tool['name'] as String;
+        expect(
+          annotations['readOnlyHint'],
+          readOnlyTools.contains(name),
+          reason: '$name readOnlyHint',
+        );
+        if (readOnlyTools.contains(name)) {
+          expect(
+            annotations['destructiveHint'],
+            isNot(true),
+            reason: '$name is read-only',
+          );
         } else {
-          expect(annotations['destructiveHint'], isNot(true),
-              reason: '$name must not claim destructive');
+          expect(annotations['readOnlyHint'], false);
+          if (destructiveTools.contains(name)) {
+            expect(
+              annotations['destructiveHint'],
+              true,
+              reason: '$name soft-deletes data',
+            );
+          } else {
+            expect(
+              annotations['destructiveHint'],
+              isNot(true),
+              reason: '$name must not claim destructive',
+            );
+          }
         }
       }
-    }
-  });
+    },
+  );
 
-  test('tools/call with an unknown tool returns a tool result, not a JSON-RPC error',
-      () async {
-    final body = await _rpc(
-      app,
-      token,
-      'tools/call',
-      params: {'name': 'delete_everything', 'arguments': <String, Object?>{}},
-    );
-    expect(body['error'], isNull);
-    final result = body['result'] as Map<String, dynamic>;
-    expect(result['isError'], true);
-    final payload =
-        jsonDecode((result['content'] as List).first['text'] as String)
-            as Map<String, dynamic>;
-    expect(payload['code'], 'UNKNOWN_TOOL');
-    expect(payload['hint'], contains('tools/list'));
-  });
+  test(
+    'tools/call with an unknown tool returns a tool result, not a JSON-RPC error',
+    () async {
+      final body = await _rpc(
+        app,
+        token,
+        'tools/call',
+        params: {'name': 'delete_everything', 'arguments': <String, Object?>{}},
+      );
+      expect(body['error'], isNull);
+      final result = body['result'] as Map<String, dynamic>;
+      expect(result['isError'], true);
+      final payload =
+          jsonDecode((result['content'] as List).first['text'] as String)
+              as Map<String, dynamic>;
+      expect(payload['code'], 'UNKNOWN_TOOL');
+      expect(payload['hint'], contains('tools/list'));
+    },
+  );
 
   test('unparseable body returns JSON-RPC -32700 with HTTP 400', () async {
     final response = await _request(
@@ -318,77 +349,74 @@ void main() {
       'POST',
       '/mcp',
       token: token,
-      body: {
-        'jsonrpc': '2.0',
-        'method': 'notifications/initialized',
-      },
+      body: {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
     );
     expect(response.statusCode, 202);
     expect(await response.readAsString(), isEmpty);
   });
 
-  test('message missing jsonrpc field returns -32600 Invalid Request', () async {
-    final response = await _request(
-      app.handler,
-      'POST',
-      '/mcp',
-      token: token,
-      body: {
-        'id': 1,
-        'method': 'ping',
-      },
-    );
-    expect(response.statusCode, 400);
-    final body = await _json(response);
-    expect(body['error']['code'], -32600);
-    expect(body['error']['message'], contains('jsonrpc'));
-  });
+  test(
+    'message missing jsonrpc field returns -32600 Invalid Request',
+    () async {
+      final response = await _request(
+        app.handler,
+        'POST',
+        '/mcp',
+        token: token,
+        body: {'id': 1, 'method': 'ping'},
+      );
+      expect(response.statusCode, 400);
+      final body = await _json(response);
+      expect(body['error']['code'], -32600);
+      expect(body['error']['message'], contains('jsonrpc'));
+    },
+  );
 
-  test('batch arrays are rejected as Invalid Request (single-message subset)',
-      () async {
-    final response = await _request(
-      app.handler,
-      'POST',
-      '/mcp',
-      token: token,
-      rawBody: jsonEncode([
-        {
-          'jsonrpc': '2.0',
-          'id': 1,
-          'method': 'ping',
-        },
-      ]),
-    );
-    expect(response.statusCode, 400);
-    final body = await _json(response);
-    expect(body['error']['code'], -32600);
-    expect(body['error']['message'], contains('one JSON-RPC message'));
-  });
+  test(
+    'batch arrays are rejected as Invalid Request (single-message subset)',
+    () async {
+      final response = await _request(
+        app.handler,
+        'POST',
+        '/mcp',
+        token: token,
+        rawBody: jsonEncode([
+          {'jsonrpc': '2.0', 'id': 1, 'method': 'ping'},
+        ]),
+      );
+      expect(response.statusCode, 400);
+      final body = await _json(response);
+      expect(body['error']['code'], -32600);
+      expect(body['error']['message'], contains('one JSON-RPC message'));
+    },
+  );
 
-  test('resources/list returns the three dayspark URIs as application/json',
-      () async {
-    final body = await _rpc(app, token, 'resources/list');
-    final resources = (body['result'] as Map)['resources'] as List<dynamic>;
-    expect(resources, hasLength(3));
-    final byUri = {
-      for (final raw in resources)
-        (raw as Map)['uri'] as String: raw,
-    };
-    expect(
-      byUri.keys.toSet(),
-      {'dayspark://today', 'dayspark://overdue', 'dayspark://inbox'},
-    );
-    for (final entry in byUri.entries) {
-      final resource = entry.value;
-      expect(resource['mimeType'], 'application/json');
-      expect(resource['name'], isA<String>());
-      expect((resource['name'] as String).isNotEmpty, isTrue);
-      expect(resource['description'], isA<String>());
-      expect((resource['description'] as String).isNotEmpty, isTrue);
-    }
-    final today = byUri['dayspark://today'] as Map;
-    expect((today['description'] as String).toLowerCase(), contains('utc'));
-  });
+  test(
+    'resources/list returns the three dayspark URIs as application/json',
+    () async {
+      final body = await _rpc(app, token, 'resources/list');
+      final resources = (body['result'] as Map)['resources'] as List<dynamic>;
+      expect(resources, hasLength(3));
+      final byUri = {
+        for (final raw in resources) (raw as Map)['uri'] as String: raw,
+      };
+      expect(byUri.keys.toSet(), {
+        'dayspark://today',
+        'dayspark://overdue',
+        'dayspark://inbox',
+      });
+      for (final entry in byUri.entries) {
+        final resource = entry.value;
+        expect(resource['mimeType'], 'application/json');
+        expect(resource['name'], isA<String>());
+        expect((resource['name'] as String).isNotEmpty, isTrue);
+        expect(resource['description'], isA<String>());
+        expect((resource['description'] as String).isNotEmpty, isTrue);
+      }
+      final today = byUri['dayspark://today'] as Map;
+      expect((today['description'] as String).toLowerCase(), contains('utc'));
+    },
+  );
 
   test('resources/read of an unknown URI returns JSON-RPC -32002', () async {
     final body = await _rpc(
@@ -406,55 +434,56 @@ void main() {
     expect(data['hint'], contains('resources/list'));
   });
 
-  test('scope checker seam is consulted per call and can deny with FORBIDDEN_SCOPE',
-      () async {
-    final seen = <McpScopeRequest>[];
-    app.mcp.scopeChecker = (request) {
-      seen.add(request);
-      if (request.tool == 'create_event') {
-        return const ScopeDecision(
-          'FORBIDDEN_SCOPE',
-          'token lacks scope mcp:write',
-          'request an access token granted the mcp:write scope',
-        );
-      }
-      return null;
-    };
+  test(
+    'scope checker seam is consulted per call and can deny with FORBIDDEN_SCOPE',
+    () async {
+      final seen = <McpScopeRequest>[];
+      app.mcp.scopeChecker = (request) {
+        seen.add(request);
+        if (request.tool == 'create_event') {
+          return const ScopeDecision(
+            'FORBIDDEN_SCOPE',
+            'token lacks scope mcp:write',
+            'request an access token granted the mcp:write scope',
+          );
+        }
+        return null;
+      };
 
-    final readBody = await _rpc(
-      app,
-      token,
-      'tools/call',
-      params: {'name': 'list_tasks', 'arguments': <String, Object?>{}},
-    );
-    expect((readBody['result'] as Map)['isError'], isNull);
+      final readBody = await _rpc(
+        app,
+        token,
+        'tools/call',
+        params: {'name': 'list_tasks', 'arguments': <String, Object?>{}},
+      );
+      expect((readBody['result'] as Map)['isError'], isNull);
 
-    final writeBody = await _rpc(
-      app,
-      token,
-      'tools/call',
-      params: {
-        'name': 'create_event',
-        'arguments': {
-          'title': 'nope',
-          'start': '2026-09-23T10:00:00Z',
-          'end': '2026-09-23T11:00:00Z',
+      final writeBody = await _rpc(
+        app,
+        token,
+        'tools/call',
+        params: {
+          'name': 'create_event',
+          'arguments': {
+            'title': 'nope',
+            'start': '2026-09-23T10:00:00Z',
+            'end': '2026-09-23T11:00:00Z',
+          },
         },
-      },
-    );
-    final writeResult = writeBody['result'] as Map<String, dynamic>;
-    expect(writeResult['isError'], true);
-    final payload = jsonDecode(
-      (writeResult['content'] as List).first['text'] as String,
-    ) as Map<String, dynamic>;
-    expect(payload['code'], 'FORBIDDEN_SCOPE');
-    expect(payload['hint'], contains('mcp:write'));
+      );
+      final writeResult = writeBody['result'] as Map<String, dynamic>;
+      expect(writeResult['isError'], true);
+      final payload =
+          jsonDecode((writeResult['content'] as List).first['text'] as String)
+              as Map<String, dynamic>;
+      expect(payload['code'], 'FORBIDDEN_SCOPE');
+      expect(payload['hint'], contains('mcp:write'));
 
-    expect(seen.map((r) => r.tool).toList(),
-        ['list_tasks', 'create_event']);
-    expect(seen.first.readOnly, isTrue);
-    expect(seen.first.destructive, isFalse);
-    expect(seen.last.readOnly, isFalse);
-    expect(seen.first.userId, isNotEmpty);
-  });
+      expect(seen.map((r) => r.tool).toList(), ['list_tasks', 'create_event']);
+      expect(seen.first.readOnly, isTrue);
+      expect(seen.first.destructive, isFalse);
+      expect(seen.last.readOnly, isFalse);
+      expect(seen.first.userId, isNotEmpty);
+    },
+  );
 }

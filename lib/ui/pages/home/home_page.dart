@@ -11,14 +11,13 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:dayspark/core/theme/app_theme.dart';
-import 'package:dayspark/core/theme/app_typography.dart';
 import 'package:dayspark/core/utils/color_utils.dart';
-import 'package:dayspark/core/utils/date_formatters.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/models/calendar_event_adapter.dart';
 import 'package:dayspark/domain/providers/action_projection_provider.dart';
 import 'package:dayspark/domain/providers/calendar_view_provider.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/domain/providers/default_tab_provider.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/home_widget_provider.dart';
@@ -28,12 +27,14 @@ import 'package:dayspark/domain/providers/tags_provider.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/domain/providers/theme_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/providers/todos_ui_prefs_provider.dart';
 import 'package:dayspark/domain/utils/recurring_event_helper.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
 import 'package:dayspark/ui/design/a2.dart';
 import 'package:dayspark/ui/design/ds.dart';
+import 'package:dayspark/ui/design/r9.dart';
 import 'package:dayspark/ui/pages/calendar/a2_calendar_page.dart';
 import 'package:dayspark/ui/pages/home/day_agenda.dart';
 import 'package:dayspark/ui/pages/home/today_page.dart';
@@ -43,9 +44,9 @@ import 'package:dayspark/ui/pages/todo/todo_detail_page.dart';
 import 'package:dayspark/ui/pages/event/event_detail_page.dart';
 import 'package:dayspark/ui/shell/workspace_navigation.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
+import 'package:dayspark/ui/shell/workspace_top_bar.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_deadline_lane.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_slot_sheet.dart';
-import 'package:dayspark/ui/widgets/calendar/view_switcher.dart';
 import 'package:dayspark/ui/widgets/todo/todo_completion.dart';
 
 /// A todo belongs in the calendar deadline lane only when it is an ordinary
@@ -218,12 +219,31 @@ class _HomePageState extends ConsumerState<HomePage>
     try {
       await _localizeDefaultCalendarName();
       final notifService = NotificationService();
-      notifService
-          .onNotificationAction = (actionId, parentId, parentType, reminderId) {
-        unawaited(
-          _handleNotificationAction(actionId, parentId, parentType, reminderId),
-        );
-      };
+      notifService.onNotificationAction =
+          (actionId, parentId, parentType, reminderId, {occurrenceId}) {
+            unawaited(
+              _handleNotificationAction(
+                actionId,
+                parentId,
+                parentType,
+                reminderId,
+                occurrenceId: occurrenceId,
+              ),
+            );
+          };
+      // §20.1: tapping the notification body is the "Open" action. The payload
+      // already names the object (and, for a recurring todo, the occurrence),
+      // so the detail page opens on that instance rather than the series.
+      notifService.onNotificationTapped =
+          (parentId, parentType, {occurrenceId}) {
+            unawaited(
+              _handleNotificationOpen(
+                parentId,
+                parentType,
+                occurrenceId: occurrenceId,
+              ),
+            );
+          };
       _startDayCheckTimer();
       _checkVersionChangelog();
       _refreshHomeWidget();
@@ -392,12 +412,53 @@ class _HomePageState extends ConsumerState<HomePage>
     }
   }
 
+  /// The tap on a notification body, as opposed to one of its action buttons.
+  Future<void> _handleNotificationOpen(
+    int parentId,
+    String parentType, {
+    String? occurrenceId,
+  }) async {
+    if (!mounted) return;
+    if (parentType == 'event') {
+      // §20.1: a recurring event's reminder names the occurrence it fired
+      // for. Opening the series anchor instead would show a different day
+      // than the one the notification was about.
+      final occurrenceStart = _occurrenceStartOf(occurrenceId);
+      context.push(
+        occurrenceStart == null
+            ? '/event/detail?id=$parentId'
+            : '/event/detail?id=$parentId'
+                  '&occurrenceStart=${occurrenceStart.millisecondsSinceEpoch}',
+      );
+      return;
+    }
+    if (parentType != 'todo') return;
+    final todo =
+        await (ref
+                .read(databaseProvider)
+                .select(ref.read(databaseProvider).todos)
+              ..where((row) => row.id.equals(parentId)))
+            .getSingleOrNull();
+    if (!mounted || todo == null) return;
+    context.push('/todo/detail', extra: (todo, occurrenceId));
+  }
+
+  DateTime? _occurrenceStartOf(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    final milliseconds = int.tryParse(raw);
+    if (milliseconds != null && milliseconds > 0) {
+      return DateTime.fromMillisecondsSinceEpoch(milliseconds);
+    }
+    return DateTime.tryParse(raw);
+  }
+
   Future<void> _handleNotificationAction(
     String actionId,
     int parentId,
     String parentType,
-    int? reminderId,
-  ) async {
+    int? reminderId, {
+    String? occurrenceId,
+  }) async {
     if (!mounted) return;
     if (actionId == NotificationActions.markComplete && parentType == 'todo') {
       final todo =
@@ -407,7 +468,10 @@ class _HomePageState extends ConsumerState<HomePage>
                 ..where((row) => row.id.equals(parentId)))
               .getSingleOrNull();
       if (!mounted || todo == null) return;
-      if (todo.rrule != null) {
+      // §20.1: a recurring reminder carries the occurrence it was scheduled
+      // for, so "Mark Complete" completes that instance. Only a payload with
+      // no identity at all (an old notification) asks the user which one.
+      if (todo.rrule != null && occurrenceId == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context)!.selectTodoOccurrence),
@@ -416,7 +480,11 @@ class _HomePageState extends ConsumerState<HomePage>
         context.push('/todo/detail', extra: todo);
         return;
       }
-      await ref.read(toggleTodoProvider)(id: parentId, isCompleted: true);
+      await ref.read(toggleTodoProvider)(
+        id: parentId,
+        isCompleted: true,
+        occurrenceId: todo.rrule != null ? occurrenceId : null,
+      );
     } else if (actionId == NotificationActions.snooze) {
       if (reminderId == null) return;
       final l = AppLocalizations.of(context)!;
@@ -426,10 +494,13 @@ class _HomePageState extends ConsumerState<HomePage>
         title: parentType == 'event' ? l.eventReminder : l.todoReminder,
         body: l.snoozedReminder,
         scheduledTime: newTime,
+        // The snoozed copy keeps the same occurrence, so the next tap still
+        // addresses the same instance.
         payload: NotificationPayload(
           parentType: parentType,
           parentId: parentId,
           reminderId: reminderId,
+          occurrenceId: occurrenceId,
         ).encode(),
       );
     }
@@ -439,6 +510,7 @@ class _HomePageState extends ConsumerState<HomePage>
   void dispose() {
     _dayCheckTimer?.cancel();
     NotificationService().onNotificationAction = null;
+    NotificationService().onNotificationTapped = null;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -473,11 +545,14 @@ class _HomePageState extends ConsumerState<HomePage>
       final body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _DesktopBar(
+          WorkspaceTopBar(
             current: tab,
-            now: _now(),
-            onSelect: (index) => _setTab(index),
-            onCapture: _openComposer,
+            clock: _now,
+            onSelect: (next) => _setTab(switch (next) {
+              AppTab.action => 0,
+              AppTab.calendar => 1,
+              AppTab.todos => 2,
+            }),
           ),
           Expanded(child: page),
         ],
@@ -492,6 +567,11 @@ class _HomePageState extends ConsumerState<HomePage>
                 _openSearch,
             const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
                 _openSearch,
+            // The composer bar prints an "N" key cap on desktop; without this
+            // binding the hint promised a shortcut that did nothing. A text
+            // field consumes the key before this layer sees it, so typing an
+            // "n" in the draft never reopens it.
+            const SingleActivator(LogicalKeyboardKey.keyN): _openComposer,
           },
           child: Focus(
             autofocus: true,
@@ -513,10 +593,7 @@ class _HomePageState extends ConsumerState<HomePage>
           children: [
             Expanded(child: SafeArea(bottom: false, child: page)),
             if (!keyboardOpen)
-              _MobileDock(
-                current: tab,
-                onSelect: (index) => _setTab(index),
-              ),
+              _MobileDock(current: tab, onSelect: (index) => _setTab(index)),
           ],
         ),
       ),
@@ -562,6 +639,7 @@ class _HomePageState extends ConsumerState<HomePage>
         _setTab(2);
       },
       onScheduleTodo: (todo) => _openComposer(todo: todo),
+      onCompose: () => _openComposer(),
     );
   }
 
@@ -579,13 +657,12 @@ class _HomePageState extends ConsumerState<HomePage>
       onCapture: (text) => _captureOnTodoPage(text),
       onPlanDay: (day) => _openComposer(contextDate: day),
       onScheduleTodo: (todo) => _openComposer(todo: todo),
+      onCompose: () => _openComposer(),
       onOpenEvent: _openEvent,
       onOpenUnplanned: () {
         ref.read(todosViewProvider.notifier).state = const TodosInboxView();
       },
-      trailingActions: [
-        _filterButton(context),
-      ],
+      trailingActions: [_filterButton(context)],
     );
   }
 
@@ -593,12 +670,11 @@ class _HomePageState extends ConsumerState<HomePage>
     final range = _calendarRange();
     final key = _rangeKey(range);
     final eventsAsync = ref.watch(eventsInDateRangeProvider(key));
-    final allocationsAsync = ref.watch(
-      taskAllocationsInDateRangeProvider(key),
-    );
+    final allocationsAsync = ref.watch(taskAllocationsInDateRangeProvider(key));
     final browseDate = ref.watch(viewedDateProvider);
     final calendarColors = {
-      for (final calendar in ref.watch(calendarsProvider).valueOrNull ?? const [])
+      for (final calendar
+          in ref.watch(calendarsProvider).valueOrNull ?? const [])
         calendar.id: ColorUtils.parseHex(calendar.color),
     };
     final deadlineTodos = (ref.watch(allTodosProvider).valueOrNull ?? <Todo>[])
@@ -622,18 +698,24 @@ class _HomePageState extends ConsumerState<HomePage>
     return A2CalendarPage(
       events: adapters,
       allocations:
-          allocationsAsync.valueOrNull ??
-          const <TaskAllocationCalendarItem>[],
+          allocationsAsync.valueOrNull ?? const <TaskAllocationCalendarItem>[],
+      detail:
+          MediaQuery.sizeOf(context).width >= 1440 &&
+              ref.watch(workspaceSelectionProvider) != null
+          ? _buildDetailPane(ref.watch(workspaceSelectionProvider)!)
+          : null,
       deadlines: [
         for (final todo in deadlineTodos)
           CalendarDeadline(
             todoId: todo.id,
             title: todo.summary,
             due: todo.dueDate!,
+            hasClock: dueHasClock(todo.dueDate, explicit: todo.dueHasTime),
           ),
       ],
       onEventTapped: _openEvent,
-      onAllocationTapped: (item) => _openTodo(item.todo),
+      onAllocationTapped: (item) =>
+          _openTodo(item.todo, item.allocation.occurrenceId),
       onDeadlineTapped: (deadline) {
         for (final todo in deadlineTodos) {
           if (todo.id == deadline.todoId) {
@@ -664,6 +746,7 @@ class _HomePageState extends ConsumerState<HomePage>
           '&end=${end.millisecondsSinceEpoch}',
         );
       },
+      onCompose: () => _openComposer(initialKind: ComposerKind.event),
       onEventChanged: (event) async {
         await ref.read(updateEventProvider)(
           event.drifId,
@@ -724,9 +807,9 @@ class _HomePageState extends ConsumerState<HomePage>
         } catch (e) {
           debugPrint('calendar: schedule todo failed: $e');
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(l.schedulingFailed)),
-            );
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(l.schedulingFailed)));
           }
         }
       },
@@ -741,7 +824,8 @@ class _HomePageState extends ConsumerState<HomePage>
     final colors = {
       for (final c in calendars) c.id: ColorUtils.parseHex(c.color),
     };
-    final events = ref.watch(eventsInDateRangeProvider(key)).valueOrNull ??
+    final events =
+        ref.watch(eventsInDateRangeProvider(key)).valueOrNull ??
         const <Event>[];
     final allocations =
         ref.watch(taskAllocationsInDateRangeProvider(key)).valueOrNull ??
@@ -776,15 +860,15 @@ class _HomePageState extends ConsumerState<HomePage>
     final calendars = await ref.read(calendarsProvider.future);
     if (calendars.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l.noCalendar)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.noCalendar)));
       }
       return;
     }
     try {
       await ref.read(createTodoProvider)(
-        calendarId: calendars.first.id,
+        calendarId: defaultCalendarIdOf(calendars)!,
         summary: text,
         priority: 0,
         status: 'NEEDS-ACTION',
@@ -792,9 +876,9 @@ class _HomePageState extends ConsumerState<HomePage>
     } catch (error) {
       debugPrint('todo: capture failed: $error');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l.actionFailedRetry)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.actionFailedRetry)));
       }
     }
   }
@@ -804,6 +888,7 @@ class _HomePageState extends ConsumerState<HomePage>
     Todo? todo,
     DateTime? initialStart,
     DateTime? initialEnd,
+    ComposerKind initialKind = ComposerKind.todo,
   }) {
     showA2Composer(
       context,
@@ -811,6 +896,7 @@ class _HomePageState extends ConsumerState<HomePage>
       todo: todo,
       initialStart: initialStart,
       initialEnd: initialEnd,
+      initialKind: initialKind,
     );
   }
 
@@ -853,9 +939,10 @@ class _HomePageState extends ConsumerState<HomePage>
 
   Widget _buildDetailPane(WorkspaceSelection selection) {
     return switch (selection) {
-      TodoSelection(:final todo) => TodoDetailPane(
-        key: ValueKey('pane-todo-${todo.id}'),
+      TodoSelection(:final todo, :final occurrenceId) => TodoDetailPane(
+        key: ValueKey('pane-todo-${todo.id}-${occurrenceId ?? ''}'),
         todo: todo,
+        occurrenceId: occurrenceId,
         embedded: true,
         onClose: _clearSelection,
         onDeleted: _clearSelection,
@@ -883,18 +970,27 @@ class _HomePageState extends ConsumerState<HomePage>
     router.push('/search');
   }
 
-  /// Whether a tap can be answered in place. The pane only exists on the Todo
-  /// destination at the master-detail width; every other destination has to
-  /// navigate, or the tap is silently lost.
-  bool _rendersSelectionHere(AppTab tab) =>
-      tab == AppTab.todos && isMasterDetailLayout(context);
+  /// Whether a tap can be answered in place. Todo has a master-detail pane
+  /// from 1180; Calendar shares its right rail with the Inspector from 1440,
+  /// where the rail is wide enough for a real detail rather than a squeeze.
+  /// Every other destination has to navigate, or the tap is silently lost.
+  bool _rendersSelectionHere(AppTab tab) {
+    if (tab == AppTab.todos) return isMasterDetailLayout(context);
+    if (tab == AppTab.calendar) {
+      return MediaQuery.sizeOf(context).width >= 1440;
+    }
+    return false;
+  }
 
-  void _openTodo(Todo todo) {
+  void _openTodo(Todo todo, [String? occurrenceId]) {
     if (_rendersSelectionHere(ref.read(workspaceTabProvider))) {
-      ref.read(workspaceSelectionProvider.notifier).state = TodoSelection(todo);
+      ref.read(workspaceSelectionProvider.notifier).state = TodoSelection(
+        todo,
+        occurrenceId,
+      );
       return;
     }
-    context.push('/todo/detail', extra: todo);
+    context.push('/todo/detail', extra: (todo, occurrenceId));
   }
 
   void _openEvent(CalendaEventAdapter event) {
@@ -1092,305 +1188,6 @@ class _HomePageState extends ConsumerState<HomePage>
   }
 }
 
-/// 56-high desktop bar: brand, date navigation, the clock, the three
-/// destinations, capture and search. There is no sidebar in this product.
-class _DesktopBar extends ConsumerWidget {
-  const _DesktopBar({
-    required this.current,
-    required this.now,
-    required this.onSelect,
-    required this.onCapture,
-  });
-
-  final AppTab current;
-  final DateTime now;
-  final ValueChanged<int> onSelect;
-  final VoidCallback onCapture;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l = AppLocalizations.of(context)!;
-    final ds = context.ds;
-    final browseDate = ref.watch(viewedDateProvider);
-    final locale = Localizations.localeOf(context).toString();
-    final items = [
-      (l.today, CupertinoIcons.house, AppTab.action),
-      (l.todos, CupertinoIcons.checkmark_circle, AppTab.todos),
-      (l.calendar, CupertinoIcons.calendar, AppTab.calendar),
-    ];
-    // Today answers to the clock, so its date is a read-out rather than a
-    // browsable day: the arrows would move a date the page ignores.
-    final isTodayTab = current == AppTab.action;
-    final monthMode =
-        current == AppTab.calendar &&
-        ref.watch(calendarViewModeProvider) == CalendarViewMode.month;
-    final shownDate = isTodayTab ? now : browseDate;
-    // A wide face in a half-screen window cannot hold the wordmark, the date
-    // and three labelled destinations; below the design's own width the
-    // destinations keep their icons and drop their words.
-    final iconOnly = !isMasterDetailLayout(context);
-    return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: BoxDecoration(
-        color: ds.bg,
-        border: Border(bottom: BorderSide(color: ds.line)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 22,
-            height: 22,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: ds.primary,
-              borderRadius: BorderRadius.circular(5),
-            ),
-            child: Text(
-              'D',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                height: 1,
-                color: ds.onPrimary,
-                fontFamilyFallback: AppTypography.fallback,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            'DaySpark',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.2,
-              color: ds.ink,
-              fontFamilyFallback: AppTypography.fallback,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Container(width: 1, height: 20, color: ds.line),
-          const SizedBox(width: 8),
-          if (!isTodayTab)
-            _NavStep(
-              icon: CupertinoIcons.chevron_left,
-              tooltip: monthMode ? l.previousPeriod : l.previousDay,
-              onTap: () => _step(ref, browseDate, monthMode, -1),
-            ),
-          Flexible(
-            child: Text(
-              '${DateFormat.MMMMd(locale).format(shownDate)} · '
-              '${DateFormat.E(locale).format(shownDate)}',
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: ds.ink,
-                fontFeatures: AppTypography.tabular,
-                fontFamilyFallback: AppTypography.fallback,
-              ),
-            ),
-          ),
-          if (!isTodayTab)
-            _NavStep(
-              icon: CupertinoIcons.chevron_right,
-              tooltip: monthMode ? l.nextPeriod : l.nextDay,
-              onTap: () => _step(ref, browseDate, monthMode, 1),
-            ),
-          const SizedBox(width: 4),
-          A2Clock(label: DateFormatters.formatTime(now)),
-          const Spacer(),
-          Row(
-            children: [
-              for (final item in items)
-                _DesktopNavItem(
-                  label: item.$1,
-                  icon: item.$2,
-                  iconOnly: iconOnly,
-                  selected: current == item.$3,
-                  onTap: () => onSelect(switch (item.$3) {
-                    AppTab.action => 0,
-                    AppTab.calendar => 1,
-                    AppTab.todos => 2,
-                  }),
-                ),
-            ],
-          ),
-          const SizedBox(width: 8),
-          _QuickCapture(buttonLabel: l.captureQuickAddLabel, onTap: onCapture),
-          const SizedBox(width: 4),
-          SizedBox(
-            width: 36,
-            height: 36,
-            child: IconButton(
-              onPressed: () => context.push('/search'),
-              tooltip: l.search,
-              icon: Icon(CupertinoIcons.search, size: 17, color: ds.ink2),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// A day step barely moves the month grid, so on that surface the bar's
-  /// arrows page the month and keep the browsed day (clamped) — the same
-  /// contract the calendar page's own month header uses.
-  void _step(WidgetRef ref, DateTime from, bool monthMode, int direction) {
-    if (!monthMode) {
-      ref.read(viewedDateProvider.notifier).state = from.add(
-        Duration(days: direction),
-      );
-      return;
-    }
-    final first = DateTime(from.year, from.month + direction, 1);
-    final lastDay = DateTime(first.year, first.month + 1, 0).day;
-    ref.read(viewedDateProvider.notifier).state = DateTime(
-      first.year,
-      first.month,
-      from.day.clamp(1, lastDay),
-    );
-  }
-}
-
-class _NavStep extends StatelessWidget {
-  const _NavStep({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: SizedBox(
-          width: 28,
-          height: 28,
-          child: Icon(icon, size: 14, color: ds.ink3),
-        ),
-      ),
-    );
-  }
-}
-
-class _DesktopNavItem extends StatelessWidget {
-  const _DesktopNavItem({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-    this.iconOnly = false,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-  final bool iconOnly;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    final color = selected ? ds.primary : ds.ink2;
-    final item = MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          height: 28,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: selected ? ds.primarySoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 14, color: selected ? ds.primary : ds.ink3),
-              if (!iconOnly) ...[
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: color,
-                    fontFamilyFallback: AppTypography.fallback,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-    final padded = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 1),
-      child: item,
-    );
-    if (!iconOnly) return padded;
-    return Tooltip(message: label, child: padded);
-  }
-}
-
-class _QuickCapture extends StatelessWidget {
-  const _QuickCapture({required this.buttonLabel, required this.onTap});
-
-  final String buttonLabel;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          height: 28,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: ds.surface,
-            border: Border.all(color: ds.line),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            children: [
-              Icon(CupertinoIcons.plus, size: 12, color: ds.primary),
-              const SizedBox(width: 5),
-              Text(
-                buttonLabel,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: ds.ink,
-                  fontFamilyFallback: AppTypography.fallback,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 56-high phone dock: 21px glyph, 11/500 label, primary when selected, no
-/// badge. It is part of the body rather than `bottomNavigationBar` so the
-/// keyboard can replace it instead of stacking above it.
 class _MobileDock extends StatelessWidget {
   const _MobileDock({required this.current, required this.onSelect});
 
@@ -1401,10 +1198,16 @@ class _MobileDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final ds = context.ds;
+    // §2.1/§16: 今天 / 待办 / 日历 in the prototype's order, then 我的. The old
+    // order put 日历 before 待办, which made the dock disagree with the desktop
+    // bar's reading order and with the three-workspace model itself.
     final items = [
-      (l.today, CupertinoIcons.house, AppTab.action),
-      (l.calendar, CupertinoIcons.calendar, AppTab.calendar),
-      (l.todos, CupertinoIcons.checkmark_circle, AppTab.todos),
+      (l.today, CupertinoIcons.house, AppTab.action, 0),
+      // The dock's 待办 mark is the prototype's bullet list, not a check
+      // circle: the circle is a row's completion control, and reusing it in
+      // the dock made the destination look like an action.
+      (l.todos, CupertinoIcons.list_bullet, AppTab.todos, 2),
+      (l.calendar, CupertinoIcons.calendar, AppTab.calendar, 1),
     ];
     return Container(
       key: const ValueKey('mobile-tab-bar'),
@@ -1412,7 +1215,7 @@ class _MobileDock extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Container(
-          height: 56,
+          height: R9Size.dockHeight,
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: ds.line)),
           ),
@@ -1424,13 +1227,21 @@ class _MobileDock extends StatelessWidget {
                     label: item.$1,
                     icon: item.$2,
                     selected: current == item.$3,
-                    onTap: () => onSelect(switch (item.$3) {
-                      AppTab.action => 0,
-                      AppTab.calendar => 1,
-                      AppTab.todos => 2,
-                    }),
+                    onTap: () => onSelect(item.$4),
                   ),
                 ),
+              // 我的 is a hub route, not a fourth workspace: it never reads as
+              // "selected", because arriving there means you have left the
+              // business workspaces (R9.1 §2.2, §16).
+              Expanded(
+                child: _MobileDockSlot(
+                  key: const ValueKey('dock-me'),
+                  label: l.meTab,
+                  icon: CupertinoIcons.person,
+                  selected: false,
+                  onTap: () => context.push('/me'),
+                ),
+              ),
             ],
           ),
         ),
@@ -1441,6 +1252,7 @@ class _MobileDock extends StatelessWidget {
 
 class _MobileDockSlot extends StatelessWidget {
   const _MobileDockSlot({
+    super.key,
     required this.label,
     required this.icon,
     required this.selected,
@@ -1455,7 +1267,10 @@ class _MobileDockSlot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
-    final tint = selected ? ds.primary : ds.ink3;
+    // The prototype's dock is ink, not accent: the selected tab darkens its
+    // glyph and label rather than tinting them, so the cinnabar stays for
+    // "now" on the page above.
+    final tint = selected ? ds.ink : ds.ink3;
     return Semantics(
       button: true,
       selected: selected,
@@ -1466,25 +1281,29 @@ class _MobileDockSlot extends StatelessWidget {
           onTap: onTap,
           splashFactory: NoSplash.splashFactory,
           overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(height: 26, child: Icon(icon, size: 21, color: tint)),
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  height: 1.2,
-                  fontWeight: FontWeight.w500,
-                  color: tint,
-                  fontFamilyFallback: AppTypography.fallback,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  height: 24,
+                  child: Icon(icon, size: 21, color: tint),
                 ),
-              ),
-            ],
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: R9Type.dockLabel.copyWith(
+                    color: tint,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -1,0 +1,31 @@
+GREEN S01 weekly COUNT=3 counts only real occurrences
+GREEN S02 monthly COUNT skips months without the anchor day
+GREEN S03 yearly COUNT skips non-leap years
+GREEN S04 histories are not capped at 400
+GREEN S04 a long history is counted exactly, not truncated
+GREEN T01 EXDATE removes every segment of a cross-midnight instance
+GREEN S04 the occurrence picker pages instead of truncating at 40
+GREEN S05 a series stays in the inventory after one instance is done
+GREEN S10 a plan that already ended is not active
+GREEN S11 a 23:00–01:00 plan has distinct day segments
+GREEN S16/S45 the shared gate refuses a completed plain todo
+GREEN S19 turning repeat off offers a working Undo
+GREEN S22 undoing one occurrence deletion keeps the other excluded
+GREEN S23 undoing one tag removal keeps the other removed
+GREEN S25 seven live Undos all survive
+GREEN S61 a three-level detail trail returns level by level
+GREEN S26 setup — an existing draft is opened
+GREEN S26 slot create does not overwrite an existing draft
+GREEN S32 NLP 23:30 ends next day, never 24:00
+GREEN S37 a sub-task is searchable by notes, tag and calendar
+GREEN T04 a failed completion rolls back and reports failure
+GREEN S66/S67 dataset swaps invalidate older Undos
+GREEN S38 a no-due absolute reminder survives export/import
+GREEN S39 a repeating todo exports its real anchor as DTSTART
+GREEN S41 TZID on DTEND is noticed
+GREEN S42 RELATED=END is reported, not silently converted
+GREEN S44 a date-only due gets no invented relative reminder
+GREEN S53 undoing a new default calendar is refused when it became default
+GREEN S69 tag-creation Undo is blocked while objects reference the tag
+GREEN T06 deleting a calendar that only holds a cross-calendar child handles it
+SUMMARY-RED {"red":0,"green":30}

@@ -1,0 +1,74 @@
+PASS U181 系列级行不显示整体完成态，动作是选择实例 {"row":true,"done":false,"label":"选择要完成的实例","checked":false}
+PASS U181 点击系列行打开实例选择器，不直接标记系列完成 {"picker":true,"text":"完成哪一次？完成与取消完成按实例记录；已完成的过去实例也可以在这里取消。第 1/"}
+PASS U181 今天截止的具体实例仍直接完成/切换，不弹选择器 {"done":true,"picker":false}
+PASS U179 完成昨天的遗漏实例后，今天的截止页仍显示今天未完成实例 {"completedY":true,"todayRow":true,"todayDone":false,"yPinned":false,"y":"2026-11-29","today":"2026-11-30"}
+PASS U180 全部列表同一系列只有一行，今天实例状态正确 {"count":1,"groups":["series"],"todayDone":true}
+PASS U179 手机同步：昨天的原位完成不替换今天实例 {"completedY":true,"todayRow":true,"todayDone":false,"yPinned":false}
+PASS U161 审核卡使用公共选择器入口，不再用固定下拉覆盖选择 {"card":true,"far":true,"selectGone":true}
+PASS U161 点「选择日期」进入公共实例选择器 {"picker":true,"jump":true}
+PASS U161 选中 730 天外实例后返回审核卡并保留该实例 {"back":true,"showsFar":true,"selectGone":true}
+PASS U161 应用后 Allocation.occDate 精确等于远期实例并落盘 {"far":"2029-02-07","occ":"2029-02-07","disk":"2029-02-07","allocs":1}
+PASS U161 取消选择器后恢复原审核卡与未提交字段，且不写入 {"back":true,"alloc":"2026-11-30 09:00–10:00","allocs":1}
+PASS U161 已完成实例不能通过旧 occDate 直接安排 {"stayed":true,"err":"这一次已经完成，不能再安排。","allocs":1,"before":1,"far":"2029-02-08"}
+PASS U198 定时日程只有日期时明确拒绝，不补午夜、不提交、卡片保留 {"stayed":true,"err":"定时日程的开始需要具体时刻，例如「2026-12-10 15:00」；只有全天日程可以只写日期。","events":11,"before":11}
+PASS U198 补齐合法时刻后正常创建 {"added":true,"start":"2026-12-10T15:00","end":"2026-12-10T16:00","ov":false}
+PASS U162 AI 纯日期截止应用后 hasTime=false、date=明天、time=null 并落盘 {"added":true,"due":{"hasTime":false,"date":"2026-12-01","time":null},"disk":{"hasTime":false,"date":"2026-12-01","time":null},"tomorrow":"2026-12-01","ov":false}
+PASS U177 计划被改时段后旧撤销被拒绝，保留后续修改 {"clicked":true,"allocs":1,"start":"11:00","msgs":["撤销没有执行：这段计划之后又被修改。当前状态保持不变"]}
+PASS U177 未编辑的计划仍可正常撤销 {"allocs":0}
+PASS U177 撤销写入失败时计划保留且如实提示 {"allocs":1,"msgs":["本地存储写入失败：本次修改只保留在当前页面，刷新会丢失。请检查浏览器存储权限或空间。","撤销没有执行：本地存储写入失败。当前状态保持不变"]}
+PASS U178 普通→重复后旧撤销拒绝恢复无归属计划 {"_phase":2,"removed":true,"repeat":true,"allocs":0,"msgs":["已开启重复","这段计划的重复状态已经改变；旧的撤销会写入无归属计划，因此不再可用"]}
+PASS U182 全天开关改开始日期后系列锚点同步，实例与开始日期一致 {"nd":"2026-12-03","allDay":true,"start":"2026-12-03T00:00","occStart":"2026-12-03","match":true}
+PASS U182 普通改时间入口得到一致的锚点结果 {"nd":"2026-12-04","occStart":"2026-12-04","allDay":true,"match":true}
+PASS U183 改到 UNTIL 之后不产生零实例系列：拒绝并保留编辑界面 {"stayed":true,"err":"日程时间指定时段全天开始12 月 3 日 周四结束12 月 3 日 周四2026 年 12 月一二三四五六日301234567891011121314151617181920212223242526272829303112345678910时刻至1 小时按当前重复规则，这个开始日期之后没有任何真实实例；请调整开始日期、结束日期或重复规则。跨日时段允许结束日期晚于开始日期。取消应用","start":"2026-11-30T09:00","today":"2026-11-30"}
+PASS U183 修正到有效日期后可保存 {"start":"2026-12-01T09:00","occStart":"2026-12-01","ov":false}
+PASS U184 全天切换的旧撤销不覆盖后来的时间编辑 {"start":"2026-12-02T00:00","nd":"2026-12-02","msgs":["日程时间已更新","撤销没有执行：日程时间之后又被修改；当前状态保持不变"]}
+PASS U184 没有冲突的撤销恢复完整时间/全天/锚点 {"allDay":false,"start":"2026-11-30T09:00","today":"2026-11-30","msgs":[]}
+PASS U184 撤销写入失败时保持更新后的状态并如实提示 {"allDay":true,"msgs":["本地存储写入失败：撤销没有生效，日程保持更新后的时间"]}
+PASS U192 桌面最后一小时空槽写入 23:00–次日00:00 的完整区间 {"alloc":{"date":"2026-11-30","start":"23:00","end":"00:00","endDate":"2026-12-01"},"disk":{"date":"2026-11-30","start":"23:00","end":"00:00","endDate":"2026-12-01"},"next":"2026-12-01","today":"2026-11-30"}
+PASS U192 手机最后一小时空槽同样写入完整跨日区间 {"alloc":{"date":"2026-11-30","start":"23:00","end":"00:00","endDate":"2026-12-01"},"next":"2026-12-01","today":"2026-11-30"}
+PASS U195 桌面 Month Agenda：首日 23:00–24:00、次日 00:00–01:00、三天中段全天准确 {"d1":"23:00R9U19523:00–24:00 · 计划执行","d2":"00:00R9U19500:00–01:00 · 计划执行","mid":"00:00R9U195B00:00–24:00 · 计划执行"}
+PASS U195 手机时间轴同样使用当日裁剪段 {"d1":"23:00R9U19523:00–24:00 · 计划执行","d2":"00:00R9U19500:00–01:00 · 计划执行"}
+PASS U196 打开计划执行时间选择器 {"n":42,"hasToday":true,"hasEnd":true,"text":"计划执行时间开始11 月 30 日 · 周一结束11 月 30 日 · 周一2026 年 11 月一二三四五六日2627282930311234567891011121314151617181920212223242526272829301"}
+PASS U196 计划改为跨日后 endDate 写入 {"endDate":"2026-12-01","next":"2026-12-01","start":"09:00","end":"10:00"}
+PASS U196 撤销跨日编辑后结束日期真正清除（内存与磁盘） {"date":"2026-11-30","start":"09:00","end":"10:00","today":"2026-11-30"}
+PASS U196 反向跨日→当天→撤销恢复跨日 endDate {"afterMove":"2026-12-01","picker":true,"endDate":"2026-12-01","next":"2026-12-01","date":"2026-11-30","today":"2026-11-30"}
+PASS U197 最终日期超出 UNTIL 时创建被拒绝，草稿保留并说明 {"before":0,"after":0,"draft":"R9U197","msgs":["按当前重复规则，从 12 月 5 日 起没有任何真实实例；请调整截止日期或重复规则后再创建"]}
+PASS U197 调整到有效日期后正常创建 {"made":1}
+PASS U197 日程同样在最终开始日期无效时拒绝创建 {"made":0,"draft":"R9U197E","msgs":["按当前重复规则，从 12 月 5 日 起没有任何真实实例；请调整开始日期或重复规则后再创建"]}
+PASS U193 有可安排实例的重复系列进入唯一分组，计划计数与行数一致 {"row":true,"caps":["逾期未安排","今天截止未安排","重复系列","之后有截止","无截止"],"count":28,"rows":28,"group":"series"}
+PASS U193 桌面空槽挑选包含该系列 {"listed":true}
+PASS U193 计划搜索不丢对象 {"row":true}
+PASS U194 桌面 Month 日期格显示真实全天日程 {"d":"2026-12-20","pill":true,"alldays":["r9u194"]}
+PASS U194 手机 Month 圆点包含全天实例，隐藏日历后消失 {"dots":2,"hidden":1}
+PASS U200 手机 Month 连续点同一/不同日期都只更新选择，日视图按钮才进入 Day {"a":{"view":"month","browse":"2026-11-30","today":"2026-11-30"},"b":{"view":"month","browse":"2026-12-01","other":"2026-12-01"},"c":{"view":"day"}}
+PASS U175 父任务缺失时拒绝日历删除撤销，不产生孤立子任务 {"open":true,"kidItem":"tr-mx3c0mm4-h","parentItem":"tr-mx3c0mm5-i","clicked":true,"childLive":false,"calB":false,"msgs":["已移到回收站「R9U175 父」","「R9U175 子」的父任务仍在回收站；先恢复父任务，再撤销这次日历删除"],"kidStillTrashed":true}
+PASS U175 父任务恢复后，同一撤销正常恢复日历与完整父子链 {"kidItem":"tr-mx3c0n0a-j","childTrashed":true,"calGone":true,"undoLives":true,"restored":true,"stillTrashed":false,"clicked":true,"calC":true,"kid":true,"parentOk":true,"msgs":["已移到回收站「R9U175 父B」","已恢复「R9U175 父B」","已恢复日历「R9C」"]}
+PASS U185 恢复失败不修改回收站条目内容与顺序 {"beforeIds":["tr-mx3c0mm5-i","tr-mx3c0mm4-h","tr1","tr2","r9u185tr"],"afterIds":["tr-mx3c0mm5-i","tr-mx3c0mm4-h","tr1","tr2","r9u185tr"],"same":true,"liveSame":true,"calChild":[{"id":"r9u185k","title":"R9U185子","notes":"","cal":"r9gone2","priority":0,"tags":[],"due":{"hasTime":false,"date":null,"time":null},"repeat":null,"allocs":[],"subtasks":[],"reminders":[],"attach":[],"done":false,"parentId":"r9u185"}],"msgs":["本地存储写入失败：本次修改只保留在当前页面，刷新会丢失。请检查浏览器存储权限或空间。","本地存储写入失败：没有恢复，回收站保持原样。请检查浏览器存储权限后重试。"]}
+PASS U186 撤销写失败时父子关联完整还原到撤销前 {"restored":true,"parent":true,"parentId":"r9u186","trash":false,"msgs":["本地存储写入失败：撤销没有生效，对象保持恢复状态"]}
+PASS U187 数据集回滚后仍按当前回收站恢复；已删标签不复活，其他标签保留 {"open":true,"cal":true,"tagGone":true,"ev":true,"tags":["r9tg1"],"msgs":["已删除标签「R9T2」","已恢复日历「R9U」"]}
+PASS U188 备份 children 为对象 被干净拒绝、无 JS 异常、数据不变 {"open":true,"rejected":true,"text":"备份无法恢复这个文件不是完整的 R9.1 备份。当前数据没有被修改。问题1回收站条目的 children 不是数组关闭","unchanged":true}
+PASS U188 备份 children 为字符串 被干净拒绝、无 JS 异常、数据不变 {"open":true,"rejected":true,"text":"备份无法恢复这个文件不是完整的 R9.1 备份。当前数据没有被修改。问题1回收站条目的 children 不是数组关闭","unchanged":true}
+PASS U188 备份 children 含 null 被干净拒绝、无 JS 异常、数据不变 {"open":true,"rejected":true,"text":"备份无法恢复这个文件不是完整的 R9.1 备份。当前数据没有被修改。问题1回收站条目的子任务无效关闭","unchanged":true}
+PASS U191 预览明确跳过 UTC 跨日月/年规则，合法规则仍导入且计数准确 {"open":true,"hasReason":true,"text":"导入 ICSu191.ics7 个对象导入到日历个人默认工作家事健康生活学习R9AR9CR9U预览4日程3待办0重复4失败/跳过4 个对象含原型不支持的重复规则或时区，列为失败，不会静默改义。问题明细4U191月度跨日UTC 跨日的每月/每年重复无法无损转换U191年度跨日UTC 跨日的每月/每年重复无法无损转换U191待办月度跨日UTC 跨日的每月/每年重复无法无损转换U191待办年度跨日UTC 跨日的每月/每年重复无法无损转换取消导","importBtn":true,"e":["u191-weekly-utc","u191-monthly-same"],"t":["u191-todo-weekly-utc"],"monthly":0,"yearly":0}
+PASS U189 标签删除写失败：标签、关联、提示均正确 {"tag":true,"tags":["r9tagu"],"msgs":["本地存储写入失败：标签没有删除，关联与草稿保持原样"]}
+PASS U189 标签撤销写失败时保持删除状态 {"gone":true,"stillGone":true,"tags":[],"msgs":["本地存储写入失败：撤销没有生效，标签保持删除状态"]}
+PASS U189 正常撤销只恢复本次移除的标签关联 {"open":true,"restored":true,"tags":["r9tagv"]}
+PASS U190 移除标签写失败：关联保持且如实提示 {"tags":["r9tgx","r9tgy"],"msgs":["本地存储写入失败：本次修改只保留在当前页面，刷新会丢失。请检查浏览器存储权限或空间。","本地存储写入失败：标签没有移除，关联保持原样"]}
+PASS U190 移除标签成功后可撤销，且不覆盖之后新增的关联 {"afterRemove":["r9tgy"],"tags":["r9tgy","r9tgy2new","r9tgx"]}
+PASS U190 移除附件写失败：附件保持且如实提示 {"n":2,"msgs":["本地存储写入失败：附件没有移除"]}
+PASS U190 移除附件成功后可撤销恢复同一附件 {"n1":1,"n2":2}
+PASS U176 撤销第一份提案只改它自己的对象与历史，第二份完全不变 {"a":0,"b":1,"ids":["ai-mx3c0bep-2","ai-mx3c0cid-4","ai-mx3c0cpg-6","ai-mx3c0qt2-q","ai-mx3c0r06-s"],"states":["applied","applied","applied","revoked","applied"],"clicked":true,"n":2}
+PASS U199 搜索初始每类约 50 条，共 100 条 {"rows":100,"flat":100,"totals":{"todos":60,"events":60},"more":true}
+PASS U199 滚动近底自动继续加载，无重复遗漏 {"rows":120,"flat":120}
+PASS U199 打开详情再返回保留 query / 加载范围 / 结果 {"before":100,"base":100,"detail":true,"open":true,"q":"R9S","shown":100,"rows":120}
+PASS U199 快速切换查询只显示当前查询结果，旧结果不残留 {"rows":50,"flat":50,"shown":50}
+PASS U199 查询变窄后结果立即收窄，旧结果不残留 {"rows":11,"flat":11,"totals":{"todos":11,"events":0}}
+PASS U168 手机字段 due 取消后返回同一草稿 {"field":"due"}
+PASS U168 手机字段 repeat 取消后返回同一草稿 {"field":"repeat"}
+PASS U168 手机字段 tags 取消后返回同一草稿 {"field":"tags"}
+PASS U168 手机字段 remind 取消后返回同一草稿 {"field":"remind"}
+PASS U168 手机字段 attach 取消后返回同一草稿 {"field":"attach"}
+PASS U168 代表性应用标签后其余草稿字段保留 {"title":"R9U168","tags":["tg1"],"due":"2026-11-30"}
+PASS cleanup: dataset usable, no orphan dialog {"defOk":true,"ov":false}
+SUMMARY {"pass":72,"fail":0}
+ERRORS []

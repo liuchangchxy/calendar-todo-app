@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -486,5 +488,144 @@ void main() {
     final op = await (db.select(db.syncOutbox)).getSingle();
     expect(op.recordId, row.syncId);
     expect(op.baseRev, 0);
+  });
+
+  test('a calendar upsert carries its whole visible state', () async {
+    final calId = await db
+        .into(db.calendars)
+        .insert(
+          CalendarsCompanion.insert(
+            name: 'Study',
+            color: const Value('#9333EA'),
+          ),
+        );
+    await SyncOutbox.enqueueUpsert(db, RecordType.calendar, calId);
+
+    final op = await (db.select(db.syncOutbox)).getSingle();
+    final payload = jsonDecode(op.payloadJson!) as Map;
+    expect(payload['name'], 'Study');
+    expect(payload['color'], '#9333EA');
+    expect(payload['isDefault'], isFalse);
+  });
+
+  group('calendar entity (§23)', () {
+    SyncRecord calendarRecord({
+      required String id,
+      String name = 'Work',
+      String color = '#16A34A',
+      bool isDefault = false,
+      bool deleted = false,
+      int rev = 1,
+    }) => SyncRecord(
+      id: id,
+      type: RecordType.calendar,
+      payload: deleted
+          ? const {}
+          : {
+              'name': name,
+              'color': color,
+              'timezone': 'UTC',
+              'isDefault': isDefault,
+              'isActive': true,
+              'sortOrder': 0,
+            },
+      rev: rev,
+      deleted: deleted,
+      serverTs: DateTime.utc(2026, 9, 24, 9),
+    );
+
+    test(
+      'a remote calendar is created with its name, colour and identity',
+      () async {
+        await applyRecord(calendarRecord(id: 'cal-work'));
+
+        final row = await (db.select(
+          db.calendars,
+        )..where((t) => t.syncId.equals('cal-work'))).getSingle();
+        expect(row.name, 'Work');
+        expect(row.color, '#16A34A');
+        expect(row.isDefault, isFalse);
+        expect(row.serverRev, 1);
+      },
+    );
+
+    test('a pre-sync local calendar is adopted, not duplicated', () async {
+      // An install that created "Work" before calendars synced: same name, no
+      // identity. Adoption keeps its events where they are.
+      final localId = await db
+          .into(db.calendars)
+          .insert(CalendarsCompanion.insert(name: 'Work'));
+      final eventId = await db
+          .into(db.events)
+          .insert(
+            EventsCompanion.insert(
+              calendarId: localId,
+              summary: 'In work',
+              startDt: DateTime(2026, 9, 24, 10),
+              endDt: DateTime(2026, 9, 24, 11),
+            ),
+          );
+
+      await applyRecord(calendarRecord(id: 'cal-work'));
+
+      final rows = await (db.select(db.calendars)).get();
+      expect(rows.where((row) => row.name == 'Work'), hasLength(1));
+      final adopted = rows.singleWhere((row) => row.syncId == 'cal-work');
+      expect(adopted.id, localId);
+      final event = await (db.select(
+        db.events,
+      )..where((t) => t.id.equals(eventId))).getSingle();
+      expect(event.calendarId, localId);
+    });
+
+    test('the Default flag moves, and never leaves two defaults', () async {
+      await applyRecord(calendarRecord(id: 'cal-work', isDefault: true));
+
+      final rows = await (db.select(db.calendars)).get();
+      expect(rows.where((row) => row.isDefault), hasLength(1));
+      expect(rows.singleWhere((row) => row.isDefault).syncId, 'cal-work');
+      expect(
+        rows.firstWhere((row) => row.syncId == null).isDefault,
+        isFalse,
+        reason: 'the previous default must lose the flag, not share it',
+      );
+    });
+
+    test(
+      'a tombstone re-homes leftover rows to the Default Calendar',
+      () async {
+        await applyRecord(calendarRecord(id: 'cal-work'));
+        final work = await (db.select(
+          db.calendars,
+        )..where((t) => t.syncId.equals('cal-work'))).getSingle();
+        final eventId = await db
+            .into(db.events)
+            .insert(
+              EventsCompanion.insert(
+                calendarId: work.id,
+                summary: 'Still here',
+                startDt: DateTime(2026, 9, 24, 10),
+                endDt: DateTime(2026, 9, 24, 11),
+              ),
+            );
+
+        await applyRecord(
+          calendarRecord(id: 'cal-work', deleted: true, rev: 2),
+        );
+
+        expect(
+          await (db.select(
+            db.calendars,
+          )..where((t) => t.syncId.equals('cal-work'))).getSingleOrNull(),
+          isNull,
+        );
+        final event = await (db.select(
+          db.events,
+        )..where((t) => t.id.equals(eventId))).getSingle();
+        final fallback = await (db.select(db.calendars)).getSingle();
+        expect(fallback.isDefault, isTrue);
+        expect(event.calendarId, fallback.id, reason: '未到达的搬迁不能以级联删除为代价');
+      },
+    );
   });
 }

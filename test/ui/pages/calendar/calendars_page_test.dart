@@ -50,6 +50,8 @@ void main() {
         timezone: 'UTC',
         isActive: true,
         sortOrder: 0,
+        serverRev: 0,
+        isDefault: false,
       );
       await tester.pumpWidget(createWidget(calendars: [calendar]));
       await tester.pump();
@@ -66,6 +68,8 @@ void main() {
         timezone: 'UTC',
         isActive: true,
         sortOrder: 0,
+        serverRev: 0,
+        isDefault: false,
       );
       await tester.pumpWidget(createWidget(calendars: [calendar]));
       await tester.pump();
@@ -104,6 +108,8 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 0,
+              serverRev: 0,
+              isDefault: false,
             ),
             Calendar(
               id: work,
@@ -112,6 +118,8 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 1,
+              serverRev: 0,
+              isDefault: false,
             ),
           ],
         ),
@@ -168,6 +176,8 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 0,
+              serverRev: 0,
+              isDefault: false,
             ),
             Calendar(
               id: work,
@@ -176,6 +186,8 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 1,
+              serverRev: 0,
+              isDefault: false,
             ),
           ],
         ),
@@ -223,9 +235,7 @@ void main() {
       );
     });
 
-    testWidgets('moving contents queues every re-homed record', (
-      tester,
-    ) async {
+    testWidgets('moving contents queues every re-homed record', (tester) async {
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -259,6 +269,8 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 0,
+              serverRev: 0,
+              isDefault: false,
             ),
             Calendar(
               id: work,
@@ -267,6 +279,8 @@ void main() {
               timezone: 'UTC',
               isActive: true,
               sortOrder: 1,
+              serverRev: 0,
+              isDefault: false,
             ),
           ],
         ),

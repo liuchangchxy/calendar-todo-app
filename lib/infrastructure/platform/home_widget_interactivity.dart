@@ -27,7 +27,9 @@ String? widgetDeepLinkLocation(Uri? uri) {
 
 String? _quickAddLocation(Uri uri) {
   final date = _validDate(uri.queryParameters['date']);
-  return date == null ? quickAddLocation : '$quickAddLocation?date=$date';
+  final type = uri.queryParameters['type'] == 'event' ? 'event' : 'todo';
+  final query = <String, String>{if (date != null) 'date': date, 'type': type};
+  return '$quickAddLocation?${Uri(queryParameters: query).query}';
 }
 
 String? _widgetPathLocation(Uri uri) {
@@ -54,11 +56,16 @@ String? _widgetPathLocation(Uri uri) {
     return '$todosLocation&view=$view';
   }
   if (segments.length == 1 && segments.first == 'new-todo') {
-    return _quickAddLocation(uri);
+    final date = _validDate(query['date']);
+    return date == null
+        ? '$quickAddLocation?type=todo'
+        : '$quickAddLocation?date=$date&type=todo';
   }
   if (segments.length == 1 && segments.first == 'new-event') {
     final date = _validDate(query['date']);
-    return date == null ? '/event/new' : '/event/new?date=$date';
+    return date == null
+        ? '$quickAddLocation?type=event'
+        : '$quickAddLocation?date=$date&type=event';
   }
   if (segments.length == 1 && segments.first == 'todo') {
     final id = _positiveInt(query['id']);
@@ -66,7 +73,13 @@ String? _widgetPathLocation(Uri uri) {
   }
   if (segments.length == 1 && segments.first == 'event') {
     final id = _positiveInt(query['id']);
-    return id == null ? calendarLocation : '/event/detail?id=$id';
+    if (id == null) return calendarLocation;
+    // §20.2: a recurring event's row names its occurrence start. The detail
+    // is the same object plus the moment, so a link into 12/20 does not
+    // silently open the series anchor on 10/01.
+    final occurrenceStart = _validMs(query['occurrenceStart']);
+    if (occurrenceStart == null) return '/event/detail?id=$id';
+    return '/event/detail?id=$id&occurrenceStart=$occurrenceStart';
   }
   return null;
 }
@@ -83,6 +96,11 @@ String? _validDate(String? raw) {
 }
 
 String? _positiveInt(String? raw) {
+  final value = raw == null ? null : int.tryParse(raw);
+  return value != null && value > 0 ? '$value' : null;
+}
+
+String? _validMs(String? raw) {
   final value = raw == null ? null : int.tryParse(raw);
   return value != null && value > 0 ? '$value' : null;
 }

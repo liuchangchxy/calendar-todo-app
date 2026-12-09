@@ -583,7 +583,7 @@ void main() {
   );
 
   test(
-    'completion control path retains allocation lifecycle through undo',
+    'completion and its immediate undo restore the released plan',
     () async {
       final now = DateTime.now();
       final todoId = await db
@@ -636,8 +636,13 @@ void main() {
       expect(todo.completedAt == null, isTrue);
       expect(await allocationState(endedId), 'active');
       expect(await allocationState(ongoingId), 'active');
-      expect(await allocationState(futureId), 'invalidatedByCompletion');
-      expect(await allocationState(cancelledId), 'cancelledByUser');
+      // R9.1 §8.4 / §26.1-3: cancelling the completion inside the undo
+      // window restores the allocation this completion released. This test
+      // used to assert the opposite; the spec settled which behaviour is
+      // correct.
+      expect(await allocationState(futureId), 'active');
+      expect(await allocationState(cancelledId), 'cancelledByUser',
+          reason: 'a cancellation the user made is not a completion effect');
     },
   );
 

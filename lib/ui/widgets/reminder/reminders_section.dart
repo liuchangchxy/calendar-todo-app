@@ -117,9 +117,32 @@ class RemindersSection extends ConsumerWidget {
                                     )
                                   : null,
                               onRemove: enabled
-                                  ? () => ref.read(deleteReminderProvider)(
-                                      reminder.id,
-                                    )
+                                  ? () {
+                                      ref.read(deleteReminderProvider)(
+                                        reminder.id,
+                                      );
+                                      // §21.2: removing a reminder is undoable;
+                                      // the snackbar puts the same trigger
+                                      // back instead of asking first.
+                                      ScaffoldMessenger.of(context)
+                                        ..hideCurrentSnackBar()
+                                        ..showSnackBar(
+                                          SnackBar(
+                                            content: Text(l.reminderRemoved),
+                                            action: SnackBarAction(
+                                              label: l.undo,
+                                              onPressed: () => ref.read(
+                                                createReminderProvider,
+                                              )(
+                                                parentType: parentType,
+                                                parentId: parentId!,
+                                                triggerTime:
+                                                    reminder.triggerTime,
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                    }
                                   : null,
                             ),
                         ],

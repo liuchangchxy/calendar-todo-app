@@ -1,11 +1,14 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
+import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/todos_provider.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/shell/workspace_page.dart';
 import 'package:dayspark/ui/widgets/empty_state.dart';
@@ -14,6 +17,7 @@ import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/core/theme/app_spacing.dart';
 import 'package:dayspark/core/theme/app_typography.dart';
 import 'package:dayspark/domain/providers/default_tab_provider.dart';
+import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
 import 'package:dayspark/ui/shell/workspace_navigation.dart';
 
 class TrashPage extends ConsumerWidget {
@@ -26,6 +30,10 @@ class TrashPage extends ConsumerWidget {
     final deletedEventsAsync = ref.watch(deletedEventsProvider);
     final todos = deletedAsync.valueOrNull ?? [];
     final events = deletedEventsAsync.valueOrNull ?? [];
+    final calendars = ref.watch(calendarsProvider).valueOrNull ?? const [];
+    final names = <int, String>{
+      for (final calendar in calendars) calendar.id: calendar.name,
+    };
     final hasAny = todos.isNotEmpty || events.isNotEmpty;
 
     return WorkspacePage(
@@ -37,8 +45,12 @@ class TrashPage extends ConsumerWidget {
             label: l.emptyTrash,
             tone: DsButtonTone.danger,
             small: true,
-            onPressed: () =>
-                _confirmEmptyTrash(context, ref, l, todos.length + events.length),
+            onPressed: () => _confirmEmptyTrash(
+              context,
+              ref,
+              l,
+              todos.length + events.length,
+            ),
           ),
       ],
       child: deletedAsync.when(
@@ -74,8 +86,13 @@ class TrashPage extends ConsumerWidget {
                   ),
                   SliverList(
                     delegate: SliverChildBuilderDelegate(
-                      (context, index) =>
-                          _buildTodoTile(context, ref, l, todoRows[index]),
+                      (context, index) => _buildTodoTile(
+                        context,
+                        ref,
+                        l,
+                        todoRows[index],
+                        names,
+                      ),
                       childCount: todoRows.length,
                     ),
                   ),
@@ -86,8 +103,13 @@ class TrashPage extends ConsumerWidget {
                   ),
                   SliverList(
                     delegate: SliverChildBuilderDelegate(
-                      (context, index) =>
-                          _buildEventTile(context, ref, l, eventRows[index]),
+                      (context, index) => _buildEventTile(
+                        context,
+                        ref,
+                        l,
+                        eventRows[index],
+                        names,
+                      ),
                       childCount: eventRows.length,
                     ),
                   ),
@@ -105,6 +127,7 @@ class TrashPage extends ConsumerWidget {
     WidgetRef ref,
     AppLocalizations l,
     Todo todo,
+    Map<int, String> names,
   ) {
     // No swipe-to-delete: on a desktop pointer a swipe is a mistimed drag, and
     // the row already carries two explicit buttons.
@@ -113,13 +136,15 @@ class TrashPage extends ConsumerWidget {
       title: todo.summary,
       meta: DsMeta(
         parts: [
+          if (names[todo.calendarId] != null)
+            DsMetaPart(names[todo.calendarId]!),
           if (todo.deletedAt != null)
             DsMetaPart(l.deletedOn(DateFormatters.formatDate(todo.deletedAt!))),
         ],
       ),
       trailing: _restoreDeleteActions(
         l,
-        onRestore: () => ref.read(restoreTodoProvider)(todo.id),
+        onRestore: () => restoreTodoGuarded(context, ref, todo),
         onDelete: () => ref.read(permanentDeleteTodoProvider)(todo.id),
         confirmDelete: () => _confirmPermanentDelete(context, l),
       ),
@@ -131,20 +156,25 @@ class TrashPage extends ConsumerWidget {
     WidgetRef ref,
     AppLocalizations l,
     Event event,
+    Map<int, String> names,
   ) {
     return DsRow(
       key: ValueKey('trash-event-${event.id}'),
       title: event.summary,
       meta: DsMeta(
         parts: [
+          if (names[event.calendarId] != null)
+            DsMetaPart(names[event.calendarId]!),
           DsMetaPart(DateFormatters.formatDateTime(event.startDt)),
           if (event.deletedAt != null)
-            DsMetaPart(l.deletedOn(DateFormatters.formatDate(event.deletedAt!))),
+            DsMetaPart(
+              l.deletedOn(DateFormatters.formatDate(event.deletedAt!)),
+            ),
         ],
       ),
       trailing: _restoreDeleteActions(
         l,
-        onRestore: () => ref.read(restoreEventProvider)(event.id),
+        onRestore: () => restoreEventGuarded(context, ref, event),
         onDelete: () => ref.read(hardDeleteEventWithChildrenProvider)(event.id),
         confirmDelete: () => _confirmPermanentDelete(context, l),
       ),
@@ -360,3 +390,137 @@ class _TrashActionsState extends State<_TrashActions> {
     );
   }
 }
+
+/// R9.1 §15.7 / §26.1-12: restoring an object whose calendar was deleted must
+/// ask for a valid calendar first. Restoring onto the dead id would either
+/// violate the foreign key or resurrect a row that no surface can display.
+Future<void> restoreTodoGuarded(
+  BuildContext context,
+  WidgetRef ref,
+  Todo todo,
+) async {
+  await _restoreOntoLiveCalendar(
+    context,
+    ref,
+    calendarId: todo.calendarId,
+    restore: () => ref.read(restoreTodoProvider)(todo.id),
+    reassign: (calendarId) => ref.read(updateTodoProvider)(
+      todo.id,
+      TodosCompanion(calendarId: Value(calendarId)),
+    ),
+  );
+}
+
+/// Event counterpart of [restoreTodoGuarded].
+Future<void> restoreEventGuarded(
+  BuildContext context,
+  WidgetRef ref,
+  Event event,
+) async {
+  await _restoreOntoLiveCalendar(
+    context,
+    ref,
+    calendarId: event.calendarId,
+    restore: () => ref.read(restoreEventProvider)(event.id),
+    reassign: (calendarId) => ref.read(updateEventProvider)(
+      event.id,
+      EventsCompanion(calendarId: Value(calendarId)),
+    ),
+  );
+}
+
+/// Overridable calendar probe, so a test can make the read hang or throw
+/// without a real slow database. Production uses [_checkCalendar].
+final trashCalendarCheckProvider = Provider<TrashCalendarCheck>((ref) {
+  return (db, calendarId) async {
+    final check = await _checkCalendar(db, calendarId);
+    return check.exists;
+  };
+});
+
+typedef TrashCalendarCheck =
+    Future<bool> Function(AppDatabase db, int calendarId);
+
+/// One guarded restore for both object kinds.
+///
+/// The calendar check reads the database row directly instead of a stream
+/// provider. A provider that is slow or throws used to be read as "the
+/// calendar is gone" (empty list) or as "cannot tell" (timeout), and both
+/// paths restored the object anyway — exactly the bypass this guard exists to
+/// prevent. A failed read now propagates and the row reports the error, which
+/// is the honest outcome: the restore did not happen.
+Future<void> _restoreOntoLiveCalendar(
+  BuildContext context,
+  WidgetRef ref, {
+  required int calendarId,
+  required Future<void> Function() restore,
+  required Future<void> Function(int calendarId) reassign,
+}) async {
+  final db = ref.read(databaseProvider);
+  // The guard exists to protect a restore, not to delay one. A calendar read
+  // that cannot complete is not a licence to skip the check: without knowing
+  // whether the calendar still exists we would be restoring onto an id we
+  // never verified, which is the bypass this guard exists to prevent. It is
+  // also not a reason to spin forever, so the read is bounded and its failure
+  // is the error the row reports.
+  final bool exists;
+  try {
+    exists = await ref
+        .read(trashCalendarCheckProvider)(db, calendarId)
+        .timeout(const Duration(seconds: 2));
+  } catch (error) {
+    debugPrint('restore: calendar check failed: $error');
+    throw StateError('restore: calendar could not be verified');
+  }
+  if (exists) {
+    await restore();
+    return;
+  }
+  // The target is gone; the replacement has to be a live calendar. Reading
+  // them here is the same read the check already made, so it cannot disagree.
+  final live = await _liveCalendars(db).timeout(const Duration(seconds: 2));
+  if (!context.mounted) return;
+  if (live.isEmpty) {
+    // Nothing to move the object onto: restoring it would recreate the same
+    // broken reference, so the caller's error message is the right answer.
+    throw StateError('restore: no calendar exists to receive the object');
+  }
+  // A lone calendar is not a choice. Opening a picker with one option states
+  // an obvious fact as a question; moving the object there directly is the
+  // same result the picker would produce, with no tap added.
+  final liveDefault = defaultCalendarOf(live);
+  if (live.length == 1) {
+    await reassign(live.single.id);
+    await restore();
+    return;
+  }
+  final picked = await pickCalendar(
+    context,
+    ref,
+    selectedId: liveDefault?.id ?? live.first.id,
+  );
+  if (picked == null) return;
+  await reassign(picked);
+  await restore();
+}
+
+/// Whether the object's calendar still exists, plus the calendars it could
+/// be moved to when it does not.
+class _CalendarCheck {
+  const _CalendarCheck(this.exists, this.others);
+
+  final bool exists;
+  final List<Calendar> others;
+}
+
+Future<_CalendarCheck> _checkCalendar(AppDatabase db, int calendarId) async {
+  final target = await (db.select(
+    db.calendars,
+  )..where((row) => row.id.equals(calendarId))).getSingleOrNull();
+  if (target != null) return const _CalendarCheck(true, <Calendar>[]);
+  return _CalendarCheck(false, await _liveCalendars(db));
+}
+
+/// The calendars still open to receive a restored object.
+Future<List<Calendar>> _liveCalendars(AppDatabase db) =>
+    (db.select(db.calendars)..where((row) => row.isActive.equals(true))).get();

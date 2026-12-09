@@ -1,9 +1,17 @@
 import 'package:flutter/material.dart';
 
-/// v030 type scale: 11 / 12 / 13 / 15 / 17 / 20 / 24 / 26, three weights only.
+/// The v030 scale: 11 / 12 / 13 / 15 / 17 / 20 / 24 / 26, three weights only.
 ///
-/// The display-to-body ratio (26 / 15) carries the page hierarchy; weights
-/// stop at 600 — 700 reads as marketing, not as an app.
+/// This is the Material fallback for surfaces that have not been through the
+/// R9.1 rebuild (settings, forms, auxiliary pages). The prototype's own scale
+/// is role-based rather than a four-step ramp — page date 31, detail title 24,
+/// section head 16, list title 14.5 desktop / 15–16 phone, body 13–13.5, meta
+/// 11–11.5, group caption 10.5 — and the rebuilt surfaces (Today, Composer,
+/// the desktop bar, the A2 primitives) read it from `ui/design/r9.dart`
+/// instead of stretching this ramp.
+///
+/// The display-to-body ratio (26 / 15) still carries the page hierarchy;
+/// weights stop at 600 — 700 reads as marketing, not as an app.
 @immutable
 abstract final class AppTypography {
   static const List<FontFeature> tabular = [FontFeature.tabularFigures()];

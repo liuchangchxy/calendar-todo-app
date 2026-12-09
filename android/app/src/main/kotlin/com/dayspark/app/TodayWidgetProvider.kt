@@ -390,7 +390,7 @@ class TodayWidgetProvider : AppWidgetProvider() {
         )
         val eventId = item.eventId ?: -1
         val uri = if (eventId > 0) {
-          WidgetSupport.eventUri(eventId)
+          WidgetSupport.eventUri(eventId, item.occurrenceStart)
         } else {
           WidgetSupport.actionUri()
         }

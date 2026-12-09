@@ -259,7 +259,7 @@ void main() {
     await _settle(tester);
     await tester.tap(find.text('Tasks').last);
     await _settle(tester);
-    await tester.tap(find.text('By date'));
+    await tester.tap(find.text('Due'));
     await _settle(tester);
     await tester.tap(find.text('Unplanned').last);
     await _settle(tester);
@@ -340,7 +340,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('the shelf speaks in the row column and its chevron is honest', (
+  testWidgets('the unplanned bucket is one weak entry on Today', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -361,8 +361,8 @@ void main() {
             ),
           );
     }
-    // Two more sit in the bucket but never in the shelf: they carry a
-    // deadline and already appear under Due today.
+    // Two more sit in the bucket but never on Today: they carry a deadline and
+    // already appear under Due today.
     for (var i = 0; i < 2; i++) {
       await db
           .into(db.todos)
@@ -378,89 +378,20 @@ void main() {
     await tester.pumpWidget(_app(db));
     await _settle(tester);
 
-    // The "more" label belongs in the column the row titles start in.
-    final titleLeft = tester.getTopLeft(find.text('Free item 0')).dx;
-    final more = find.textContaining('more · ');
-    final moreLeft = tester.getTopLeft(more).dx;
-    expect((titleLeft - moreLeft).abs(), lessThanOrEqualTo(1));
-
-    // Nothing is left to expand, so the tap leaves for the bucket's view and
-    // the chevron must not promise a disclosure.
+    // §7.3: the bucket is a count and a doorway, not a shelf of rows.
+    expect(find.textContaining('5 unplanned'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      expect(find.text('Free item $i'), findsNothing);
+    }
     expect(find.byIcon(CupertinoIcons.chevron_down), findsNothing);
-    expect(find.byIcon(CupertinoIcons.chevron_up), findsOneWidget);
+    expect(find.byIcon(CupertinoIcons.chevron_up), findsNothing);
 
-    // The capture row says what Enter will do once it has focus.
+    // R9.1 §6.1: Today's bottom entry is the one composer, not a capture field.
     expect(find.text('Add'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('today-capture-field')));
+    await tester.tap(find.byKey(const ValueKey('today-composer-bar')));
     await _settle(tester);
-    expect(find.text('Add'), findsOneWidget);
+    expect(find.byKey(const ValueKey('a2-composer-title')), findsOneWidget);
 
-    expect(tester.takeException(), isNull);
-    await _unmount(tester);
-  });
-
-  testWidgets('the keyboard brings the shelf above the capture row', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(390, 667);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetViewInsets);
-
-    final calId = await db
-        .into(db.calendars)
-        .insert(CalendarsCompanion.insert(name: 'Personal'));
-    final now = DateTime.now();
-    final due = DateTime(now.year, now.month, now.day, 18);
-    for (var i = 0; i < 6; i++) {
-      await db
-          .into(db.todos)
-          .insert(
-            TodosCompanion.insert(
-              calendarId: calId,
-              summary: 'Due item $i',
-              dueDate: Value(due),
-            ),
-          );
-    }
-    for (var i = 0; i < 5; i++) {
-      await db
-          .into(db.todos)
-          .insert(
-            TodosCompanion.insert(
-              calendarId: calId,
-              summary: 'Free item $i',
-            ),
-          );
-    }
-
-    await tester.pumpWidget(_app(db));
-    await _settle(tester);
-
-    final scrollable = tester.state<ScrollableState>(
-      find.descendant(
-        of: find.byKey(const ValueKey('a2-today-list')),
-        matching: find.byType(Scrollable),
-      ),
-    );
-    expect(scrollable.position.pixels, 0);
-
-    await tester.tap(find.byKey(const ValueKey('today-capture-field')));
-    await _settle(tester);
-    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    await _settle(tester, 14);
-
-    // The shelf is the group the capture row feeds: once the keyboard takes
-    // its space, the list follows to its end so all of it stays readable.
-    expect(scrollable.position.extentAfter, 0);
-    final more = find.textContaining('more · Show all');
-    expect(more, findsOneWidget);
-    final capture = tester.getRect(
-      find.byKey(const ValueKey('today-capture-field')),
-    );
-    expect(tester.getRect(more).bottom, lessThanOrEqualTo(capture.top));
     expect(tester.takeException(), isNull);
     await _unmount(tester);
   });
@@ -493,15 +424,17 @@ void main() {
       }
     }
 
-    // Today shelves the two unplanned todos.
-    expectSingleOrigin();
+    // Today no longer draws unplanned rows; the weak entry is the only
+    // unplanned surface there (§7.3).
+    expect(find.text('Origin one'), findsNothing);
+    expect(find.textContaining('2 unplanned'), findsOneWidget);
 
     await tester.tap(find.text('Tasks').first);
     await _settle(tester, 10);
 
     // Tasks opens on 按日期, which does not carry bare todos; switch to
     // 未安排 through the header's mode sheet.
-    await tester.tap(find.text('By date'));
+    await tester.tap(find.text('Due'));
     await _settle(tester, 10);
     await tester.tap(find.text('Unplanned').last);
     await _settle(tester, 10);
@@ -511,7 +444,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('desktop todo shows the browsed day and its plan bar', (
+  testWidgets('desktop todo shows the browsed day and the shared composer', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({'default_tab': 'todos'});
@@ -520,9 +453,11 @@ void main() {
     await tester.pumpWidget(_app(db));
     await _settle(tester);
 
-    expect(find.text('By date'), findsOneWidget);
-    expect(find.byType(A2PlanBar), findsOneWidget);
-    expect(find.text('Plan this day'), findsOneWidget);
+    expect(find.text('Due'), findsOneWidget);
+    // R9.1 §6.1 replaced the per-mode "plan this day" bar with the composer
+    // every workspace shares.
+    expect(find.byType(A2ComposerBar), findsOneWidget);
+    expect(find.text('Plan this day'), findsNothing);
 
     await _unmount(tester);
   });
@@ -534,9 +469,10 @@ void main() {
     await tester.pumpWidget(_app(db));
     await _settle(tester);
 
-    expect(find.text('By date'), findsOneWidget);
-    // Browsing today: the strip's first line is the day itself.
-    await tester.tap(find.text('Today').first);
+    expect(find.text('Due'), findsOneWidget);
+    // Browsing today: the calendar button at the end of the window opens the
+    // month/year picker.
+    await tester.tap(find.byKey(const ValueKey('todos-date-strip-picker')));
     await _settle(tester, 10);
 
     expect(find.text('Month'), findsOneWidget);

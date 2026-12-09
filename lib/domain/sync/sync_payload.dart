@@ -98,12 +98,18 @@ Future<Map<String, Object?>> todoToPayload(AppDatabase db, Todo t) async {
     'calendarSyncId': calSyncId,
     'summary': t.summary,
     'dueDate': isoOf(t.dueDate),
+    // R9.1 §23: the due kind travels with the deadline; without it a peer
+    // device would re-derive date-only from the clock and lose it.
+    'dueHasTime': t.dueHasTime,
     'startDate': isoOf(t.startDate),
     'priority': t.priority,
     'status': t.status,
     'description': t.description,
     'rrule': t.rrule,
     'completedAt': isoOf(t.completedAt),
+    // Device-local by nature (a 5-second window); carried so a reopen on
+    // another device in that window also restores the released plan.
+    'completionReversibleUntil': isoOf(t.completionReversibleUntil),
     'percentComplete': t.percentComplete,
     'deletedAt': isoOf(t.deletedAt),
     'createdAt': isoOf(t.createdAt),
@@ -146,6 +152,19 @@ Map<String, Object?> reminderToPayload(Reminder reminder) => <String, Object?>{
 Map<String, Object?> tagToPayload(Tag tag) => <String, Object?>{
   'name': tag.name,
   'color': tag.color,
+};
+
+/// §23: a calendar is an entity, not a label attached to its contents. The
+/// payload carries the whole visible state so another device can create the
+/// same calendar — name, colour and the Default flag — instead of inventing a
+/// local row and adopting it the first time an event arrives.
+Map<String, Object?> calendarToPayload(Calendar calendar) => <String, Object?>{
+  'name': calendar.name,
+  'color': calendar.color,
+  'timezone': calendar.timezone,
+  'isDefault': calendar.isDefault,
+  'isActive': calendar.isActive,
+  'sortOrder': calendar.sortOrder,
 };
 
 Map<String, Object?> tagAssociationToPayload({
@@ -225,9 +244,14 @@ Future<int> resolveCalendarId(
     }
   }
 
+  // §23: resolve onto the Default Calendar, not "whichever row is first".
   final first =
       await (db.select(db.calendars)
-            ..orderBy([(t) => OrderingTerm.asc(t.id)])
+            ..where((t) => t.isDefault.equals(true))
+            ..limit(1))
+          .getSingleOrNull() ??
+      await (db.select(db.calendars)
+            ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])
             ..limit(1))
           .getSingleOrNull();
   if (first != null) {
@@ -245,6 +269,7 @@ Future<int> resolveCalendarId(
       .insert(
         CalendarsCompanion.insert(
           name: 'Personal',
+          isDefault: const Value(true),
           syncId: calendarSyncId != null
               ? Value(calendarSyncId)
               : const Value.absent(),

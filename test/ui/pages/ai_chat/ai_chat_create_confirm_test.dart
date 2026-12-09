@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:dayspark/data/local/database/app_database.dart';
@@ -112,7 +114,7 @@ void main() {
     await tester.tap(find.text('Add Task'));
     await _settle(tester);
 
-    expect(find.text('New Task'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai-proposal-review')), findsOneWidget);
     expect(find.text('Buy milk'), findsOneWidget);
     expect(await db.select(db.todos).get(), isEmpty);
 
@@ -129,7 +131,7 @@ void main() {
 
     await tester.tap(find.text('Add Task'));
     await _settle(tester);
-    await tester.tap(find.text('Create'));
+    await tester.tap(find.byKey(const ValueKey('ai-proposal-apply')));
     await _settle(tester);
 
     final rows = await db.select(db.todos).get();
@@ -168,6 +170,117 @@ void main() {
     await _unmount(tester);
   });
 
+  testWidgets('the proposal applies to the Default Calendar when none is named',
+      (tester) async {
+    // Two calendars exist; the second carries isDefault. A proposal that names
+    // no calendar must land there — not in whichever row happens to be first
+    // (§18.2, appendix C).
+    await (db.update(db.calendars)..where((c) => c.id.equals(1))).write(
+      const CalendarsCompanion(isDefault: Value(false)),
+    );
+    await db
+        .into(db.calendars)
+        .insert(
+          CalendarsCompanion.insert(
+            name: 'Work',
+            isDefault: const Value(true),
+          ),
+        );
+
+    await tester.pumpWidget(_app(db));
+    await _settle(tester);
+    await tester.tap(find.text('Add Task'));
+    await _settle(tester);
+
+    // The inherited calendar is shown, and said to be inherited.
+    expect(find.text('Work'), findsOneWidget);
+    expect(
+      find.textContaining('inherited from Default Calendar'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('ai-proposal-apply')));
+    await _settle(tester);
+
+    final rows = await db.select(db.todos).get();
+    expect(rows, hasLength(1));
+    final workId = (await (db.select(
+      db.calendars,
+    )..where((c) => c.name.equals('Work'))).getSingle()).id;
+    expect(rows.single.calendarId, workId);
+    await _unmount(tester);
+  });
+
+  testWidgets('Modify hands the understood draft to the full form, writes nothing',
+      (tester) async {
+    final router = GoRouter(
+      initialLocation: '/ai',
+      routes: [
+        GoRoute(path: '/ai', builder: (_, __) => const AiChatPage()),
+        GoRoute(
+          path: '/todo/new',
+          builder: (_, state) => Scaffold(
+            body: Text('form ${state.uri.queryParameters['summary']}'),
+          ),
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          featureFlagsProvider.overrideWith(
+            (ref) async => FeatureFlags({FeatureFlag.aiAssistant: true}),
+          ),
+          isAiConfiguredProvider.overrideWith(
+            (ref) async => (await ref.watch(aiConfigProvider.future)) != null,
+          ),
+          aiConfigProvider.overrideWith(
+            (ref) => Future.value(
+              AiConfig(
+                apiKey: 'k',
+                baseUrl: 'https://example.invalid/v1',
+                model: 'm',
+              ),
+            ),
+          ),
+          parseNaturalLanguageProvider.overrideWithValue((
+            {required config, required input, required type}) async => _parsed,
+          ),
+          aiChatProvider.overrideWith(
+            (ref) => FakeAiChatNotifier([
+              AiChatMessage(role: 'assistant', content: 'Buy milk next month.'),
+            ]),
+          ),
+        ],
+        child: MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: const [
+            ...AppLocalizations.localizationsDelegates,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+        ),
+      ),
+    );
+    await _settle(tester);
+
+    await tester.tap(find.text('Add Task'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('ai-proposal-modify')));
+    // One settle for the dialog's exit, one for the push it triggers.
+    await tester.pumpAndSettle();
+
+    // §18.2: Modify is a real exit, not a silent apply.
+    expect(await db.select(db.todos).get(), isEmpty);
+    expect(find.textContaining('form Buy milk'), findsOneWidget);
+    router.dispose();
+    await _unmount(tester);
+  });
+
   testWidgets('a second tap mid-flow cannot duplicate the row', (tester) async {
     final gate = Completer<void>();
     var writes = 0;
@@ -183,6 +296,7 @@ void main() {
                   required priority,
                   required status,
                   dueDate,
+                  dueHasTime,
                   startDate,
                   description,
                   rrule,
@@ -201,7 +315,7 @@ void main() {
 
     await tester.tap(find.text('Add Task'));
     await _settle(tester);
-    await tester.tap(find.text('Create'));
+    await tester.tap(find.byKey(const ValueKey('ai-proposal-apply')));
     await _settle(tester);
 
     // The write is in flight, so the chip that started it is disabled.

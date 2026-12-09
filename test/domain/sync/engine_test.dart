@@ -15,6 +15,7 @@ import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark/domain/records/reminder_reconciler.dart';
 import 'package:dayspark/domain/sync/sync_applier.dart';
 import 'package:dayspark/domain/sync/sse_listener.dart';
+import 'package:dayspark/domain/sync/sync_api_client.dart';
 import 'package:dayspark/domain/sync/sync_engine.dart';
 import 'package:dayspark/domain/sync/sync_outbox.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
@@ -309,21 +310,27 @@ void main() {
     cursors.value = 7;
     final id = await insertEvent('offline edit');
     await SyncOutbox.enqueueUpsert(db, RecordType.event, id);
-    final pending = await (db.select(db.syncOutbox)).getSingle();
+    final pending = await (db.select(
+      db.syncOutbox,
+    )..where((t) => t.type.equals(RecordType.event.wireName))).getSingle();
 
     api.onPush = (request) {
       expect(request.cursor, 7, reason: 'push piggybacks the stored cursor');
       expect(request.deviceId, 'device-under-test');
-      expect(request.ops, hasLength(1));
-      final op = request.ops.single;
+      final op = request.ops.singleWhere(
+        (op) => op.type == RecordType.event,
+        orElse: () => throw StateError('event op missing'),
+      );
       expect(op.opId, pending.opId);
       expect(op.op, OpType.upsert);
       expect(op.recordId, pending.recordId);
       expect(op.fields!['summary'], 'offline edit');
       expect(op.baseRev, 0);
       return PushResponse(
-        results: [
-          OpResult(
+        results: answerOps(
+          request,
+          focus: RecordType.event,
+          onFocus: (op) => OpResult(
             opId: op.opId,
             status: OpStatus.applied,
             serverRecord: SyncRecord(
@@ -335,7 +342,7 @@ void main() {
               serverTs: DateTime.utc(2026, 9, 23, 10),
             ),
           ),
-        ],
+        ),
         piggyback: [
           SyncRecord(
             id: 'other-remote',
@@ -457,11 +464,13 @@ void main() {
       final recordId = row.syncId!;
 
       api.onPush = (request) {
-        final op = request.ops.single;
+        final op = request.ops.singleWhere((op) => op.type == RecordType.event);
         expect(op.baseRev, 3, reason: 'baseRev read from live serverRev');
         return PushResponse(
-          results: [
-            OpResult(
+          results: answerOps(
+            request,
+            focus: RecordType.event,
+            onFocus: (op) => OpResult(
               opId: op.opId,
               status: OpStatus.conflict,
               code: 'conflict',
@@ -486,7 +495,7 @@ void main() {
                 serverTs: DateTime.utc(2026, 9, 23, 10),
               ),
             ),
-          ],
+          ),
           piggyback: const [],
           cursor: 0,
         );
@@ -515,13 +524,15 @@ void main() {
     await SyncOutbox.enqueueUpsert(db, RecordType.event, id);
 
     api.onPush = (request) => PushResponse(
-      results: [
-        OpResult(
-          opId: request.ops.single.opId,
+      results: answerOps(
+        request,
+        focus: RecordType.event,
+        onFocus: (op) => OpResult(
+          opId: op.opId,
           status: OpStatus.rejected,
           code: 'validation',
         ),
-      ],
+      ),
       piggyback: const [],
       cursor: 0,
     );
@@ -640,13 +651,64 @@ void main() {
     final ops = api.pushCalls.single.ops;
     expect(
       ops,
-      hasLength(2),
-      reason: 'live rows queued, trashed-but-never-synced row skipped',
+      hasLength(4),
+      reason:
+          'live rows queued, trashed-but-never-synced row skipped, and both '
+          'pre-existing calendars travel as entities of their own',
     );
-    expect(ops.map((o) => o.type).toSet(), {RecordType.event, RecordType.todo});
+    expect(ops.map((o) => o.type).toSet(), {
+      RecordType.event,
+      RecordType.todo,
+      RecordType.calendar,
+    });
+    expect(ops.where((o) => o.type == RecordType.calendar), hasLength(2));
     expect(cursors.value, isNotNull);
     expect(await (db.select(db.syncOutbox)).get(), isEmpty);
   });
+
+  test(
+    'a dead connection is classified offline, a refused credential is not',
+    () async {
+      cursors.value = 0;
+      api.pushError = const SyncTransportException(0);
+      await buildEngine().start();
+      expect(
+        engine.status.lastFailure,
+        SyncFailure.offline,
+        reason: 'local work continues — not an error the user can fix',
+      );
+
+      api.pushError = SyncApiException(401, 'unauthorized', 'expired');
+      await engine.requestRound();
+      expect(engine.status.lastFailure, SyncFailure.authRequired);
+    },
+  );
+
+  test(
+    'calendars are pushed once when the server first supports them',
+    () async {
+      // A device upgrading from a build without calendar sync: its calendars
+      // were never sent even though their events were.
+      cursors.value = 0;
+      cursors.calendarEntityEnabled = null;
+
+      await buildEngine().start();
+
+      final first = api.pushCalls.single.ops
+          .where((op) => op.type == RecordType.calendar)
+          .toList();
+      expect(first, hasLength(2), reason: 'both pre-existing calendars');
+      expect(cursors.calendarEntityEnabled, isTrue);
+
+      await engine.requestRound();
+
+      expect(
+        api.pushCalls.last.ops.where((op) => op.type == RecordType.calendar),
+        isEmpty,
+        reason: 'the one-time push must not repeat every round',
+      );
+    },
+  );
 
   test(
     'server without TaskAllocation capability leaves allocation queued',
@@ -776,13 +838,15 @@ void main() {
 
     api.onPush = (request) {
       pushes++;
-      final op = request.ops.single;
+      final op = request.ops.singleWhere((op) => op.type == RecordType.event);
       if (pushes == 1) {
         expect(op.fields!['summary'], 'v1');
         firstPayload = op.fields!;
         return PushResponse(
-          results: [
-            OpResult(
+          results: answerOps(
+            request,
+            focus: RecordType.event,
+            onFocus: (op) => OpResult(
               opId: op.opId,
               status: OpStatus.applied,
               serverRecord: SyncRecord(
@@ -794,7 +858,7 @@ void main() {
                 serverTs: DateTime.utc(2026, 9, 23, 10),
               ),
             ),
-          ],
+          ),
           piggyback: const [],
           cursor: request.cursor ?? 0,
         );
@@ -809,8 +873,10 @@ void main() {
       }, reason: 'dirty-fields-only push');
       expect(op.fields!['summary'], 'v2');
       return PushResponse(
-        results: [
-          OpResult(
+        results: answerOps(
+          request,
+          focus: RecordType.event,
+          onFocus: (op) => OpResult(
             opId: op.opId,
             status: OpStatus.applied,
             serverRecord: SyncRecord(
@@ -822,7 +888,7 @@ void main() {
               serverTs: DateTime.utc(2026, 9, 23, 11),
             ),
           ),
-        ],
+        ),
         piggyback: const [],
         cursor: request.cursor ?? 0,
       );
@@ -1094,9 +1160,11 @@ void main() {
       )..where((t) => t.id.equals(id))).getSingle();
 
       api.onPush = (request) => PushResponse(
-        results: [
-          OpResult(
-            opId: request.ops.single.opId,
+        results: answerOps(
+          request,
+          focus: RecordType.event,
+          onFocus: (op) => OpResult(
+            opId: op.opId,
             status: OpStatus.conflict,
             code: 'conflict',
             serverRecord: remoteEvent(
@@ -1105,7 +1173,7 @@ void main() {
               rev: 9,
             ),
           ),
-        ],
+        ),
         piggyback: const [],
         cursor: 0,
       );

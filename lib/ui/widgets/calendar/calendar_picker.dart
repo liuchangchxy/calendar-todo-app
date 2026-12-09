@@ -6,6 +6,7 @@ import 'package:dayspark/core/theme/app_typography.dart';
 import 'package:dayspark/core/utils/color_utils.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/ui/widgets/color_swatch_grid.dart';
 
 const kCalendarColors = [
@@ -60,7 +61,8 @@ class _CalendarPickerSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context)!;
     final calendars = ref.watch(calendarsProvider).valueOrNull ?? const [];
-    final selected = selectedId ?? (calendars.isEmpty ? null : calendars.first.id);
+    // §23: the default calendar is the pre-selected answer, not row one.
+    final selected = selectedId ?? defaultCalendarIdOf(calendars);
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(

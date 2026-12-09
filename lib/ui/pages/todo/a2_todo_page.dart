@@ -12,6 +12,7 @@ import 'package:dayspark/core/utils/date_formatters.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/models/calendar_event_adapter.dart';
 import 'package:dayspark/domain/providers/action_projection_provider.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/providers/calendar_view_provider.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
@@ -25,6 +26,7 @@ import 'package:dayspark/ui/pages/home/day_agenda.dart';
 import 'package:dayspark/ui/shell/workspace_navigation.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'package:dayspark/ui/widgets/todo/todo_completion.dart';
+import 'package:dayspark/ui/widgets/date/a2_near_date_strip.dart';
 import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 
 import 'a2_composer.dart';
@@ -45,13 +47,15 @@ class A2TodoPage extends ConsumerStatefulWidget {
     this.onScheduleTodo,
     this.onOpenEvent,
     this.onOpenUnplanned,
+    this.onCompose,
     this.trailingActions = const <Widget>[],
     this.detail,
   });
 
   final DateTime now;
   final DayAgenda dayAgenda;
-  final ValueChanged<Todo>? onOpenTodo;
+  final void Function(Todo todo, String? occurrenceId)? onOpenTodo;
+
   /// Returns whether the write actually happened; a dismissed occurrence
   /// picker must not read as a completion.
   final Future<bool> Function(Todo todo, String? occurrenceId, bool completed)?
@@ -61,6 +65,9 @@ class A2TodoPage extends ConsumerStatefulWidget {
   final ValueChanged<Todo>? onScheduleTodo;
   final ValueChanged<CalendaEventAdapter>? onOpenEvent;
   final VoidCallback? onOpenUnplanned;
+
+  /// Opens the unified composer (R9.1 §6.1).
+  final VoidCallback? onCompose;
   final List<Widget> trailingActions;
   final Widget? detail;
 
@@ -71,7 +78,20 @@ class A2TodoPage extends ConsumerStatefulWidget {
 class _A2TodoPageState extends ConsumerState<A2TodoPage> {
   static const Duration _undoWindow = Duration(seconds: 5);
 
-  bool _captureFocused = false;
+  /// The window the near-date strip is showing.
+  ///
+  /// It is state, not a function of the browsed date: tapping a day inside the
+  /// window must move only the selection, and re-deriving the window from the
+  /// new date would slide it on every tap (§5.2).
+  DateTime? _stripAnchor;
+
+  /// §8.3: "Completed" in All folds by default, and the fold lives only for
+  /// this session — a restart shows the stack again, which is the design's
+  /// "default folded, user may expand" rule.
+  bool _completedExpanded = false;
+
+  /// §8.3: active groups start open but may be folded for this session.
+  final Set<String> _foldedGroups = {};
 
   final Map<String, _UndoEntry> _undoEntries = {};
   final Map<String, _UndoSlot> _lastSlots = {};
@@ -93,12 +113,6 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
 
   bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
-
-  int _daysBetween(DateTime a, DateTime b) => DateTime.utc(
-    a.year,
-    a.month,
-    a.day,
-  ).difference(DateTime.utc(b.year, b.month, b.day)).inDays;
 
   TextStyle _type(
     double size,
@@ -256,17 +270,6 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     );
   }
 
-  Future<void> _capture(String text) async {
-    final callback = widget.onCapture;
-    if (callback == null) return;
-    try {
-      await callback(text);
-    } on Object catch (error) {
-      debugPrint('todo: capture failed: $error');
-      if (mounted) showCompletionError(context, error);
-    }
-  }
-
   void _selectMode(TodosView view) {
     if (view is TodosInboxView && widget.onOpenUnplanned != null) {
       widget.onOpenUnplanned!();
@@ -330,7 +333,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     // bar outside this page prints a date but cannot open a picker, so the
     // strip is the only honest entry on both platforms.
     final strip = view is TodosDayView
-        ? _dateStrip(l, viewed, desktop: desktop)
+        ? _nearDateStrip(l, viewed, desktop: desktop)
         : null;
     final footer = _footer(l, view, viewed);
 
@@ -366,15 +369,24 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
         allAsync.isLoading && !allAsync.hasValue,
       );
     } else {
-      body = _dayBody(l, names, selection, desktop, visible);
+      body = _dayBody(l, allRows, selection, desktop, visible);
     }
 
     if (desktop) {
+      // §8.5: single centred column below 1180, master-detail above it, and a
+      // wider total only once the screen can carry it.
+      final width = MediaQuery.sizeOf(context).width;
+      final maxWidth = width >= 1440
+          ? 1320.0
+          : width >= 1180
+          ? 1120.0
+          : 880.0;
+      final detailWidth = width >= 1440 ? 420.0 : 400.0;
       return Material(
         color: ds.bg,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1240),
+            constraints: BoxConstraints(maxWidth: maxWidth),
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Row(
@@ -401,7 +413,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
                   ),
                   if (widget.detail != null) ...[
                     const SizedBox(width: 20),
-                    SizedBox(width: 320, child: widget.detail!),
+                    SizedBox(width: detailWidth, child: widget.detail!),
                   ],
                 ],
               ),
@@ -438,14 +450,16 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     final active = allRows.where((todo) => todo.status != 'COMPLETED').length;
     final String title;
     final String subtitle;
+    // R9.1 §8.1: the three modes are named 未安排 / 全部 / 截止. The old
+    // "Inbox"/"By date" wording is gone from every user-facing surface.
     if (view is TodosInboxView) {
       title = l.inbox;
       subtitle = l.todoUnplannedContext(unplanned.length, withDue);
     } else if (view is TodosAllView) {
-      title = l.allTasks;
+      title = l.modeAll;
       subtitle = l.todoAllSummary(allRows.length, active);
     } else {
-      title = l.byDateTitle;
+      title = l.modeDue;
       subtitle = l.byDateContext;
     }
     final actions = <Widget>[
@@ -574,7 +588,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               ),
               _modeRow(
                 icon: CupertinoIcons.list_bullet,
-                label: l.allTasks,
+                label: l.modeAll,
                 active: view is TodosAllView,
                 onTap: () {
                   Navigator.of(dialogContext).pop();
@@ -583,7 +597,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               ),
               _modeRow(
                 icon: CupertinoIcons.calendar,
-                label: l.byDateTitle,
+                label: l.modeDue,
                 hint: l.pickDateHint,
                 active: view is TodosDayView,
                 onTap: () {
@@ -630,7 +644,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               ),
               _modeRow(
                 icon: CupertinoIcons.list_bullet,
-                label: l.allTasks,
+                label: l.modeAll,
                 active: view is TodosAllView,
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -639,7 +653,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               ),
               _modeRow(
                 icon: CupertinoIcons.calendar,
-                label: l.byDateTitle,
+                label: l.modeDue,
                 hint: l.pickDateHint,
                 active: view is TodosDayView,
                 onTap: () {
@@ -700,7 +714,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
 
   // -------------------------------------------------------------- date strip
 
-  Widget _dateStrip(
+  Widget _nearDateStrip(
     AppLocalizations l,
     DateTime viewed, {
     bool desktop = false,
@@ -708,168 +722,104 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     final ds = context.ds;
     final day = _dayOf(viewed);
     final today = _dayOf(widget.now);
-    final isToday = _sameDay(day, today);
-    final dateText =
-        '${DateFormat.MMMd(_locale).format(day)} '
+    final width = desktop
+        ? A2NearDateStrip.desktopDays
+        : A2NearDateStrip.mobileDays;
+    final current = _stripAnchor == null
+        ? A2NearDateStrip.windowFor(day, width)
+        : A2NearDateStrip.windowFrom(_stripAnchor!, width);
+    // Slide only when the browsed day has left the window; otherwise the row
+    // keeps the days it is already showing. Remembering the *first day* (not a
+    // centre) keeps the window stable across taps.
+    final window = A2NearDateStrip.isInside(current, day)
+        ? current
+        : A2NearDateStrip.windowFor(day, width);
+    _stripAnchor = window.first;
+    // The window shows bare day numbers, so the header names the selection in
+    // full — the page must always say which date it is on, in words.
+    final monthLabel = DateFormat.yM(_locale).format(day);
+    final selectedLabel =
+        '${DateFormat.MMMd(_locale).format(day)} · '
         '${DateFormat.E(_locale).format(day)}';
-    final delta = _daysBetween(day, today);
-    final line1 = isToday ? l.today : dateText;
-    final line2 = isToday
-        ? '$dateText · ${day.year}'
-        // The sign is the point: browsing into the past must not read "In 5
-        // days". Only the relative label differs by direction; the year stays.
-        : delta > 0
-        ? '${l.inDaysCount(delta)} · ${day.year}'
-        : '${l.daysAgo(-delta)} · ${day.year}';
-
-    final chevron = Container(
-      width: 28,
-      height: 28,
-      decoration: BoxDecoration(
-        color: ds.primarySoft,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Center(
-        child: Icon(CupertinoIcons.chevron_down, size: 16, color: ds.primary),
-      ),
-    );
-    final text = Column(
+    return Column(
       mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          line1,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: _type(17, FontWeight.w600, ds.ink, height: 1.4),
-        ),
-        Text(
-          line2,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: _type(
-            12,
-            FontWeight.w400,
-            ds.ink3,
-          ).copyWith(fontFeatures: AppTypography.tabular),
-        ),
-      ],
-    );
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        key: const ValueKey('todos-date-strip'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () => showMonthYearPicker(context, initial: day),
-        child: Container(
-          // 56 is the design's strip height; the inner controls stay at their
-          // drawn sizes and grow only their touch targets.
-          constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
-          decoration: BoxDecoration(
-            // Inside the desktop card the strip stays on the card's surface;
-            // on the phone it sits on the page background as the design draws.
-            color: desktop ? ds.surface : ds.bg,
-            border: Border(bottom: BorderSide(color: ds.lineSoft)),
-          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 12, 0),
           child: Row(
             children: [
-              Expanded(child: text),
-              const SizedBox(width: 12),
-              // "Today" is the second thing the design's strip does: tapping
-              // the chevron opens the picker, tapping the day jumps back.
-              if (!isToday)
-                _dateStripAction(
-                  label: l.today,
-                  tooltip: l.goToToday,
-                  onTap: () =>
-                      ref.read(viewedDateProvider.notifier).state = today,
-                ),
-              if (!isToday) const SizedBox(width: 8),
-              Tooltip(
-                message: l.pickDateHint,
-                child: Semantics(
-                  button: true,
-                  label: l.pickDateHint,
-                  child: chevron,
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        selectedLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _type(13, FontWeight.w600, ds.ink2),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      monthLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _type(
+                        12,
+                        FontWeight.w400,
+                        ds.ink3,
+                      ).copyWith(fontFeatures: AppTypography.tabular),
+                    ),
+                  ],
                 ),
               ),
+              if (!_sameDay(day, today))
+                TextButton(
+                  key: const ValueKey('todos-date-strip-today'),
+                  onPressed: () =>
+                      ref.read(viewedDateProvider.notifier).state = today,
+                  style: TextButton.styleFrom(
+                    foregroundColor: ds.primary,
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                  child: Text(
+                    l.today,
+                    style: _type(12, FontWeight.w500, ds.primary),
+                  ),
+                ),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _dateStripAction({
-    required String label,
-    required String tooltip,
-    required VoidCallback onTap,
-  }) {
-    final ds = context.ds;
-    return Tooltip(
-      message: tooltip,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          key: const ValueKey('todos-date-strip-today'),
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          // The visible pill is 28 high; the touch target is the design's 48.
-          child: SizedBox(
-            height: 48,
-            child: Center(
-              child: Container(
-                height: 28,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: ds.primarySoft,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: _type(13, FontWeight.w500, ds.primary),
-                ),
-              ),
-            ),
-          ),
+        A2NearDateStrip(
+          days: window,
+          selected: day,
+          today: today,
+          onSelect: (picked) =>
+              ref.read(viewedDateProvider.notifier).state = picked,
+          onOpenPicker: () => showMonthYearPicker(context, initial: day),
+          pickerTooltip: l.pickDateHint,
         ),
-      ),
+      ],
     );
   }
 
   // ------------------------------------------------------------------ footer
 
   Widget _footer(AppLocalizations l, TodosView view, DateTime viewed) {
-    if (view is TodosDayView) {
-      final day = _dayOf(viewed);
-      final plan = widget.onPlanDay;
-      return A2PlanBar(
-        label: _planLabel(l, day),
-        actionLabel: l.planThisDay,
-        onPressed: plan == null ? () {} : () => plan(day),
-      );
-    }
-    return A2CaptureBar(
-      placeholder: l.capturePlaceholder,
-      hint: _captureFocused ? l.captureHintSubmit : l.captureHintEnter,
-      onSubmit: _capture,
-      onFocusChange: (focused) {
-        if (_captureFocused == focused) return;
-        setState(() => _captureFocused = focused);
-      },
+    // R9.1 §6.1: every Todo mode shares the one bottom composer. Browsing a
+    // day no longer swaps in a separate "plan this day" bar — scheduling a
+    // todo happens from its own row, and creation is the same entry here as
+    // on Today and Calendar.
+    return A2ComposerBar(
+      key: const ValueKey('todo-composer-bar'),
+      placeholder: l.composerBarHint,
+      onTap: widget.onCompose ?? () {},
     );
-  }
-
-  String _planLabel(AppLocalizations l, DateTime day) {
-    final date = DateFormat.MMMd(_locale).format(day);
-    final isToday = _sameDay(day, _dayOf(widget.now));
-    final suffix = isToday ? l.today : DateFormat.E(_locale).format(day);
-    return l.planToDate('$date · $suffix');
   }
 
   // ------------------------------------------------------------------- lists
@@ -896,16 +846,22 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     bool loading,
   ) {
     if (loading) return _loading();
+    // §8.3: a completed row is not "unplanned work" any more; it belongs to
+    // the folded Completed group, exactly as in All.
+    final completed = <Todo>[
+      for (final todo in todos)
+        if (todo.status == 'COMPLETED') todo,
+    ];
     final withDue = <Todo>[
       for (final todo in todos)
-        if (todo.dueDate != null) todo,
+        if (todo.dueDate != null && todo.status != 'COMPLETED') todo,
     ];
     final noDue = <Todo>[
       for (final todo in todos)
-        if (todo.dueDate == null) todo,
+        if (todo.dueDate == null && todo.status != 'COMPLETED') todo,
     ];
-    _pinInboxWindows(withDue, noDue);
-    if (withDue.isEmpty && noDue.isEmpty) {
+    _pinInboxWindows(withDue, noDue, completed);
+    if (withDue.isEmpty && noDue.isEmpty && completed.isEmpty) {
       return A2Empty(title: l.emptyUnplannedTitle, hint: l.emptyUnplannedHint);
     }
     final open = widget.onOpenTodo;
@@ -922,7 +878,7 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               desktop: desktop,
               selected: _isTodoSelected(selection, withDue[index].id),
               checked: withDue[index].status == 'COMPLETED',
-              onTap: open == null ? null : () => open(withDue[index]),
+              onTap: open == null ? null : () => open(withDue[index], null),
               slot: _UndoSlot(_UndoGroup.inboxWithDue, index),
             ),
         ],
@@ -935,9 +891,36 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               desktop: desktop,
               selected: _isTodoSelected(selection, noDue[index].id),
               checked: noDue[index].status == 'COMPLETED',
-              onTap: open == null ? null : () => open(noDue[index]),
+              onTap: open == null ? null : () => open(noDue[index], null),
               slot: _UndoSlot(_UndoGroup.inboxNoDue, index),
             ),
+        ],
+        if (completed.isNotEmpty) ...[
+          A2GroupHead(
+            key: const ValueKey('todos-all-completed-head'),
+            label: l.allCompletedSection,
+            count: completed.length,
+            trailing: Icon(
+              _completedExpanded
+                  ? CupertinoIcons.chevron_up
+                  : CupertinoIcons.chevron_down,
+              size: 14,
+              color: context.ds.ink3,
+            ),
+            onTap: () =>
+                setState(() => _completedExpanded = !_completedExpanded),
+          ),
+          if (_completedExpanded)
+            for (var index = 0; index < completed.length; index++)
+              _todoRow(
+                completed[index],
+                meta: _inboxMeta(l, completed[index], names),
+                desktop: desktop,
+                selected: _isTodoSelected(selection, completed[index].id),
+                checked: true,
+                onTap: open == null ? null : () => open(completed[index], null),
+                slot: _UndoSlot(_UndoGroup.inboxCompleted, index),
+              ),
         ],
       ],
     );
@@ -945,20 +928,52 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
 
   /// A completed row stays where it was for the undo window, even though the
   /// pending list has already dropped it.
-  void _pinInboxWindows(List<Todo> withDue, List<Todo> noDue) {
+  void _pinInboxWindows(
+    List<Todo> withDue,
+    List<Todo> noDue,
+    List<Todo> completed,
+  ) {
     for (final entry in _undoEntries.values.toList()) {
       final slot = entry.slot;
       if (slot == null) continue;
       final isWithDue = slot.group == _UndoGroup.inboxWithDue;
-      if (!isWithDue && slot.group != _UndoGroup.inboxNoDue) continue;
+      final isCompleted = slot.group == _UndoGroup.inboxCompleted;
+      if (!isWithDue && slot.group != _UndoGroup.inboxNoDue && !isCompleted) {
+        continue;
+      }
       withDue.removeWhere((todo) => todo.id == entry.todo.id);
       noDue.removeWhere((todo) => todo.id == entry.todo.id);
-      final target = isWithDue ? withDue : noDue;
-      target.insert(
-        slot.index.clamp(0, target.length).toInt(),
-        entry.todo,
-      );
+      completed.removeWhere((todo) => todo.id == entry.todo.id);
+      final target = isCompleted
+          ? completed
+          : isWithDue
+          ? withDue
+          : noDue;
+      target.insert(slot.index.clamp(0, target.length).toInt(), entry.todo);
     }
+  }
+
+  /// The fold is local to this page state: it lasts the session and never
+  /// changes the group's contents.
+  Widget _activeHead(String key, String label, int count) {
+    final folded = _foldedGroups.contains(key);
+    return A2GroupHead(
+      key: ValueKey('todos-all-group-$key'),
+      label: label,
+      count: count,
+      trailing: Icon(
+        folded ? CupertinoIcons.chevron_down : CupertinoIcons.chevron_up,
+        size: 14,
+        color: context.ds.ink3,
+      ),
+      onTap: () => setState(() {
+        if (folded) {
+          _foldedGroups.remove(key);
+        } else {
+          _foldedGroups.add(key);
+        }
+      }),
+    );
   }
 
   Widget _allBody(
@@ -976,7 +991,14 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     final pastDue = <Todo>[];
     final later = <Todo>[];
     final noDue = <Todo>[];
+    final completed = <Todo>[];
     for (final todo in todos) {
+      // §8.3: finished work is its own, folded group — not a row sunk inside
+      // a live deadline group where it pushes act-now work down.
+      if (todo.status == 'COMPLETED') {
+        completed.add(todo);
+        continue;
+      }
       final due = todo.dueDate?.toLocal();
       if (due == null) {
         noDue.add(todo);
@@ -991,23 +1013,17 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
         later.add(todo);
       }
     }
-    // Finished work sinks inside its group, as in the design: the first row a
-    // reader meets should be one they can act on.
-    int byDue(Todo a, Todo b) {
-      final aDone = a.status == 'COMPLETED' ? 1 : 0;
-      final bDone = b.status == 'COMPLETED' ? 1 : 0;
-      if (aDone != bDone) return aDone - bDone;
-      return a.dueDate!.compareTo(b.dueDate!);
-    }
+    int byDue(Todo a, Todo b) => a.dueDate!.compareTo(b.dueDate!);
 
     dueToday.sort(byDue);
     pastDue.sort(byDue);
     later.sort(byDue);
-    _pinAllWindows(dueToday, pastDue, later, noDue);
+    _pinAllWindows(dueToday, pastDue, later, noDue, completed);
     if (dueToday.isEmpty &&
         pastDue.isEmpty &&
         later.isEmpty &&
-        noDue.isEmpty) {
+        noDue.isEmpty &&
+        completed.isEmpty) {
       return A2Empty(title: l.allTasks, hint: l.noPendingTodos);
     }
 
@@ -1019,32 +1035,55 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
       desktop: desktop,
       selected: _isTodoSelected(selection, todo.id),
       checked: todo.status == 'COMPLETED',
-      onTap: open == null ? null : () => open(todo),
+      onTap: open == null ? null : () => open(todo, null),
       slot: slot,
     );
 
     return ListView(
       padding: EdgeInsets.zero,
       children: [
-        if (dueToday.isNotEmpty) ...[
-          A2GroupHead(label: l.allDueTodaySection, count: dueToday.length),
-          for (var index = 0; index < dueToday.length; index++)
-            row(dueToday[index], _UndoSlot(_UndoGroup.allDueToday, index)),
-        ],
         if (pastDue.isNotEmpty) ...[
-          A2GroupHead(label: l.allPastDueSection, count: pastDue.length),
-          for (var index = 0; index < pastDue.length; index++)
-            row(pastDue[index], _UndoSlot(_UndoGroup.allPastDue, index)),
+          _activeHead('past', l.allPastDueSection, pastDue.length),
+          if (!_foldedGroups.contains('past'))
+            for (var index = 0; index < pastDue.length; index++)
+              row(pastDue[index], _UndoSlot(_UndoGroup.allPastDue, index)),
+        ],
+        if (dueToday.isNotEmpty) ...[
+          _activeHead('today', l.allDueTodaySection, dueToday.length),
+          if (!_foldedGroups.contains('today'))
+            for (var index = 0; index < dueToday.length; index++)
+              row(dueToday[index], _UndoSlot(_UndoGroup.allDueToday, index)),
         ],
         if (later.isNotEmpty) ...[
-          A2GroupHead(label: l.allLaterSection, count: later.length),
-          for (var index = 0; index < later.length; index++)
-            row(later[index], _UndoSlot(_UndoGroup.allLater, index)),
+          _activeHead('later', l.allLaterSection, later.length),
+          if (!_foldedGroups.contains('later'))
+            for (var index = 0; index < later.length; index++)
+              row(later[index], _UndoSlot(_UndoGroup.allLater, index)),
         ],
         if (noDue.isNotEmpty) ...[
-          A2GroupHead(label: l.allUnplannedNoDueSection, count: noDue.length),
-          for (var index = 0; index < noDue.length; index++)
-            row(noDue[index], _UndoSlot(_UndoGroup.allNoDue, index)),
+          _activeHead('none', l.allUnplannedNoDueSection, noDue.length),
+          if (!_foldedGroups.contains('none'))
+            for (var index = 0; index < noDue.length; index++)
+              row(noDue[index], _UndoSlot(_UndoGroup.allNoDue, index)),
+        ],
+        if (completed.isNotEmpty) ...[
+          A2GroupHead(
+            key: const ValueKey('todos-all-completed-head'),
+            label: l.allCompletedSection,
+            count: completed.length,
+            trailing: Icon(
+              _completedExpanded
+                  ? CupertinoIcons.chevron_up
+                  : CupertinoIcons.chevron_down,
+              size: 14,
+              color: context.ds.ink3,
+            ),
+            onTap: () =>
+                setState(() => _completedExpanded = !_completedExpanded),
+          ),
+          if (_completedExpanded)
+            for (var index = 0; index < completed.length; index++)
+              row(completed[index], _UndoSlot(_UndoGroup.allCompleted, index)),
         ],
       ],
     );
@@ -1058,53 +1097,54 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     List<Todo> pastDue,
     List<Todo> later,
     List<Todo> noDue,
+    List<Todo> completed,
   ) {
     for (final entry in _undoEntries.values.toList()) {
       final slot = entry.slot;
       if (slot == null || !slot.group.isAllList) continue;
-      for (final list in <List<Todo>>[dueToday, pastDue, later, noDue]) {
+      for (final list in <List<Todo>>[
+        dueToday,
+        pastDue,
+        later,
+        noDue,
+        completed,
+      ]) {
         list.removeWhere((todo) => todo.id == entry.todo.id);
       }
       final target = switch (slot.group) {
         _UndoGroup.allDueToday => dueToday,
         _UndoGroup.allPastDue => pastDue,
         _UndoGroup.allLater => later,
+        _UndoGroup.allCompleted => completed,
         _ => noDue,
       };
-      target.insert(
-        slot.index.clamp(0, target.length).toInt(),
-        entry.todo,
-      );
+      target.insert(slot.index.clamp(0, target.length).toInt(), entry.todo);
     }
   }
 
   Widget _dayBody(
     AppLocalizations l,
-    Map<int, String> names,
+    List<Todo> allRows,
     WorkspaceSelection? selection,
     bool desktop,
     bool Function(Todo) visible,
   ) {
-    final agenda = widget.dayAgenda;
-    final allocations = <DayItem>[
-      for (final item in agenda.allocations)
-        if (item.todo == null || visible(item.todo!)) item,
-    ]..sort((a, b) => a.start!.compareTo(b.start!));
-    final events = <DayItem>[...agenda.events]
-      ..sort((a, b) => a.start!.compareTo(b.start!));
-    final dueAll = <DayItem>[
-      for (final item in agenda.dueTodos)
-        if (item.todo == null || visible(item.todo!)) item,
+    final day = _dayOf(ref.watch(viewedDateProvider));
+    // §8.1: Due mode is a view of the deadline axis only. Events and planned
+    // blocks have their own entries in Today, Calendar and Planning; mixing
+    // them in here made a deadline browser read like a day calendar and made
+    // the same Todo appear under two headings.
+    List<Todo> dueOnDay(bool completed) => [
+      for (final todo in allRows)
+        if (todo.status != 'CANCELLED' &&
+            visible(todo) &&
+            todo.dueDate != null &&
+            _sameDay(_dayOf(todo.dueDate!.toLocal()), day) &&
+            (todo.status == 'COMPLETED') == completed)
+          todo,
     ];
-    // Finished work sinks inside the group, exactly as in All; two passes keep
-    // the projection's own order inside each half (List.sort is not stable).
-    final due = <DayItem>[
-      for (final item in dueAll)
-        if (!item.completed) item,
-      for (final item in dueAll)
-        if (item.completed) item,
-    ];
-    if (allocations.isEmpty && due.isEmpty && events.isEmpty) {
+    final due = <Todo>[...dueOnDay(false), ...dueOnDay(true)];
+    if (due.isEmpty) {
       return A2Empty(title: l.emptyDateTitle, hint: l.emptyDateHint);
     }
     final openTodo = widget.onOpenTodo;
@@ -1112,51 +1152,32 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     return ListView(
       padding: EdgeInsets.zero,
       children: [
-        if (allocations.isNotEmpty) ...[
-          A2GroupHead(label: l.datePlannedSection, count: allocations.length),
-          for (var index = 0; index < allocations.length; index++)
-            _todoRow(
-              allocations[index].todo!,
-              meta: _dayAllocationMeta(l, allocations[index]),
-              desktop: desktop,
-              selected: _isTodoSelected(
-                selection,
-                allocations[index].todoId,
+        A2GroupHead(label: l.dateDueSection, count: due.length),
+        for (var index = 0; index < due.length; index++)
+          _todoRow(
+            due[index],
+            meta: _deadlineMeta(
+              l,
+              DayItem(
+                kind: DayItemKind.deadline,
+                title: due[index].summary,
+                start:
+                    dueHasClock(
+                      due[index].dueDate,
+                      explicit: due[index].dueHasTime,
+                    )
+                    ? due[index].dueDate
+                    : null,
+                todo: due[index],
+                completed: due[index].status == 'COMPLETED',
               ),
-              checked: allocations[index].completed,
-              occurrenceId:
-                  allocations[index].allocation?.allocation.occurrenceId,
-              onTap: openTodo == null
-                  ? null
-                  : () => openTodo(allocations[index].todo!),
-              slot: _UndoSlot(_UndoGroup.dayPlanned, index),
             ),
-        ],
-        if (due.isNotEmpty) ...[
-          A2GroupHead(label: l.dateDueSection, count: due.length),
-          for (var index = 0; index < due.length; index++)
-            _todoRow(
-              due[index].todo!,
-              meta: _deadlineMeta(l, due[index]),
-              desktop: desktop,
-              selected: _isTodoSelected(selection, due[index].todoId),
-              checked: due[index].completed,
-              onTap: openTodo == null
-                  ? null
-                  : () => openTodo(due[index].todo!),
-              slot: _UndoSlot(_UndoGroup.dayDue, index),
-            ),
-        ],
-        if (events.isNotEmpty) ...[
-          A2GroupHead(label: l.dateEventsSection, count: events.length),
-          for (final item in events)
-            _eventRow(
-              item,
-              _eventMeta(l, item, names),
-              desktop: desktop,
-              selected: _isEventSelected(selection, item.event),
-            ),
-        ],
+            desktop: desktop,
+            selected: _isTodoSelected(selection, due[index].id),
+            checked: due[index].status == 'COMPLETED',
+            onTap: openTodo == null ? null : () => openTodo(due[index], null),
+            slot: _UndoSlot(_UndoGroup.dayDue, index),
+          ),
       ],
     );
   }
@@ -1209,31 +1230,8 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
               ),
         onToggle: widget.onToggleTodo == null
             ? null
-            : (value) =>
-                  _toggle(todo, occurrenceId, value, slot: slot),
+            : (value) => _toggle(todo, occurrenceId, value, slot: slot),
         onTap: onTap,
-      ),
-    );
-  }
-
-  Widget _eventRow(
-    DayItem item,
-    List<Widget> meta, {
-    required bool desktop,
-    required bool selected,
-  }) {
-    final event = item.event;
-    final open = widget.onOpenEvent;
-    return _maybeHover(
-      desktop: desktop,
-      selected: selected,
-      builder: (background) => A2Row(
-        title: item.title,
-        showCheck: false,
-        selected: selected,
-        background: background,
-        meta: meta,
-        onTap: event == null || open == null ? null : () => open(event),
       ),
     );
   }
@@ -1253,14 +1251,6 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
   bool _isTodoSelected(WorkspaceSelection? selection, int id) =>
       selection is TodoSelection && selection.todo.id == id;
 
-  bool _isEventSelected(
-    WorkspaceSelection? selection,
-    CalendaEventAdapter? event,
-  ) =>
-      selection is EventSelection &&
-      event != null &&
-      selection.event.drifId == event.drifId;
-
   // -------------------------------------------------------------------- meta
 
   List<Widget> _inboxMeta(
@@ -1273,7 +1263,14 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     if (due != null) {
       parts.add(
         A2DueCapsule(
-          label: l.dueValueLabel(_dueValue(l, due, includeToday: true)),
+          label: l.dueValueLabel(
+            _dueValue(
+              l,
+              due,
+              includeToday: true,
+              hasClock: dueHasClock(todo.dueDate, explicit: todo.dueHasTime),
+            ),
+          ),
         ),
       );
     } else {
@@ -1309,12 +1306,32 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
       );
       if (due != null) {
         parts.add(const A2Sep());
-        parts.add(A2DueCapsule(label: l.dueValueLabel(_dueValue(l, due))));
+        parts.add(
+          A2DueCapsule(
+            label: l.dueValueLabel(
+              _dueValue(
+                l,
+                due,
+                hasClock: dueHasClock(todo.dueDate, explicit: todo.dueHasTime),
+              ),
+            ),
+          ),
+        );
       }
       return parts;
     }
     if (due != null) {
-      parts.add(A2DueCapsule(label: l.dueValueLabel(_dueValue(l, due))));
+      parts.add(
+        A2DueCapsule(
+          label: l.dueValueLabel(
+            _dueValue(
+              l,
+              due,
+              hasClock: dueHasClock(todo.dueDate, explicit: todo.dueHasTime),
+            ),
+          ),
+        ),
+      );
       return parts;
     }
     parts.add(A2MetaText(l.inbox));
@@ -1326,69 +1343,33 @@ class _A2TodoPageState extends ConsumerState<A2TodoPage> {
     return parts;
   }
 
-  List<Widget> _dayAllocationMeta(AppLocalizations l, DayItem item) {
-    final parts = <Widget>[];
-    final start = item.start;
-    final end = item.end;
-    if (start != null && end != null) {
-      parts.add(
-        A2MetaText(
-          l.plannedShortRangeLabel(_rangeLabel(start, end, includeDate: false)),
-          color: context.ds.work,
-        ),
-      );
-    }
-    final due = item.todo?.dueDate?.toLocal();
-    if (due != null) {
-      if (parts.isNotEmpty) parts.add(const A2Sep());
-      parts.add(A2DueCapsule(label: l.dueValueLabel(_dueValue(l, due))));
-    }
-    return parts;
-  }
-
   List<Widget> _deadlineMeta(AppLocalizations l, DayItem item) {
     final due = item.todo?.dueDate?.toLocal();
     if (due == null) return const [];
     return [
-      A2DueCapsule(label: l.dueValueLabel(_dueValue(l, due))),
+      A2DueCapsule(
+        label: l.dueValueLabel(
+          _dueValue(
+            l,
+            due,
+            hasClock: dueHasClock(
+              item.todo?.dueDate,
+              explicit: item.todo?.dueHasTime,
+            ),
+          ),
+        ),
+      ),
       if (item.completed) ...[const A2Sep(), A2MetaText(l.completed)],
     ];
-  }
-
-  List<Widget> _eventMeta(
-    AppLocalizations l,
-    DayItem item,
-    Map<int, String> names,
-  ) {
-    final parts = <Widget>[];
-    final start = item.start;
-    final end = item.end;
-    if (start == null) {
-      parts.add(A2MetaText(l.allDay));
-    } else if (end == null) {
-      parts.add(A2MetaText(DateFormatters.formatTime(start)));
-    } else {
-      parts.add(
-        A2MetaText(
-          '${DateFormatters.formatTime(start)}–'
-          '${DateFormatters.formatTime(end)}',
-        ),
-      );
-    }
-    final name = item.calendarName ?? names[item.event?.calendarId];
-    if (name != null && name.isNotEmpty) {
-      parts.add(const A2Sep());
-      parts.add(A2MetaText(name));
-    }
-    return parts;
   }
 
   String _dueValue(
     AppLocalizations l,
     DateTime due, {
     bool includeToday = false,
+    required bool hasClock,
   }) {
-    final hasTime = due.hour != 0 || due.minute != 0;
+    final hasTime = hasClock;
     final time = hasTime ? DateFormatters.formatTime(due) : null;
     if (_sameDay(_dayOf(due), _dayOf(widget.now))) {
       if (!hasTime) return l.today;
@@ -1453,18 +1434,20 @@ class _HoverWrapState extends State<_HoverWrap> {
 enum _UndoGroup {
   inboxWithDue,
   inboxNoDue,
+  inboxCompleted,
   allDueToday,
   allPastDue,
   allLater,
   allNoDue,
-  dayPlanned,
+  allCompleted,
   dayDue;
 
   bool get isAllList =>
       this == allDueToday ||
       this == allPastDue ||
       this == allLater ||
-      this == allNoDue;
+      this == allNoDue ||
+      this == allCompleted;
 }
 
 class _UndoSlot {

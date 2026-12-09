@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:dayspark/core/theme/app_spacing.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/core/utils/color_utils.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
@@ -20,6 +21,7 @@ import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark/domain/records/todo_recurrence.dart';
 import 'package:dayspark/domain/services/attachment_service.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/shell/workspace_page.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
@@ -28,6 +30,7 @@ import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
 import 'package:dayspark/ui/widgets/reminder/reminders_section.dart';
 import 'package:dayspark/ui/widgets/schedule/execution_schedule_section.dart';
 import 'package:dayspark/ui/widgets/schedule/repeat_editor.dart';
+import 'package:dayspark/ui/widgets/schedule/due_picker.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_pickers.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_row.dart';
 import 'package:dayspark/ui/widgets/tag_chips.dart';
@@ -157,9 +160,11 @@ class TodoFormPage extends ConsumerStatefulWidget {
     this.parentId,
     this.source,
     this.initialDueDate,
+    this.initialDueHasTime,
     this.initialExecutionStart,
     this.initialExecutionEnd,
     this.initialSummary,
+    this.initialCalendarId,
   });
 
   final Todo? todo;
@@ -170,10 +175,17 @@ class TodoFormPage extends ConsumerStatefulWidget {
   /// shown as an editable deadline row, never written silently.
   final DateTime? initialDueDate;
 
+  /// Whether [initialDueDate] carries a clock (§5.5). Null falls back to the
+  /// legacy midnight test for callers that only have a bare DateTime.
+  final bool? initialDueHasTime;
+
   /// Set when the form was opened from a calendar slot: the new todo arrives
   /// already scheduled there, in one save instead of create-then-schedule.
   final DateTime? initialExecutionStart;
   final DateTime? initialExecutionEnd;
+
+  /// The calendar a review surface showed before handing over to Modify.
+  final int? initialCalendarId;
 
   /// Text the user had already typed in the quick composer.
   final String? initialSummary;
@@ -188,6 +200,10 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
   int? _calendarId;
   int _priority = 0;
   DateTime? _deadline;
+
+  /// Whether [_deadline] carries a clock — the row's explicit kind, not a
+  /// guess from whether its hour happens to be zero.
+  bool _deadlineHasTime = false;
   DateTime? _startDate;
   String? _rrule;
   bool _completed = false;
@@ -227,18 +243,24 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
       _descriptionController.text = todo.description ?? '';
       _priority = todo.priority;
       _deadline = todo.dueDate;
+      _deadlineHasTime = dueHasClock(todo.dueDate, explicit: todo.dueHasTime);
       _startDate = todo.startDate;
       _rrule = todo.rrule;
       _completed = todo.status == 'COMPLETED';
       _loadingAssociations = true;
       _seedAssociations();
     } else {
+      _calendarId = widget.initialCalendarId;
       final start = widget.initialExecutionStart;
       final end = widget.initialExecutionEnd;
       if (start != null && end != null) {
         _executions = [DraftExecution(start: start, end: end)];
       }
       _deadline = widget.initialDueDate;
+      _deadlineHasTime = dueHasClock(
+        widget.initialDueDate,
+        explicit: widget.initialDueHasTime,
+      );
       final summary = widget.initialSummary;
       if (summary != null && summary.isNotEmpty) {
         _summaryController.text = summary;
@@ -307,7 +329,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
       if (!mounted) return;
       setState(() {
         if (calendars.isNotEmpty && _calendarId == null) {
-          _calendarId = calendars.first.id;
+          _calendarId = defaultCalendarIdOf(calendars);
         }
         _initial = _snapshot();
         _loadingAssociations = false;
@@ -470,7 +492,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
         setState(() => _saving = false);
         return;
       }
-      final calendarId = _calendarId ?? calendars.first.id;
+      final calendarId = _calendarId ?? defaultCalendarIdOf(calendars)!;
       final description = _descriptionController.text.trim();
 
       // Bytes first, and outside the transaction: a source file that has gone
@@ -527,6 +549,9 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
               description: Value(description.isEmpty ? null : description),
               priority: Value(_priority),
               dueDate: Value(_deadline),
+              dueHasTime: Value(
+                dueKindFor(_deadline, withTime: _deadlineHasTime),
+              ),
               startDate: Value(_startDate),
               rrule: Value(_rrule),
               updatedAt: Value(DateTime.now()),
@@ -541,6 +566,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
             priority: _priority,
             status: 'NEEDS-ACTION',
             dueDate: _deadline,
+            dueHasTime: dueKindFor(_deadline, withTime: _deadlineHasTime),
             startDate: _startDate,
             description: description.isEmpty ? null : description,
             rrule: _rrule,
@@ -777,11 +803,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
         ],
         child: Text(
           l.discardChangesBody,
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.55,
-            color: context.ds.ink2,
-          ),
+          style: TextStyle(fontSize: 14, height: 1.55, color: context.ds.ink2),
         ),
       ),
     );
@@ -857,10 +879,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
   Widget _form(BuildContext context, AppLocalizations l, bool desktop) {
     final ds = context.ds;
     return ListView(
-      padding: EdgeInsets.only(
-        top: desktop ? AppSpacing.s2 : 0,
-        bottom: 96,
-      ),
+      padding: EdgeInsets.only(top: desktop ? AppSpacing.s2 : 0, bottom: 96),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -961,7 +980,11 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
             label: l.deadlineRow,
             value: _deadline == null
                 ? l.noDeadline
-                : formatDeadline(context, _deadline!),
+                : formatDeadline(
+                    context,
+                    _deadline!,
+                    hasClock: _deadlineHasTime,
+                  ),
             onTap: () => _pickDeadline(context),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
@@ -972,24 +995,10 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
                     size: 14,
                     compact: true,
                     tooltip: l.clearDeadline,
-                    onPressed: () => setState(() => _deadline = null),
-                  ),
-                if (_deadline != null)
-                  PopupMenuButton<bool>(
-                    popUpAnimationStyle: AnimationStyle.noAnimation,
-                    tooltip: l.deadlineTime,
-                    icon: Icon(
-                      CupertinoIcons.clock,
-                      size: 16,
-                      color: ds.ink3,
-                    ),
-                    padding: EdgeInsets.zero,
-                    onSelected: (addTime) =>
-                        _pickDeadline(context, withTime: addTime),
-                    itemBuilder: (ctx) => [
-                      PopupMenuItem(value: false, child: Text(l.setDeadline)),
-                      PopupMenuItem(value: true, child: Text(l.deadlineTime)),
-                    ],
+                    onPressed: () => setState(() {
+                      _deadline = null;
+                      _deadlineHasTime = false;
+                    }),
                   ),
               ],
             ),
@@ -1102,10 +1111,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
   /// occurrence it belongs to, and the occurrence does not exist until the
   /// todo is saved. Keep any slot the user already picked removable, and say
   /// what to do instead of dropping it on Save.
-  Widget _recurringCreateSchedule(
-    BuildContext context,
-    AppLocalizations l,
-  ) {
+  Widget _recurringCreateSchedule(BuildContext context, AppLocalizations l) {
     final ds = context.ds;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
@@ -1192,6 +1198,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
     if (row == null || !mounted) return;
     setState(() {
       _deadline = row.dueDate;
+      _deadlineHasTime = dueHasClock(row.dueDate, explicit: row.dueHasTime);
       _startDate = row.startDate;
       _rrule = row.rrule;
     });
@@ -1229,10 +1236,10 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
       error: (_, __) => const SizedBox.shrink(),
       data: (calendars) {
         if (calendars.isEmpty) return const SizedBox.shrink();
-        final selected = _calendarId ?? calendars.first.id;
+        final selected = _calendarId ?? defaultCalendarIdOf(calendars)!;
         final current =
             calendars.where((c) => c.id == selected).firstOrNull ??
-            calendars.first;
+            defaultCalendarOf(calendars)!;
         return DsSettingRow(
           label: l.calendarField,
           leading: Container(
@@ -1400,16 +1407,25 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
 
   Future<void> _pickDeadline(BuildContext context, {bool? withTime}) async {
     final now = DateTime.now();
-    final picked = await pickDeadline(
+    final result = await showDuePicker(
       context,
       initial: _deadline ?? DateTime(now.year, now.month, now.day, 9),
-      withTime: withTime ?? (_deadline != null && !_isDateOnly(_deadline!)),
+      initialHasTime: withTime ?? _deadlineHasTime,
+      allowClear: _deadline != null,
     );
-    if (picked != null && mounted) setState(() => _deadline = picked);
+    if (result == null || !mounted) return;
+    setState(() {
+      if (result.cleared) {
+        _deadline = null;
+        _deadlineHasTime = false;
+      } else {
+        _deadline = result.date;
+        // The picker's answer is the kind; it is never re-derived from the
+        // clock, or "today at 00:00" could turn into a date-only deadline.
+        _deadlineHasTime = result.hasTime;
+      }
+    });
   }
-
-  static bool _isDateOnly(DateTime value) =>
-      value.hour == 0 && value.minute == 0;
 
   Future<void> _delete() async {
     if (_deleting) return;
@@ -1435,11 +1451,7 @@ class _TodoFormPageState extends ConsumerState<TodoFormPage> {
         ],
         child: Text(
           l.confirmDelete,
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.55,
-            color: context.ds.ink2,
-          ),
+          style: TextStyle(fontSize: 14, height: 1.55, color: context.ds.ink2),
         ),
       ),
     );

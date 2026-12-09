@@ -1,3 +1,5 @@
+> 历史资料：内容中的旧冻结规则、视觉方向、阶段和执行要求已被替代；现行入口为仓库根目录的 `docs/START_HERE.md`。
+
 # DaySpark A″ 原型 · 第二轮 11 项缺陷复核
 
 复核对象：`screens-today.html` / `screens-todo.html` / `screens-calendar.html` / `desktop.html` / `shared.css`（2026-11-15 04:36 版）。

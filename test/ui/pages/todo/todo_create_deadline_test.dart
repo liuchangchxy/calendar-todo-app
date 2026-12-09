@@ -75,6 +75,9 @@ void main() {
   testWidgets(
     'new ordinary Todo defaults to null dueDate when no deadline is picked',
     (tester) async {
+      tester.view.physicalSize = const Size(800, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(_wrap(db));
       await _settle(tester);
 
@@ -117,19 +120,23 @@ void main() {
       await tester.tap(find.text('No deadline').last);
       await _settle(tester);
 
-      final dialog = find.byType(DatePickerDialog);
-      expect(dialog, findsOneWidget);
       final now = DateTime.now();
       final tomorrow = DateTime(
         now.year,
         now.month,
         now.day,
       ).add(const Duration(days: 1));
+      // §5.5: one dialog asks for the date and the kind; Apply writes it.
+      expect(find.byType(DatePickerDialog), findsNothing);
       await tester.tap(
-        find.descendant(of: dialog, matching: find.text('${tomorrow.day}')),
+        find.byKey(
+          ValueKey(
+            'r9-day-${tomorrow.year}-${tomorrow.month}-${tomorrow.day}',
+          ),
+        ),
       );
       await tester.pump();
-      await tester.tap(find.descendant(of: dialog, matching: find.text('OK')));
+      await tester.tap(find.text('Apply'));
       await _settle(tester);
 
       final saveButton = find.text('Save');
@@ -153,6 +160,9 @@ void main() {
   testWidgets('a new Todo can carry an execution block without saving first', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(_wrap(db));
     await _settle(tester);
 
@@ -164,9 +174,10 @@ void main() {
     await tester.tap(find.text('Add execution time'));
     await _settle(tester);
 
-    final sheetSave = find.widgetWithText(FilledButton, 'Save');
-    expect(sheetSave, findsOneWidget);
-    await tester.tap(sheetSave);
+    // §5.6: the schedule picker is one surface with a single Apply.
+    expect(find.byType(DatePickerDialog), findsNothing);
+    expect(find.text('Apply'), findsOneWidget);
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
 
     await tester.tap(find.text('Save'));
@@ -204,6 +215,9 @@ void main() {
         );
     final todo = (await db.select(db.todos).get()).single;
 
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [databaseProvider.overrideWithValue(db)],
@@ -229,16 +243,12 @@ void main() {
     await tester.tap(find.textContaining('18:00').last);
     await _settle(tester);
 
-    final dialog = find.byType(DatePickerDialog);
-    expect(dialog, findsOneWidget);
-    await tester.tap(find.descendant(of: dialog, matching: find.text('31')));
+    // The existing 18:00 survives the date change because the kind and clock
+    // live on the same surface; only the day is replaced.
+    expect(find.byType(DatePickerDialog), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('r9-day-2026-10-31')));
     await tester.pump();
-    await tester.tap(find.descendant(of: dialog, matching: find.text('OK')));
-    await _settle(tester);
-
-    final sheet = find.byType(BottomSheet);
-    expect(sheet, findsOneWidget, reason: 'the time step still asks');
-    await tester.tap(find.descendant(of: sheet, matching: find.text('OK')));
+    await tester.tap(find.text('Apply'));
     await _settle(tester);
 
     await tester.tap(find.text('Save'));

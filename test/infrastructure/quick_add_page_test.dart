@@ -126,6 +126,10 @@ void main() {
 
     await tester.enterText(find.byType(TextField), 'Buy milk 2026-11-07');
     await settle(tester);
+    // §6.6: the parsed date is a proposal until the user says "set as due".
+    expect(find.byKey(const ValueKey('quick-add-set-due')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('quick-add-set-due')));
+    await settle(tester);
     expect(find.textContaining('Due date:'), findsOneWidget);
     await tester.tap(find.text('Save'));
     await settle(tester);
@@ -134,7 +138,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('timed input previews event and undated task', (tester) async {
+  testWidgets('a timed phrase is a suggestion and the entry type decides', (
+    tester,
+  ) async {
     await seedCalendar();
     AppRouter.router.go('/');
     await tester.pumpWidget(buildApp());
@@ -144,14 +150,24 @@ void main() {
 
     await tester.enterText(find.byType(TextField), 'Meeting 2026-11-07 10:00');
     await settle(tester);
-    expect(find.text('Events'), findsOneWidget);
-    expect(find.text('Tasks · No due date'), findsOneWidget);
-    await tester.tap(find.text('Add task'));
-    await settle(tester);
-    final todo = (await testDb.select(testDb.todos).get()).single;
-    expect(todo.dueDate, isNull);
-    expect(await testDb.select(testDb.reminders).get(), isEmpty);
+    // Nothing is written from the parse alone: the date/time offers verbs.
+    expect(find.byKey(const ValueKey('quick-add-schedule')), findsOneWidget);
+    expect(find.text('No due date'), findsOneWidget);
     expect(await testDb.select(testDb.events).get(), isEmpty);
+
+    // Switching the entry to Events keeps the text and offers the one verb an
+    // Event accepts; the parser never flips the type by itself.
+    await tester.tap(find.text('Events'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('quick-add-set-due')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('quick-add-set-event-time')));
+    await settle(tester);
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+
+    final event = (await testDb.select(testDb.events).get()).single;
+    expect(event.startDt, DateTime(2026, 11, 7, 10));
+    expect(await testDb.select(testDb.todos).get(), isEmpty);
     await teardownTree(tester);
   });
 

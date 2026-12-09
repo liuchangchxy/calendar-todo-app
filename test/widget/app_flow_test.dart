@@ -83,9 +83,9 @@ void main() {
     await _pumpApp(tester);
 
     // The dock carries the three destinations; there is no floating create
-    // button — capture is the row at the bottom of the page.
+    // button — the shared composer is the row at the bottom of the page.
     expect(find.byKey(const ValueKey('mobile-tab-bar')), findsOneWidget);
-    expect(find.byKey(const ValueKey('today-capture-field')), findsOneWidget);
+    expect(find.byKey(const ValueKey('today-composer-bar')), findsOneWidget);
     expect(find.text('Today'), findsWidgets);
     expect(find.text('Calendar'), findsWidgets);
     expect(find.text('Tasks'), findsWidgets);
@@ -140,8 +140,9 @@ void main() {
     router.go('/event/new');
     await _settle(tester);
 
-    expect(find.text('Start'), findsOneWidget);
-    expect(find.text('End'), findsOneWidget);
+    // §5.7: the form carries one time row that opens the one Event Time
+    // surface; it no longer prints separate Start/End boundary rows.
+    expect(find.byKey(const ValueKey('event-form-time')), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Description'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Location'), findsOneWidget);
     expect(find.text('Save'), findsOneWidget);

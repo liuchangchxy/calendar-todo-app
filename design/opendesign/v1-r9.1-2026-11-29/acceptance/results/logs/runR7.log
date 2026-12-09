@@ -1,0 +1,40 @@
+PASS R8-A 规则变更先点名失去实例的计划，且不留无归属计划 {"asked":true,"rule":"monthly","ids":["r8a-a"],"bad":0,"unowned":0}
+PASS R8-A 选择“先不改规则”时不写入任何内容 {"alt":true,"rule":"weekly","allocs":1,"same":true}
+PASS R8-B 撤销写入被拒时，内存与磁盘都保持已完成状态 {"doneAfter":true,"plansAfter":0,"clicked":true,"done":true,"plans":0,"diskDone":true,"diskPlans":0,"msg":"撤销没有执行：本地存储写入失败。当前状态保持不变"}
+PASS R8-B 重复实例同样回滚 {"clicked":true,"occ":true,"plans":1,"msg":"撤销没有执行：本地存储写入失败。当前状态保持不变"}
+PASS R8-C 完成后的旧撤销不会静默删除更新的计划 {"done":false,"before":1,"after":1,"msg":"撤销没有执行：完成之后又有新的计划安排；撤销会恢复过期计划，因此不再可用。当前状态保持不变"}
+PASS R8-D 切页与编辑其他对象后，局部撤销仍然有效 {"released":0,"clicked":true,"done":false,"plans":1,"bkept":true,"msg":"","view":"todo"}
+PASS R8-E 开启重复的撤销失败时，系列保持开启且字段不变 {"on":{"repeat":true,"start":"2026-11-30"},"clicked":true,"repeat":true,"start":"2026-11-30","msg":"本地存储写入失败：撤销没有生效，重复规则保持现状"}
+PASS R8-E 关闭重复的撤销失败时，系列保持关闭 {"off":{"repeat":false},"clicked":true,"repeat":false,"msg":"本地存储写入失败：撤销没有生效，重复规则保持现状"}
+PASS R8-F 日程缩放写入被拒时恢复结束时间，且不报告成功 {"missing":false,"end":"2026-11-30T10:00","msg":"本地存储写入失败：结束时间没有调整，已恢复原值。请检查浏览器存储权限后重试。"}
+PASS R8-F 计划缩放写入被拒时恢复结束时间 {"missing":false,"end":"15:00","msg":"本地存储写入失败：计划结束时间没有调整，已恢复原值"}
+PASS R8-G 恢复写入被拒时对象留在回收站，不回到列表 {"btn":true,"stillTrashed":true,"live":false,"msg":"本地存储写入失败：没有恢复，回收站保持原样。请检查浏览器存储权限后重试。"}
+PASS R8-G/U133 永久删除后的旧撤销不能复活对象 {"clicked":true,"live":false,"msg":"这个条目已在回收站被永久删除，无法撤销"}
+PASS R8-H AI 撤销在同一次写入里把提案项标为已撤销 {"res":true,"created":true,"clicked":true,"gone":true,"status":"revoked","undone":true,"diskStatus":"revoked"}
+PASS U110 手机 Today 的重复截止行携带真实实例日期 {"occ":"2026-11-30","today":"2026-11-30","exists":true,"inDue":true,"dbg":{"mobTab":"today","view":"calendar","stack":0,"exp":{"m:due":true},"dueCount":15,"secs":["今天截止7收起季","遗漏的重复待办7","已逾期6还有 3","今天的时间14打","已完成2回复客户","还有 21 个未"],"isMobile":true,"main":true}}
+PASS U111 系列当天的实例按它自己这一天的截止判断，不沿用锚点的时刻 {"overdue":false,"dueToday":true}
+PASS U111 手机 Today 的已逾期重复行同样携带当天实例 {"exists":true,"occ":"2026-11-30","today":"2026-11-30"}
+PASS U112 计划读取它所属实例的完成状态 {"today":true,"next":false,"rev1":false,"rev2":true}
+PASS U113 手机 Today 完成后的行在原组原位保留 {"pinned":true,"done":true,"group":"today"}
+PASS U114 在截止日完成的普通待办留在该日期 {"date":"2026-12-02","pinned":true,"done":true,"count":1}
+PASS U115 原位保留的完成行不会绕过正在生效的日历筛选 {"pinnedVisible":true,"row":false}
+PASS U116 完成→取消后同一对象只有一行 {"count":1}
+PASS U117 子任务计数读取与行相同的按实例状态 {"before":"0/1","after":"1/1"}
+PASS U118/U119 单次实例只读系列标题/备注/优先级，切到系列后可编辑 {"titleRO":true,"notesRO":true,"prioDis":true,"seriesTitleRO":false,"seriesNotesRO":false,"seriesPrioDis":false}
+PASS U120 单次实例不能静默移除系列标签 {"disabled":true,"tags":1}
+PASS U121 从单次实例改提醒需显式确认“应用到系列” {"ask":true,"closed":true}
+PASS U122 系列入口是中性的“选择实例”，只有实例才显示真实完成状态 {"series":"选择实例","single":"完成"}
+PASS U123 跨两日的每日日程在第二天暴露两个真实实例 {"n":2,"starts":["2026-11-29","2026-11-30"],"blocks":2,"tonight":1}
+PASS U124 跨夜计划在开始日读作 23:00–24:00 {"start":"23:00","end":"24:00"}
+PASS U125 打开手机详情时不是空闲态（定时重绘被延后） {"idleBefore":true,"openIdle":false,"closedIdle":true,"why":{"detail":false,"overlay":false,"aux":false,"composer":false,"search":false,"active":"BODY","stack":1}}
+PASS U126 标签解析使用传入数据集；被拒的整体恢复不碰现有数据 {"ok":true,"kept":true,"refused":true,"same":true,"tagsSame":true}
+PASS U127 完成的普通待办开启重复后，把完成迁移到实例并保持系列可见 {"repeat":true,"done":false,"migrated":true,"visible":true}
+PASS U128 完成能到已完成的过去实例，安排不能 {"doneListed":true,"openListed":true,"arrangeDone":false}
+PASS U129 未来日与非实例日不逾期；当天真实实例可逾期 {"futureRepeat":false,"nonInstance":false,"futurePlain":false,"todayRepeat":true}
+PASS U130 非实例星期的计划链接到最近的真实实例 {"occ":"2026-12-02","wed":"2026-12-02","bad":false}
+PASS U131 删除跨夜实例的后半段，排除的是它的真实开始日 {"mon":"2026-11-30","identity":"2026-11-30","exdates":["2026-11-30"],"tueGone":true,"monGone":true,"nextAlive":true}
+PASS U132 5 秒完成清扫不会重建编辑器或丢失输入 {"value":"未提交的子任务","focused":true,"detailStill":true}
+PASS U133 永久删除后的旧撤销不能复活日程 {"clicked":true,"live":false,"msg":"这个条目已在回收站被永久删除，无法撤销"}
+PASS U134 “隐藏已完成”在 Today 与截止列表都生效，并可恢复 {"todayHasDone":false,"dueHasDone":false,"restored":true}
+ERRORS []
+SUMMARY {"pass":38,"fail":0}

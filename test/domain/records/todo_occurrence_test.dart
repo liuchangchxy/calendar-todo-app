@@ -410,7 +410,9 @@ void main() {
         db.taskAllocations,
       )..where((row) => row.id.equals(firstAllocation))).getSingle();
       expect(reopened.status, 'pending');
-      expect(stillInvalidated.state, 'invalidatedByCompletion');
+      // §8.4: reopening within the undo window restores exactly the block
+      // this completion released; the sibling instance's block stays active.
+      expect(stillInvalidated.state, 'active');
     },
   );
 

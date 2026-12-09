@@ -91,7 +91,9 @@ void main() {
 
     await start(tester);
 
-    await tester.tap(find.text('Capture').first);
+    // R9.1 §6.1: the bottom composer is the creation entry, not a top-bar
+    // capture button.
+    await tester.tap(find.byKey(const ValueKey('today-composer-bar-desktop')));
     await _settle(tester);
     expect(find.byKey(const ValueKey('a2-composer-title')), findsOneWidget);
     await tester.enterText(
@@ -154,27 +156,12 @@ void main() {
     AppRouter.router.push('/todo/detail', extra: todo);
     await _settle(tester);
 
-    await tester.scrollUntilVisible(
-      find.text('Move to Trash'),
-      300,
-      scrollable: find
-          .descendant(
-            of: find.byType(TodoDetailPage),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
+    // R9.1 §11.4: ⋯ → 移到回收站 writes immediately; the Undo is the back path.
+    await tester.tap(find.byKey(const ValueKey('todo-detail-more')));
     await _settle(tester);
     await tester.tap(find.text('Move to Trash'));
     await _settle(tester);
-    // The confirm button carries the same words as the row that opened it.
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.widgetWithText(TextButton, 'Move to Trash'),
-      ),
-    );
-    await _settle(tester);
+    expect(find.byType(AlertDialog), findsNothing);
 
     expect(
       find.byType(TodoDetailPage),

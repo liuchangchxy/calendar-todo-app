@@ -74,7 +74,7 @@ class TagsPage extends ConsumerWidget {
               action: DsButton(
                 label: l.tagsEmptyAction,
                 icon: CupertinoIcons.add,
-                onPressed: () => _editTag(context, ref, null),
+                onPressed: () => showTagEditor(context, ref, tag: null),
               ),
             );
           }
@@ -98,9 +98,9 @@ class TagsPage extends ConsumerWidget {
                         size: 16,
                         compact: true,
                         tooltip: l.deleteTag,
-                        onPressed: () => _confirmDeleteTag(context, ref, tag),
+                        onPressed: () => confirmDeleteTag(context, ref, tag),
                       ),
-                      onTap: () => _editTag(context, ref, tag),
+                      onTap: () => showTagEditor(context, ref, tag: tag),
                     ),
                 ],
               ),
@@ -116,7 +116,7 @@ class TagsPage extends ConsumerWidget {
                   icon: CupertinoIcons.add,
                   tone: DsButtonTone.secondary,
                   expand: true,
-                  onPressed: () => _editTag(context, ref, null),
+                  onPressed: () => showTagEditor(context, ref, tag: null),
                 ),
               ),
               Padding(
@@ -149,170 +149,180 @@ class TagsPage extends ConsumerWidget {
     return count;
   }
 
-  Future<void> _confirmDeleteTag(
-    BuildContext context,
-    WidgetRef ref,
-    Tag tag,
-  ) async {
-    final l = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => DsDialog(
-        title: l.deleteTag,
-        width: 440,
-        actions: [
-          const Spacer(),
-          DsButton(
-            label: l.cancel,
-            tone: DsButtonTone.ghost,
-            onPressed: () => Navigator.of(ctx).pop(false),
-          ),
-          const SizedBox(width: AppSpacing.s2),
-          DsButton(
-            label: l.delete,
-            tone: DsButtonTone.danger,
-            onPressed: () => Navigator.of(ctx).pop(true),
-          ),
-        ],
-        // A delete that says which tag, and what happens to the records, is
-        // the difference between a mistake and a decision. Tags apply to both
-        // events and tasks, so the body names both.
-        child: Text(
-          '${l.tagDeleteBody(tag.name)}\n${l.events} · ${l.todos}',
-          style: AppTypography.body.copyWith(color: context.ds.ink2),
-        ),
-      ),
+
+
+  /// Create and edit are the same dialog: two different UIs for one field is
+  /// how validation ended up only on one of them.
+
+}
+
+/// Tag editor shared by the Tags page and the Settings · 标签 section.
+Future<void> showTagEditor(
+  BuildContext context,
+  WidgetRef ref, {
+  Tag? tag,
+}) async {
+  final l = AppLocalizations.of(context)!;
+  final existing = ref.read(tagsProvider).valueOrNull ?? const <Tag>[];
+  final nameController = TextEditingController(text: tag?.name ?? '');
+  final selectedColor = ValueNotifier<String>(tag?.color ?? '#6B7280');
+  final error = ValueNotifier<String?>(null);
+  final saving = ValueNotifier<bool>(false);
+
+  Future<void> save(BuildContext sheetContext) async {
+    final name = nameController.text.trim();
+    if (name.isEmpty) {
+      error.value = l.tagNameRequired;
+      return;
+    }
+    if (name.length > _maxTagNameLength) {
+      error.value = l.tagNameTooLong(_maxTagNameLength);
+      return;
+    }
+    final clash = existing.any(
+      (other) =>
+          other.id != tag?.id &&
+          other.name.toLowerCase() == name.toLowerCase(),
     );
-    if (confirmed != true) return;
+    if (clash) {
+      error.value = l.tagDuplicate;
+      return;
+    }
+    error.value = null;
+    saving.value = true;
     try {
-      await ref.read(deleteTagProvider)(tag.id);
-    } catch (error) {
-      debugPrint('tags: delete error: $error');
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l.error)));
+      if (tag == null) {
+        await ref.read(createTagProvider)(
+          name: name,
+          color: selectedColor.value,
+        );
+      } else {
+        await ref.read(updateTagProvider)(
+          id: tag.id,
+          name: name,
+          color: selectedColor.value,
+        );
+      }
+      if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+    } catch (failure) {
+      debugPrint('tags: save error: $failure');
+      if (sheetContext.mounted) {
+        saving.value = false;
+        error.value = l.actionFailedRetry;
       }
     }
   }
 
-  /// Create and edit are the same dialog: two different UIs for one field is
-  /// how validation ended up only on one of them.
-  Future<void> _editTag(BuildContext context, WidgetRef ref, Tag? tag) async {
-    final l = AppLocalizations.of(context)!;
-    final existing = ref.read(tagsProvider).valueOrNull ?? const <Tag>[];
-    final nameController = TextEditingController(text: tag?.name ?? '');
-    final selectedColor = ValueNotifier<String>(tag?.color ?? '#6B7280');
-    final error = ValueNotifier<String?>(null);
-    final saving = ValueNotifier<bool>(false);
-
-    Future<void> save(BuildContext sheetContext) async {
-      final name = nameController.text.trim();
-      if (name.isEmpty) {
-        error.value = l.tagNameRequired;
-        return;
-      }
-      if (name.length > _maxTagNameLength) {
-        error.value = l.tagNameTooLong(_maxTagNameLength);
-        return;
-      }
-      final clash = existing.any(
-        (other) =>
-            other.id != tag?.id &&
-            other.name.toLowerCase() == name.toLowerCase(),
-      );
-      if (clash) {
-        error.value = l.tagDuplicate;
-        return;
-      }
-      error.value = null;
-      saving.value = true;
-      try {
-        if (tag == null) {
-          await ref.read(createTagProvider)(
-            name: name,
-            color: selectedColor.value,
-          );
-        } else {
-          await ref.read(updateTagProvider)(
-            id: tag.id,
-            name: name,
-            color: selectedColor.value,
-          );
-        }
-        if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-      } catch (failure) {
-        debugPrint('tags: save error: $failure');
-        if (sheetContext.mounted) {
-          saving.value = false;
-          error.value = l.actionFailedRetry;
-        }
-      }
-    }
-
-    await showDsSheet<void>(
-      context: context,
-      title: tag == null ? l.createTag : l.editTag,
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ValueListenableBuilder<String?>(
-            valueListenable: error,
-            builder: (ctx, message, _) => Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DsField(
-                  label: l.tagName,
-                  child: DsTextField(
-                    controller: nameController,
-                    autofocus: tag == null,
-                    onSubmitted: (_) => save(ctx),
-                  ),
+  await showDsSheet<void>(
+    context: context,
+    title: tag == null ? l.createTag : l.editTag,
+    body: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ValueListenableBuilder<String?>(
+          valueListenable: error,
+          builder: (ctx, message, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DsField(
+                label: l.tagName,
+                child: DsTextField(
+                  controller: nameController,
+                  autofocus: tag == null,
+                  onSubmitted: (_) => save(ctx),
                 ),
-                if (message != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.s3),
-                    child: Text(
-                      message,
-                      style: AppTypography.small.copyWith(
-                        color: context.ds.danger,
-                      ),
+              ),
+              if (message != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.s3),
+                  child: Text(
+                    message,
+                    style: AppTypography.small.copyWith(
+                      color: context.ds.danger,
                     ),
                   ),
-              ],
-            ),
-          ),
-          ValueListenableBuilder<String>(
-            valueListenable: selectedColor,
-            builder: (ctx, color, _) => ColorSwatchGrid(
-              colors: _tagColors,
-              selected: color,
-              onSelected: (hex) => selectedColor.value = hex,
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        const Spacer(),
-        Builder(
-          builder: (ctx) => DsButton(
-            label: l.cancel,
-            tone: DsButtonTone.ghost,
-            onPressed: () => Navigator.of(ctx).maybePop(),
+                ),
+            ],
           ),
         ),
-        const SizedBox(width: AppSpacing.s2),
-        ValueListenableBuilder<bool>(
-          valueListenable: saving,
-          builder: (ctx, isSaving, _) => DsButton(
-            label: tag == null ? l.create : l.save,
-            loading: isSaving,
-            onPressed: () => save(ctx),
+        ValueListenableBuilder<String>(
+          valueListenable: selectedColor,
+          builder: (ctx, color, _) => ColorSwatchGrid(
+            colors: _tagColors,
+            selected: color,
+            onSelected: (hex) => selectedColor.value = hex,
           ),
         ),
       ],
-    );
+    ),
+    actions: [
+      const Spacer(),
+      Builder(
+        builder: (ctx) => DsButton(
+          label: l.cancel,
+          tone: DsButtonTone.ghost,
+          onPressed: () => Navigator.of(ctx).maybePop(),
+        ),
+      ),
+      const SizedBox(width: AppSpacing.s2),
+      ValueListenableBuilder<bool>(
+        valueListenable: saving,
+        builder: (ctx, isSaving, _) => DsButton(
+          label: tag == null ? l.create : l.save,
+          loading: isSaving,
+          onPressed: () => save(ctx),
+        ),
+      ),
+    ],
+  );
+}
+
+/// Tag deletion shared by the Tags page and the Settings · 标签 section.
+Future<void> confirmDeleteTag(
+  BuildContext context,
+  WidgetRef ref,
+  Tag tag,
+) async {
+  final l = AppLocalizations.of(context)!;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => DsDialog(
+      title: l.deleteTag,
+      width: 440,
+      actions: [
+        const Spacer(),
+        DsButton(
+          label: l.cancel,
+          tone: DsButtonTone.ghost,
+          onPressed: () => Navigator.of(ctx).pop(false),
+        ),
+        const SizedBox(width: AppSpacing.s2),
+        DsButton(
+          label: l.delete,
+          tone: DsButtonTone.danger,
+          onPressed: () => Navigator.of(ctx).pop(true),
+        ),
+      ],
+      // A delete that says which tag, and what happens to the records, is
+      // the difference between a mistake and a decision. Tags apply to both
+      // events and tasks, so the body names both.
+      child: Text(
+        '${l.tagDeleteBody(tag.name)}\n${l.events} · ${l.todos}',
+        style: AppTypography.body.copyWith(color: context.ds.ink2),
+      ),
+    ),
+  );
+  if (confirmed != true) return;
+  try {
+    await ref.read(deleteTagProvider)(tag.id);
+  } catch (error) {
+    debugPrint('tags: delete error: $error');
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l.error)));
+    }
   }
 }

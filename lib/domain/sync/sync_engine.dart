@@ -16,16 +16,32 @@ import 'sync_payload.dart';
 
 enum SyncPhase { idle, pushing, pulling, error }
 
+/// Why the last round failed, in the terms §17.3 asks the account screen to
+/// speak: a dead network is not an error the user can fix, and a rejected
+/// credential is not "offline".
+enum SyncFailure {
+  /// No usable connection: local work continues and will sync later.
+  offline,
+
+  /// The server refused the credential (401/403) — the user must sign in.
+  authRequired,
+
+  /// Anything else the user cannot act on from this screen.
+  other,
+}
+
 class SyncStatus {
   const SyncStatus({
     this.phase = SyncPhase.idle,
     this.lastError,
+    this.lastFailure,
     this.lastSyncAt,
     this.lastRejected = const [],
   });
 
   final SyncPhase phase;
   final String? lastError;
+  final SyncFailure? lastFailure;
   final DateTime? lastSyncAt;
 
   /// Op verdict codes from the most recent push — `rejected` ops are
@@ -38,12 +54,18 @@ class SyncStatus {
       (other is SyncStatus &&
           other.phase == phase &&
           other.lastError == lastError &&
+          other.lastFailure == lastFailure &&
           other.lastSyncAt == lastSyncAt &&
           _listEq(other.lastRejected, lastRejected));
 
   @override
-  int get hashCode =>
-      Object.hash(phase, lastError, lastSyncAt, Object.hashAll(lastRejected));
+  int get hashCode => Object.hash(
+        phase,
+        lastError,
+        lastFailure,
+        lastSyncAt,
+        Object.hashAll(lastRejected),
+      );
 
   static bool _listEq(List<String> a, List<String> b) {
     if (a.length != b.length) return false;
@@ -245,6 +267,18 @@ class SyncEngine {
       final reminderTagAttachmentBackfill =
           reminderTagAttachmentEnabled &&
           priorReminderTagAttachmentEnabled != true;
+      final calendarEntityEnabled = serverCapabilities.contains(
+        SyncCapability.calendarV1,
+      );
+      final priorCalendarEntityEnabled = await cursorStore
+          .readCalendarEntityState();
+      if (calendarEntityEnabled && priorCalendarEntityEnabled != true) {
+        // One-time push of the calendars that predate calendar sync. Their
+        // events already reached the server (with a calendarSyncId), but the
+        // calendars themselves never did — without this the other device has
+        // no name, colour or Default flag to apply.
+        await _calendarEntitySweep();
+      }
       final roundCursor =
           capabilityBackfill ||
               todoRecurrenceBackfill ||
@@ -276,6 +310,7 @@ class SyncEngine {
             SyncCapability.todoRecurrenceV1,
             SyncCapability.taskInstanceStateV1,
             SyncCapability.reminderTagAttachmentV1,
+            SyncCapability.calendarV1,
           ],
         ),
       );
@@ -361,6 +396,7 @@ class SyncEngine {
       await cursorStore.writeReminderTagAttachmentCapabilityState(
         reminderTagAttachmentEnabled,
       );
+      await cursorStore.writeCalendarEntityState(calendarEntityEnabled);
 
       _backoffSeconds = 1;
       _emit(
@@ -376,6 +412,7 @@ class SyncEngine {
         SyncStatus(
           phase: SyncPhase.error,
           lastError: '$e',
+          lastFailure: _classifyFailure(e),
           lastSyncAt: _status.lastSyncAt,
           lastRejected: _status.lastRejected,
         ),
@@ -383,6 +420,23 @@ class SyncEngine {
       _scheduleRetry();
       return false;
     }
+  }
+
+  /// Classifies a round failure for the account screen. Status 0 is a
+  /// connection-level failure (no response at all); 401/403 is the server
+  /// refusing the credential.
+  static SyncFailure _classifyFailure(Object error) {
+    if (error is SyncTransportException) {
+      return error.statusCode == 0
+          ? SyncFailure.offline
+          : SyncFailure.other;
+    }
+    if (error is SyncApiException) {
+      return error.statusCode == 401 || error.statusCode == 403
+          ? SyncFailure.authRequired
+          : SyncFailure.other;
+    }
+    return SyncFailure.other;
   }
 
   Future<(List<PushOp>, List<String>)> _buildOps(
@@ -405,6 +459,10 @@ class SyncEngine {
           !serverCapabilities.contains(
             SyncCapability.reminderTagAttachmentV1,
           )) {
+        continue;
+      }
+      if (type == RecordType.calendar &&
+          !serverCapabilities.contains(SyncCapability.calendarV1)) {
         continue;
       }
       var baseRev = entry.baseRev;
@@ -506,7 +564,28 @@ class SyncEngine {
   // 身份回填只改 syncId，参考时间与父状态都没变 → 有意空登记（空批被 publish
   // 丢弃，不发事件）。仍经 RecordScope 开事务：SPEC §3.5 规则 1 的口径是"一切
   // events/todos 行写入都在缝里"，与要不要发事件是两回事。
+  /// Queues every calendar the server has never acknowledged. Runs once when
+  /// the server first advertises calendar support (and again only if a later
+  /// round finds a row that still has rev 0 — e.g. an offline-created one).
+  Future<void> _calendarEntitySweep() => RecordScope.run(db, (_) async {
+    final calendars = await (db.select(
+      db.calendars,
+    )..where((t) => t.serverRev.equals(0))).get();
+    for (final row in calendars) {
+      await SyncOutbox.enqueueUpsert(db, RecordType.calendar, row.id);
+    }
+  });
+
   Future<void> _baselineSweep() => RecordScope.run(db, (_) async {
+    // Calendars first: building an event/todo payload below links its
+    // calendar's sync identity, so a NULL-syncId scan afterwards would miss
+    // the calendar that is about to be referenced.
+    final calendars = await (db.select(
+      db.calendars,
+    )..where((t) => t.syncId.isNull())).get();
+    for (final row in calendars) {
+      await SyncOutbox.enqueueUpsert(db, RecordType.calendar, row.id);
+    }
     final events = await (db.select(
       db.events,
     )..where((t) => t.syncId.isNull() & t.deletedAt.isNull())).get();

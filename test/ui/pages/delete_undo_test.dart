@@ -107,30 +107,15 @@ void main() {
     return CalendaEventAdapter.fromDrift(row);
   }
 
-  Future<void> scrollToDelete(WidgetTester tester) async {
-    await tester.scrollUntilVisible(
-      find.text('Move to Trash'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
+  /// R9.1 §11.4 / §13.4: delete now lives behind ⋯ and writes immediately.
+  Future<void> openAndDelete(WidgetTester tester) async {
+    final menu = find.byKey(const ValueKey('todo-detail-more'));
+    final more = menu.evaluate().isNotEmpty
+        ? menu
+        : find.byKey(const ValueKey('event-detail-more'));
+    await tester.tap(more);
     await _settle(tester);
-  }
-
-  Future<void> openAndConfirmDelete(WidgetTester tester) async {
-    await scrollToDelete(tester);
     await tester.tap(find.text('Move to Trash'));
-    await _settle(tester);
-    // The dialog title and the destructive button share a label; the button is
-    // the last one. Both surfaces build a Dialog (AlertDialog on the todo pane,
-    // DsDialog on the event pane).
-    await tester.tap(
-      find
-          .descendant(
-            of: find.byType(Dialog),
-            matching: find.text('Move to Trash'),
-          )
-          .last,
-    );
     await _settle(tester);
   }
 
@@ -145,21 +130,11 @@ void main() {
     await tester.pumpWidget(_app(db, todo: todo));
     await _settle(tester);
 
-    await scrollToDelete(tester);
-    await tester.tap(find.text('Move to Trash'));
-    await _settle(tester);
-    expect(find.text('Are you sure you want to delete?'), findsOneWidget);
-    await tester.tap(
-      find
-          .descendant(
-            of: find.byType(AlertDialog),
-            matching: find.text('Move to Trash'),
-          )
-          .last,
-    );
-    await _settle(tester);
+    await openAndDelete(tester);
+    // No confirmation stands between the tap and the write; the Undo action
+    // is the way back (§11.4).
+    expect(find.byType(AlertDialog), findsNothing);
 
-    // Trashed, not erased: the row is still there, out of the live lists.
     final trashed = await (db.select(db.todos)
           ..where((row) => row.id.equals(todo.id)))
         .getSingle();
@@ -188,7 +163,7 @@ void main() {
     await tester.pumpWidget(_app(db, event: event));
     await _settle(tester);
 
-    await openAndConfirmDelete(tester);
+    await openAndDelete(tester);
 
     final trashed = await (db.select(db.events)
           ..where((row) => row.id.equals(event.drifId)))
@@ -207,7 +182,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('cancelling the confirm leaves the row alone', (tester) async {
+  testWidgets('dismissing the ⋯ menu leaves the row alone', (tester) async {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -216,17 +191,16 @@ void main() {
     await tester.pumpWidget(_app(db, todo: todo));
     await _settle(tester);
 
-    await scrollToDelete(tester);
-    await tester.tap(find.text('Move to Trash'));
+    await tester.tap(find.byKey(const ValueKey('todo-detail-more')));
     await _settle(tester);
-    await tester.tap(find.text('Cancel'));
+    // Tapping the scrim dismisses the menu without choosing an action.
+    await tester.tapAt(const Offset(20, 300));
     await _settle(tester);
 
     final row = await (db.select(db.todos)
           ..where((row) => row.id.equals(todo.id)))
         .getSingle();
     expect(row.deletedAt, isNull);
-    expect(find.byType(AlertDialog), findsNothing);
     await _unmount(tester);
   });
 }

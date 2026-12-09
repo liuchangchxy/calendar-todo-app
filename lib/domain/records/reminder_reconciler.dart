@@ -6,9 +6,11 @@ import 'package:dayspark/domain/providers/locale_provider.dart';
 import 'package:dayspark/domain/providers/reminders_provider.dart';
 import 'package:dayspark/domain/records/record_change.dart';
 import 'package:dayspark/domain/records/record_scope.dart';
+import 'package:dayspark/domain/records/todo_recurrence.dart';
 import 'package:dayspark/domain/records/writers/reminder_writer.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
 import 'package:dayspark_contracts/dayspark_contracts.dart';
+import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 
 typedef _ParentKey = (String, int);
 
@@ -225,6 +227,12 @@ final class ReminderReconciler {
       return;
     }
     final now = _clock();
+    // §20.1: a reminder on a recurring series belongs to one occurrence. The
+    // notification carries that identity so its buttons complete the instance
+    // instead of guessing at the series.
+    final occurrenceId = parentType == 'todo'
+        ? await _occurrenceIdFor(parentId, reference)
+        : null;
 
     for (final reminder in reminders) {
       // 按瞬间比较：行内值经 drift 往返（整秒、local），事件里的 previousReference
@@ -252,7 +260,7 @@ final class ReminderReconciler {
         await _materialize(reminder.id, desired);
       }
       if (desired != null && desired.isAfter(now)) {
-        await _schedule(reminder, desired);
+        await _schedule(reminder, desired, occurrenceId: occurrenceId);
         continue;
       }
       await _settleEmpty(reminder, inactive: desired == null, now: now);
@@ -305,7 +313,38 @@ final class ReminderReconciler {
     _materialized[reminderId] = triggerTime;
   }
 
-  Future<void> _schedule(Reminder reminder, DateTime desired) async {
+  /// The occurrence a series reminder refers to: the instance whose anchor is
+  /// the reminder's reference day, resolved with the same engine the app uses.
+  /// A non-recurring todo, an unresolvable anchor, or a closed series yields
+  /// null, and the notification then carries no occurrence.
+  Future<String?> _occurrenceIdFor(int todoId, DateTime? reference) async {
+    if (reference == null) return null;
+    final todo = await (_db.select(
+      _db.todos,
+    )..where((t) => t.id.equals(todoId))).getSingleOrNull();
+    if (todo == null) return null;
+    if (todo.rrule == null && todo.recurrenceRule == null) return null;
+    final spec = TodoRecurrence.fromTodo(todo).spec;
+    if (spec == null) return null;
+    ensureTodoRecurrenceTimeZonesInitialized();
+    final local = reference.toLocal();
+    final window = LocalDateWindow(
+      startInclusive: LocalDate(local.year, local.month, local.day),
+      endExclusive: LocalDate(local.year, local.month, local.day).addDays(1),
+    );
+    final matches = const RecurrenceEngine().expand(
+      spec,
+      window: window,
+      limit: 3,
+    );
+    return matches.isEmpty ? null : matches.first.occurrenceId.value;
+  }
+
+  Future<void> _schedule(
+    Reminder reminder,
+    DateTime desired, {
+    String? occurrenceId,
+  }) async {
     final applied = _applied[reminder.id];
     if (_applied.containsKey(reminder.id) &&
         applied != null &&
@@ -321,6 +360,7 @@ final class ReminderReconciler {
       todoReminderTitle: strings.todoReminderTitle,
       eventReminderBody: strings.eventReminderBody,
       todoReminderBody: strings.todoReminderBody,
+      occurrenceId: occurrenceId,
     );
     _applied[reminder.id] = desired;
   }

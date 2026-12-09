@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:dayspark/data/local/database/app_database.dart';
@@ -15,12 +16,13 @@ import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/pages/home/day_agenda.dart';
 import 'package:dayspark/ui/pages/todo/a2_composer.dart';
 import 'package:dayspark/ui/pages/todo/a2_todo_page.dart';
+import 'package:dayspark/ui/widgets/date/a2_near_date_strip.dart';
 import 'package:dayspark/ui/shell/workspace_navigation.dart';
 
 Widget _app({
   required List<Override> overrides,
   required DateTime now,
-  ValueChanged<Todo>? onOpenTodo,
+  void Function(Todo, String?)? onOpenTodo,
   Future<bool> Function(Todo todo, String? occurrenceId, bool completed)?
   onToggleTodo,
   ValueChanged<Todo>? onScheduleTodo,
@@ -89,7 +91,7 @@ void main() {
     await db.close();
   });
 
-  testWidgets('date strip reads past days backwards and future days forwards', (
+  testWidgets('the date window keeps its days when a tap moves the selection', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -101,29 +103,63 @@ void main() {
         overrides: [
           databaseProvider.overrideWithValue(db),
           todosViewProvider.overrideWith((ref) => const TodosDayView()),
-          viewedDateProvider.overrideWith((ref) => DateTime(2026, 11, 10)),
+          viewedDateProvider.overrideWith((ref) => DateTime(2026, 11, 12)),
         ],
         now: now,
       ),
     );
     await _settle(tester);
-    expect(find.textContaining('5 days ago'), findsOneWidget);
-    expect(find.textContaining('In 5 days'), findsNothing);
-    await _unmount(tester);
 
-    await tester.pumpWidget(
-      _app(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          todosViewProvider.overrideWith((ref) => const TodosDayView()),
-          viewedDateProvider.overrideWith((ref) => DateTime(2026, 11, 20)),
-        ],
-        now: now,
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(A2TodoPage)),
+      listen: false,
+    );
+    // The five-day window around the selection. Flutter's English date format
+    // pads single digits, so the cell text is compared by the month date
+    // rather than by an unpadded number.
+    final days = A2NearDateStrip.windowFor(DateTime(2026, 11, 12), 5);
+    expect(find.byKey(const ValueKey('todos-date-strip')), findsOneWidget);
+    final locale = Localizations.localeOf(
+      tester.element(find.byType(A2TodoPage)),
+    ).toString();
+    String label(DateTime day) => DateFormat.d(locale).format(day);
+    for (final day in days) {
+      expect(find.text(label(day)), findsWidgets);
+    }
+
+    // Tapping 11/13 moves the selection and nothing else — the window must
+    // not re-centre on the day that was just tapped (§5.2).
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('todos-date-strip')),
+        matching: find.text(label(days[3])),
       ),
     );
     await _settle(tester);
-    expect(find.textContaining('In 5 days'), findsOneWidget);
-    expect(find.textContaining('5 days ago'), findsNothing);
+    expect(container.read(viewedDateProvider), DateTime(2026, 11, 13));
+    expect(
+      find.text(label(days.first)),
+      findsWidgets,
+      reason: 'the window stayed put; only the selection moved',
+    );
+
+    // Moving past the edge slides it: the new day must be visible.
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('todos-date-strip')),
+        matching: find.text(label(days[4])),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('todos-date-strip')),
+        matching: find.text(label(DateTime(2026, 11, 15))),
+      ),
+    );
+    await _settle(tester);
+    expect(container.read(viewedDateProvider), DateTime(2026, 11, 15));
+
     await _unmount(tester);
   });
 
@@ -137,10 +173,7 @@ void main() {
     final id = await db
         .into(db.todos)
         .insert(
-          TodosCompanion.insert(
-            calendarId: calendarId,
-            summary: 'Buy milk',
-          ),
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Buy milk'),
         );
     final opened = <int>[];
 
@@ -151,7 +184,7 @@ void main() {
           todosViewProvider.overrideWith((ref) => const TodosInboxView()),
         ],
         now: now,
-        onOpenTodo: (todo) => opened.add(todo.id),
+        onOpenTodo: (todo, _) => opened.add(todo.id),
       ),
     );
     await _settle(tester);
@@ -193,10 +226,7 @@ void main() {
     final id = await db
         .into(db.todos)
         .insert(
-          TodosCompanion.insert(
-            calendarId: calendarId,
-            summary: 'Buy milk',
-          ),
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Buy milk'),
         );
     final calls = <(String?, bool)>[];
 
@@ -218,10 +248,10 @@ void main() {
     await tester.tap(find.byType(DsCheck).first);
     await _settle(tester);
     expect(calls, [(null, true)]);
-    expect(find.text('Completed'), findsOneWidget);
 
     // D3: the row does not move or disappear during the undo window; the
-    // right edge turns into the undo key.
+    // right edge turns into the undo key. (The stub toggle leaves the row
+    // unchanged, so it is pinned where it was, not moved to Completed.)
     expect(find.text('Buy milk'), findsOneWidget);
     final undo = find.byKey(ValueKey('todo-undo-$id-series'));
     expect(undo, findsOneWidget);
@@ -243,10 +273,7 @@ void main() {
     final id = await db
         .into(db.todos)
         .insert(
-          TodosCompanion.insert(
-            calendarId: calendarId,
-            summary: 'Buy milk',
-          ),
+          TodosCompanion.insert(calendarId: calendarId, summary: 'Buy milk'),
         );
 
     await tester.pumpWidget(
@@ -284,7 +311,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('All keeps a completed row in place, then sinks it', (
+  testWidgets('All keeps a completed row in place, then folds it away', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -344,24 +371,51 @@ void main() {
       lessThan(tester.getTopLeft(find.text('Beta')).dy),
     );
 
+    // During the undo window the row stays exactly where it was, which is
+    // the whole point of the window (§8.4).
     await tester.pump(const Duration(seconds: 5));
     await tester.pump();
 
     expect(find.byKey(ValueKey('todo-undo-$first-series')), findsNothing);
+
+    // §8.3: once the window closes, finished work is its own folded group —
+    // not a row sunk under the live ones. The head counts it, the body stays
+    // closed until the user asks.
+    final completedHead = find.byKey(
+      const ValueKey('todos-all-completed-head'),
+    );
+    expect(completedHead, findsOneWidget);
+    expect(
+      find.descendant(of: completedHead, matching: find.text('Completed')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Alpha'),
+      findsNothing,
+      reason: 'the fold is closed by default',
+    );
+    expect(find.text('Beta'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('todos-all-completed-head')));
+    await _settle(tester);
+    expect(find.text('Alpha'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Alpha')).dy,
       greaterThan(tester.getTopLeft(find.text('Beta')).dy),
+      reason: 'Completed comes after every live group',
     );
 
     await _unmount(tester);
   });
 
-  testWidgets('a recurring row undo names its occurrence', (tester) async {
+  testWidgets('Due mode lists deadlines only, never plans or events', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final id = await db
+    final planned = await db
         .into(db.todos)
         .insert(
           TodosCompanion.insert(
@@ -370,14 +424,22 @@ void main() {
             rrule: const Value('FREQ=WEEKLY;BYDAY=SU'),
           ),
         );
+    await db
+        .into(db.todos)
+        .insert(
+          TodosCompanion.insert(
+            calendarId: calendarId,
+            summary: 'Pay rent',
+            dueDate: Value(DateTime(2026, 11, 15)),
+          ),
+        );
     final todo = await (db.select(
       db.todos,
-    )..where((row) => row.id.equals(id))).getSingle();
-    const occurrenceId = 'v2:DATE:2026-11-15';
+    )..where((row) => row.id.equals(planned))).getSingle();
     final allocation = TaskAllocation(
       id: 1,
-      todoId: id,
-      occurrenceId: occurrenceId,
+      todoId: planned,
+      occurrenceId: 'v2:DATE:2026-11-15',
       startAt: DateTime(2026, 11, 15, 9),
       endAt: DateTime(2026, 11, 15, 10),
       state: 'active',
@@ -385,7 +447,6 @@ void main() {
       updatedAt: now,
       serverRev: 0,
     );
-    final calls = <(String?, bool)>[];
 
     await tester.pumpWidget(
       _app(
@@ -398,6 +459,8 @@ void main() {
         dayAgenda: DayAgenda(
           day: DateTime(2026, 11, 15),
           events: const [],
+          // §8.1: a plan and an event on the browsed day are not deadlines;
+          // Due mode must not duplicate them under this heading.
           allocations: [
             DayItem(
               kind: DayItemKind.allocation,
@@ -409,32 +472,19 @@ void main() {
                 allocation: allocation,
                 todo: todo,
               ),
-              occurrenceId: occurrenceId,
+              occurrenceId: 'v2:DATE:2026-11-15',
             ),
           ],
           dueTodos: const [],
           overdueTodos: const [],
           instances: const [],
         ),
-        onToggleTodo: (todo, occurrenceId, completed) async {
-          calls.add((occurrenceId, completed));
-          return true;
-        },
       ),
     );
     await _settle(tester);
 
-    await tester.tap(find.byType(DsCheck).first);
-    await _settle(tester);
-
-    expect(calls, [(occurrenceId, true)]);
-    expect(find.text('Undo · 2026-11-15'), findsOneWidget);
-    final undo = find.byKey(ValueKey('todo-undo-$id-$occurrenceId'));
-    expect(undo, findsOneWidget);
-
-    await tester.tap(undo);
-    await _settle(tester);
-    expect(calls, [(occurrenceId, true), (occurrenceId, false)]);
+    expect(find.text('Pay rent'), findsOneWidget);
+    expect(find.text('Water plants'), findsNothing);
 
     await _unmount(tester);
   });
@@ -460,7 +510,7 @@ void main() {
     expect(find.byIcon(CupertinoIcons.chevron_down), findsOneWidget);
     await tester.tap(find.byIcon(CupertinoIcons.chevron_down));
     await _settle(tester);
-    expect(find.text('By date'), findsOneWidget);
+    expect(find.text('Due'), findsOneWidget);
 
     await _unmount(tester);
   });
@@ -483,7 +533,7 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('All Tasks'), findsWidgets);
+    expect(find.text('All'), findsWidgets);
     expect(find.text('No pending tasks'), findsOneWidget);
     expect(find.text('Capture one — Enter puts it here'), findsNothing);
 

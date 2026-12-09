@@ -1,3 +1,5 @@
+> 历史资料：内容中的旧冻结规则、视觉方向、阶段和执行要求已被替代；现行入口为仓库根目录的 `docs/START_HERE.md`。
+
 # 测试证据报告 / Test Evidence Report — v0.31.0 OpenDesign 表现层重写
 
 ## 范围

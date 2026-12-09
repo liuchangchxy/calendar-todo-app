@@ -4,6 +4,7 @@ import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/domain/records/record_scope.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/records/writers/todo_writer.dart';
 import 'package:dayspark/domain/sync/sync_outbox.dart';
 import 'package:dayspark_recurrence/dayspark_recurrence.dart';
@@ -97,6 +98,7 @@ final createTodoProvider =
         required int priority,
         required String status,
         DateTime? dueDate,
+        bool? dueHasTime,
         DateTime? startDate,
         String? description,
         String? rrule,
@@ -111,6 +113,7 @@ final createTodoProvider =
         required priority,
         required status,
         dueDate,
+        dueHasTime,
         startDate,
         description,
         rrule,
@@ -127,7 +130,16 @@ final createTodoProvider =
               summary: summary,
               priority: Value(priority),
               status: Value(status),
-              dueDate: dueDate != null ? Value(dueDate) : const Value.absent(),
+              // §23: a date-only deadline is stored at midnight so nothing can
+              // read a clock into it; the kind travels beside it.
+              dueDate: dueDate != null
+                  ? Value(
+                      dueValueFor(dueDate, withTime: dueHasTime ?? false),
+                    )
+                  : const Value.absent(),
+              dueHasTime: dueHasTime != null
+                  ? Value(dueHasTime)
+                  : const Value.absent(),
               startDate: startDate != null
                   ? Value(startDate)
                   : const Value.absent(),

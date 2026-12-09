@@ -1,3 +1,5 @@
+> 历史资料：内容中的旧冻结规则、视觉方向、阶段和执行要求已被替代；现行入口为仓库根目录的 `docs/START_HERE.md`。
+
 # DaySpark A″ prototype — Direction C visual sweep
 
 **Audited:** `…\projects\dayspark-a2-production-2026-11-15\` at the snapshot below. The files were being edited while the audit ran; the checksums are the audited state and live files were byte-identical to the snapshot at the end of the audit (`cmp` clean).

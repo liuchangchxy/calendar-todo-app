@@ -1,4 +1,6 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart'
+    show ScaffoldMessenger, SnackBar, SnackBarAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:dayspark/core/utils/color_utils.dart';
@@ -99,11 +101,29 @@ class TagChips extends ConsumerWidget {
       onSelectedIdsChanged!(next);
       return;
     }
+    // §21.2: removing a tag is undoable. The snackbar names the tag and puts
+    // the same association back, so a mis-tap never costs a second trip to
+    // the tag sheet.
+    final tag = (ref.read(tagsProvider).valueOrNull ?? const <Tag>[])
+        .where((t) => t.id == tagId)
+        .firstOrNull;
+    final l = AppLocalizations.of(context);
     if (parentType == 'event') {
       if (selected) {
         ref.read(addTagToEventProvider)(eventId: parentId!, tagId: tagId);
       } else {
         ref.read(removeTagFromEventProvider)(eventId: parentId!, tagId: tagId);
+        if (tag != null && l != null) {
+          _offerUndo(
+            context,
+            l,
+            tag,
+            () => ref.read(addTagToEventProvider)(
+              eventId: parentId!,
+              tagId: tagId,
+            ),
+          );
+        }
       }
       return;
     }
@@ -111,6 +131,33 @@ class TagChips extends ConsumerWidget {
       ref.read(addTagToTodoProvider)(todoId: parentId!, tagId: tagId);
     } else {
       ref.read(removeTagFromTodoProvider)(todoId: parentId!, tagId: tagId);
+      if (tag != null && l != null) {
+        _offerUndo(
+          context,
+          l,
+          tag,
+          () => ref.read(addTagToTodoProvider)(
+            todoId: parentId!,
+            tagId: tagId,
+          ),
+        );
+      }
     }
+  }
+
+  void _offerUndo(
+    BuildContext context,
+    AppLocalizations l,
+    Tag tag,
+    VoidCallback restore,
+  ) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l.tagRemoved(tag.name)),
+          action: SnackBarAction(label: l.undo, onPressed: restore),
+        ),
+      );
   }
 }

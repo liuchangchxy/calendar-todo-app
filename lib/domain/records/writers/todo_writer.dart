@@ -76,7 +76,16 @@ final class TodoWriter {
     final effective = replaceRecurrence
         ? _withRecurrence(data, recurrenceSpec, revision: nextRevision)
         : data;
-    await (db.update(db.todos)..where((t) => t.id.equals(id))).write(effective);
+    // Any other edit ends the undo window for this completion: the user has
+    // changed the todo since, so "undo the completion" would no longer be an
+    // undo of the last thing they did.
+    final closesUndoWindow = !data.completionReversibleUntil.present;
+    final effectiveWithWindow = closesUndoWindow && existing.completionReversibleUntil != null
+        ? effective.copyWith(completionReversibleUntil: const Value(null))
+        : effective;
+    await (db.update(db.todos)
+          ..where((t) => t.id.equals(id)))
+        .write(effectiveWithWindow);
     await _invalidateAllocationsAfterCompletion(db, tx, id);
     await SyncOutbox.enqueueUpsert(db, RecordType.todo, id);
     tx.applied(RecordType.todo, id, previousReference: existing.dueDate);
@@ -219,6 +228,15 @@ final class TodoWriter {
     return id;
   }
 
+  /// The 5-second undo window the product offers after a completion (§8.4).
+  ///
+  /// While the todo carries `completionReversibleUntil`, cancelling the
+  /// completion also restores the allocations this completion released. Past
+  /// it — or after any other edit to the todo — the released plan stays
+  /// released: the user has moved on, and silently resurrecting a schedule
+  /// they did not ask for would be the opposite of undo.
+  static const Duration completionUndoWindow = Duration(seconds: 5);
+
   static Future<void> setCompletion(
     AppDatabase db,
     RecordScope tx,
@@ -249,14 +267,76 @@ final class TodoWriter {
       );
       return;
     }
+    final releasing = isCompleted && existing.status != 'COMPLETED';
     if (isCompleted) {
       await db.todosDao.markComplete(id);
     } else {
       await db.todosDao.markIncomplete(id);
     }
-    await _invalidateAllocationsAfterCompletion(db, tx, id);
+    if (releasing) {
+      final released = await _invalidateAllocationsAfterCompletion(db, tx, id);
+      if (released.isNotEmpty) {
+        await (db.update(db.todos)..where((t) => t.id.equals(id))).write(
+          TodosCompanion(
+            completionReversibleUntil: Value(
+              DateTime.now().add(completionUndoWindow),
+            ),
+          ),
+        );
+      }
+    } else if (!isCompleted) {
+      final wasReversible = existing.completionReversibleUntil;
+      final withinWindow =
+          wasReversible != null && DateTime.now().isBefore(wasReversible);
+      if (withinWindow) {
+        await _restoreReleasedAllocations(db, tx, id);
+      }
+      if (wasReversible != null) {
+        await (db.update(db.todos)..where((t) => t.id.equals(id))).write(
+          const TodosCompanion(
+            completionReversibleUntil: Value(null),
+          ),
+        );
+      }
+    }
     await SyncOutbox.enqueueUpsert(db, RecordType.todo, id);
     tx.applied(RecordType.todo, id, previousReference: existing.dueDate);
+  }
+
+  /// Reopens exactly the allocations the completion above released.
+  ///
+  /// Only rows still `invalidatedByCompletion` are touched: if the user
+  /// cancelled or re-planned one in between, that decision is newer than the
+  /// undo and must win.
+  static Future<void> _restoreReleasedAllocations(
+    AppDatabase db,
+    RecordScope tx,
+    int id,
+  ) async {
+    final rows = await (db.select(
+      db.taskAllocations,
+    )..where(
+      (a) =>
+          a.todoId.equals(id) &
+          a.state.equals('invalidatedByCompletion'),
+    )).get();
+    final now = DateTime.now();
+    for (final allocation in rows) {
+      await (db.update(
+        db.taskAllocations,
+      )..where((a) => a.id.equals(allocation.id))).write(
+        TaskAllocationsCompanion(
+          state: const Value('active'),
+          updatedAt: Value(now),
+        ),
+      );
+      await SyncOutbox.enqueueUpsert(
+        db,
+        RecordType.taskAllocation,
+        allocation.id,
+      );
+      tx.taskAllocationChanged(allocation.id);
+    }
   }
 
   static Future<void> softDelete(AppDatabase db, RecordScope tx, int id) async {
@@ -727,7 +807,12 @@ final class TodoWriter {
     }
   }
 
-  static Future<void> _invalidateAllocationsAfterCompletion(
+  /// Marks every allocation that this completion released, and returns them.
+  ///
+  /// Returning the ids is what lets the undo window restore precisely these
+  /// rows instead of guessing which of the todo's allocations were "future"
+  /// at the time.
+  static Future<List<int>> _invalidateAllocationsAfterCompletion(
     AppDatabase db,
     RecordScope tx,
     int todoId, {
@@ -739,13 +824,14 @@ final class TodoWriter {
         todo.rrule != null ||
         todo.status != 'COMPLETED' ||
         completedAt == null) {
-      return;
+      return const <int>[];
     }
     final completionMs = completedAt.toUtc().millisecondsSinceEpoch;
     final allocations = await (db.select(
       db.taskAllocations,
     )..where((a) => a.todoId.equals(todoId) & a.state.equals('active'))).get();
     final now = DateTime.now();
+    final released = <int>[];
     for (final allocation in allocations) {
       if (allocation.startAt.toUtc().millisecondsSinceEpoch < completionMs) {
         continue;
@@ -766,7 +852,9 @@ final class TodoWriter {
         );
       }
       tx.taskAllocationChanged(allocation.id);
+      released.add(allocation.id);
     }
+    return released;
   }
 
   static Future<List<int>> _allDescendantIds(AppDatabase db, int rootId) async {

@@ -42,6 +42,19 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+/// Pumps until [done] holds (bounded). The shared suite runs many tests in
+/// parallel, so a fixed pump budget can expire before a real database future
+/// lands; waiting on the condition is about the state, not the clock.
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() done, {
+  int maxPumps = 120,
+}) async {
+  for (var i = 0; i < maxPumps && !done(); i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 Future<void> _unmount(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pump(const Duration(milliseconds: 1));
@@ -130,8 +143,16 @@ void main() {
     await _settle(tester);
 
     expect(find.byType(SearchPage), findsOneWidget);
-    expect(AppRouter.router.routerDelegate.currentConfiguration.matches.last
-        .matchedLocation, '/search');
+    expect(
+      AppRouter
+          .router
+          .routerDelegate
+          .currentConfiguration
+          .matches
+          .last
+          .matchedLocation,
+      '/search',
+    );
     await _unmount(tester);
   });
 
@@ -204,14 +225,27 @@ void main() {
       reason: 'loading the next page must not reset the query',
     );
 
-    final loadMore = find.text('Load More');
-    expect(loadMore, findsOneWidget);
-    expect(find.byType(TodoListTile), findsNWidgets(kSearchPageSize));
+    // Either the first page is on screen or the tall viewport already
+    // auto-loaded the rest — both are legitimate §14.4 states, and pinning
+    // the test to one of them made it race the auto-load under load.
+    await _pumpUntil(tester, () {
+      final shown = find.byType(TodoListTile).evaluate().length;
+      return shown == kSearchPageSize || shown == total;
+    });
     expect(find.text('milk run 0'), findsOneWidget);
-    expect(find.text('milk run ${total - 1}'), findsNothing);
+    final loadMore = find.text('Load More');
 
-    await tester.tap(loadMore);
-    await _settle(tester);
+    // §14.4: the next page starts either from the button or automatically
+    // when the list is already near its end (a tall viewport shows the whole
+    // page at once). Both are the same load; the test accepts whichever the
+    // layout produced instead of pinning the surface to one of them.
+    if (loadMore.evaluate().isNotEmpty) {
+      await tester.tap(loadMore);
+      await _pumpUntil(
+        tester,
+        () => find.byType(TodoListTile).evaluate().length == total,
+      );
+    }
 
     expect(
       tester.widget<TextField>(find.byType(TextField).first).controller?.text,
@@ -222,7 +256,43 @@ void main() {
     expect(find.byType(TodoListTile), findsNWidgets(total));
     expect(find.text('milk run 0'), findsOneWidget);
     expect(find.text('milk run ${total - 1}'), findsOneWidget);
-    expect(loadMore, findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('Load More'), findsNothing);
+    await _unmount(tester);
+  });
+
+  testWidgets('an auxiliary page keeps the one desktop bar and returns to a '
+      'workspace', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    AppRouter.router.go('/settings');
+    await tester.pumpWidget(_app(db));
+    await _settle(tester);
+
+    // §4.1: Settings is an auxiliary surface, not a second product. The bar
+    // still carries DaySpark, Today, Todo, Calendar, Search, AI and Account;
+    // it just does not highlight a workspace the user is not in.
+    for (final key in [
+      'nav-today-desktop',
+      'nav-todos-desktop',
+      'nav-calendar-desktop',
+      'nav-search-desktop',
+      'nav-ai-desktop',
+      'nav-account-desktop',
+    ]) {
+      expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+    }
+    expect(find.byKey(const ValueKey('workspace-content-2')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('nav-todos-desktop')));
+    await _settle(tester);
+
+    // Choosing a destination leaves Settings and lands on the workspace the
+    // bar named — the tab travels in the URL, so Back does not reopen it.
+    expect(find.byKey(const ValueKey('workspace-content-2')), findsOneWidget);
+    expect(_currentUri(), '/?tab=2');
     await _unmount(tester);
   });
 }

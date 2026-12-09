@@ -379,6 +379,47 @@ void main() {
     await tester.pump(Duration.zero);
   });
 
+  testWidgets('returning to the time grid keeps the scroll position', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final page = A2CalendarPage(
+      events: const <CalendaEventAdapter>[],
+      allocations: const [],
+      deadlines: const [],
+    );
+    await tester.pumpWidget(_app(page, db: db));
+    await _settle(tester);
+
+    final scrollFinder = find.byType(SingleChildScrollView);
+    final controller = tester
+        .widget<SingleChildScrollView>(scrollFinder)
+        .controller!;
+    await tester.drag(scrollFinder, const Offset(0, -260));
+    await _settle(tester);
+    final scrolled = controller.offset;
+    expect(scrolled, greaterThan(300));
+
+    // Leaving Calendar for a detail unmounts the grid. Coming back to the
+    // same range must land where the reader was, not at 08:00 (§4.2/§22.1).
+    await tester.pumpWidget(_app(const SizedBox.shrink(), db: db));
+    await _settle(tester);
+    await tester.pumpWidget(_app(page, db: db));
+    await _settle(tester);
+
+    final restored = tester
+        .widget<SingleChildScrollView>(find.byType(SingleChildScrollView))
+        .controller!
+        .offset;
+    expect(restored, closeTo(scrolled, 1));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
   testWidgets('an item before 08:00 pulls the viewport above itself', (
     tester,
   ) async {
@@ -513,7 +554,9 @@ void main() {
     await tester.pump(Duration.zero);
   });
 
-  testWidgets('a month day with content opens the day view', (tester) async {
+  testWidgets('a month day click updates the agenda, not the view', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -537,12 +580,20 @@ void main() {
       tester.element(find.byType(A2CalendarPage)),
     );
 
+    // R9.1 §9.3: the click moves Browse Date and repaints the Agenda. It must
+    // not also navigate into Day — that is the explicit 日视图 act below.
     await tester.tap(find.byKey(const ValueKey('month-day-2026-11-15')));
     await _settle(tester);
-    expect(container.read(calendarViewModeProvider), CalendarViewMode.day);
+    expect(container.read(calendarViewModeProvider), CalendarViewMode.month);
+    expect(container.read(viewedDateProvider), DateTime(2026, 11, 15));
     expect(find.textContaining('16:00 – 17:00'), findsOneWidget);
 
-    // A day with nothing on it stays on the month grid.
+    // The Agenda's own button is the way into the time grid.
+    await tester.tap(find.byKey(const ValueKey('calendar-agenda-day-view')));
+    await _settle(tester);
+    expect(container.read(calendarViewModeProvider), CalendarViewMode.day);
+
+    // An empty day also just moves the browse date.
     await _switchView(tester, 'Month');
     await _settle(tester);
     await tester.tap(find.byKey(const ValueKey('month-day-2026-11-16')));
@@ -645,7 +696,9 @@ void main() {
   testWidgets('a full week deadline lane folds the overflow into +N', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(390, 844);
+    // §9.1: a phone's week is one selected day, so the seven-day fold is a
+    // desktop behaviour; the fold assertions run at a workspace width.
+    tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
@@ -774,7 +827,9 @@ void main() {
   });
 
   testWidgets('the week all-day lane folds a busy day into +N', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
+    // §9.1: a phone's week is one selected day, so the seven-day fold is a
+    // desktop behaviour; the fold assertions run at a workspace width.
+    tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
@@ -802,4 +857,116 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
+  testWidgets('the calendar filter hides a calendar without changing the object', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final page = A2CalendarPage(
+      events: [
+        CalendaEventAdapter(
+          drifId: 1,
+          calendarId: 1,
+          title: 'Personal errand',
+          start: DateTime(2026, 11, 15, 10),
+          end: DateTime(2026, 11, 15, 11),
+        ),
+        CalendaEventAdapter(
+          drifId: 2,
+          calendarId: 2,
+          title: 'Work review',
+          start: DateTime(2026, 11, 15, 14),
+          end: DateTime(2026, 11, 15, 15),
+        ),
+      ],
+      allocations: const [],
+      deadlines: const [],
+    );
+    await tester.pumpWidget(_app(page, db: db));
+    await _settle(tester);
+
+    // The page needs the calendars for the filter rows; the database seeded
+    // the default one and the extra "Work" row in setUp.
+    final workId = (await (db.select(
+      db.calendars,
+    )..where((row) => row.name.equals('Work'))).getSingle()).id;
+    expect(find.text('Personal errand'), findsOneWidget);
+    expect(find.text('Work review'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('calendar-filter')));
+    await _settle(tester);
+
+    await tester.tap(find.byKey(ValueKey('calendar-filter-$workId')));
+    await _settle(tester);
+    await tester.tap(find.text('OK').last);
+    await _settle(tester);
+
+    // Visibility only: the Work event is no longer drawn, and the filter
+    // state says which calendar it hid — it never touched the row itself.
+    expect(find.text('Work review'), findsNothing);
+    expect(find.text('Personal errand'), findsOneWidget);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(A2CalendarPage)),
+    );
+    expect(container.read(hiddenCalendarIdsProvider), {workId});
+
+    // Unmount like every other case here: disposing the provider stops the
+    // calendar stream, and the pump after it drains the stream's close timer.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('a phone week is seven context days over the selected day', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final page = A2CalendarPage(
+      events: [
+        CalendaEventAdapter(
+          drifId: 1,
+          calendarId: 1,
+          title: 'Monday standup',
+          start: DateTime(2026, 11, 9, 9),
+          end: DateTime(2026, 11, 9, 10),
+        ),
+        CalendaEventAdapter(
+          drifId: 2,
+          calendarId: 1,
+          title: 'Friday review',
+          start: DateTime(2026, 11, 13, 9),
+          end: DateTime(2026, 11, 13, 10),
+        ),
+      ],
+      allocations: const [],
+      deadlines: const [],
+    );
+    await tester.pumpWidget(_app(page, db: db, browse: DateTime(2026, 11, 9)));
+    await _settle(tester);
+
+    // §9.1: the week on a phone is a seven-day context, not seven columns.
+    final context = find.byKey(const ValueKey('calendar-week-context'));
+    expect(context, findsOneWidget);
+    expect(
+      find.descendant(of: context, matching: find.byType(Expanded)),
+      findsNWidgets(7),
+    );
+
+    // The selected day's timeline is the day view, so only its events show.
+    expect(find.text('Monday standup'), findsOneWidget);
+    expect(find.text('Friday review'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('calendar-week-day-13')));
+    await _settle(tester);
+    expect(find.text('Friday review'), findsOneWidget);
+    expect(find.text('Monday standup'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
 }

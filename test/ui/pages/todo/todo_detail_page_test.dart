@@ -8,20 +8,26 @@ import 'package:go_router/go_router.dart';
 
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
+import 'package:dayspark/domain/records/record_scope.dart';
+import 'package:dayspark/domain/records/writers/todo_writer.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
+import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/pages/todo/todo_detail_page.dart';
 import 'package:dayspark/ui/pages/todo/todo_form_page.dart';
+import 'package:dayspark_recurrence/dayspark_recurrence.dart';
+import 'package:timezone/data/latest_all.dart' as tzdata;
 
 /// "Look at this" and "change this" are the same gesture: the detail surface
 /// is editable in place, and no second page is needed to save a change.
-Widget _app(AppDatabase db, Todo todo) {
+Widget _app(AppDatabase db, Todo todo, {String? occurrenceId}) {
   final router = GoRouter(
     initialLocation: '/todo/detail',
     routes: [
       GoRoute(path: '/', builder: (_, __) => const Scaffold()),
       GoRoute(
         path: '/todo/detail',
-        builder: (_, __) => TodoDetailPage(todo: todo),
+        builder: (_, __) =>
+            TodoDetailPage(todo: todo, occurrenceId: occurrenceId),
       ),
     ],
   );
@@ -54,6 +60,7 @@ Future<void> _unmount(WidgetTester tester) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(tzdata.initializeTimeZones);
 
   late AppDatabase db;
   late Todo todo;
@@ -110,6 +117,13 @@ void main() {
     await tester.tap(find.byTooltip('Remove reminder'));
     await _settle(tester);
     expect(await db.select(db.reminders).get(), isEmpty);
+    // §21.2: the removal is reversible; Undo puts the same trigger back.
+    expect(find.text('Undo'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await _settle(tester);
+    final restored = await db.select(db.reminders).get();
+    expect(restored, hasLength(1));
+    expect(restored.single.triggerTime, DateTime(2026, 10, 24, 17));
     await _unmount(tester);
   });
 
@@ -163,6 +177,10 @@ void main() {
       reason: 'the title is a field, not a label',
     );
     expect(find.widgetWithText(TextButton, 'Edit'), findsNothing);
+    // R9.1 §11.4: the footer is 完成 + 安排, with the rare destructive verb
+    // tucked behind ⋯ — no second form route, and no confirm sheet.
+    expect(find.text('Schedule'), findsOneWidget);
+    expect(find.byKey(const ValueKey('todo-detail-more')), findsOneWidget);
     await _unmount(tester);
   });
 
@@ -187,6 +205,71 @@ void main() {
     final rows = await db.select(db.todos).get();
     expect(rows.single.summary, 'Write the final report');
     expect(find.byType(TodoFormPage), findsNothing);
+    await _unmount(tester);
+  });
+
+  testWidgets('an occurrence opens scoped to this one and completes it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // A recurring series needs its full recurrence projection, not a bare
+    // RRULE string: anchor source/value, time zone and rule are written as
+    // one RecurrenceSpec (the writer is the only supported entry point).
+    final spec = RecurrenceSpec.parse(
+      anchor: RecurrenceAnchor(
+        source: RecurrenceAnchorSource.due,
+        value: LocalDate(2026, 10, 24),
+      ),
+      timeZone: 'UTC',
+      rrule: 'FREQ=WEEKLY;BYDAY=SA',
+    );
+    final recurringId = await RecordScope.run(
+      db,
+      (tx) => TodoWriter.create(
+        db,
+        tx,
+        TodosCompanion.insert(
+          calendarId: todo.calendarId,
+          summary: 'Write the report',
+          dueDate: Value(DateTime(2026, 10, 24, 18)),
+          rrule: Value(spec.rule.canonical),
+        ),
+        recurrenceSpec: spec,
+      ),
+    );
+    final recurring = await (db.select(
+      db.todos,
+    )..where((row) => row.id.equals(recurringId))).getSingle();
+    const occurrenceId = 'v2:DATE:2026-10-24';
+
+    await tester.pumpWidget(
+      _app(db, recurring, occurrenceId: occurrenceId),
+    );
+    await _settle(tester);
+
+    // §13.1: the occurrence names its scope in natural language, and the
+    // series-owned title is locked until the user switches.
+    expect(find.text('View series'), findsOneWidget);
+    final title = tester.widget<TextField>(
+      find.byKey(const ValueKey('todo-detail-title')),
+    );
+    expect(title.readOnly, isTrue);
+
+    await tester.tap(find.byType(DsCheck).first);
+    await _settle(tester);
+
+    // Only this occurrence is completed; the series row stays open.
+    final instance = await (db.select(db.taskInstanceStates)).getSingle();
+    expect(instance.occurrenceId, occurrenceId);
+    expect(instance.status, 'completed');
+    expect(instance.completedAt, isNotNull);
+    final parent = await (db.select(db.todos)
+          ..where((row) => row.id.equals(recurringId)))
+        .getSingle();
+    expect(parent.status, 'NEEDS-ACTION');
     await _unmount(tester);
   });
 }

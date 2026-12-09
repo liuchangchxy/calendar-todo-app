@@ -17,6 +17,7 @@ enum RecordType {
   tag,
   tagAssociation,
   attachment,
+  calendar,
 }
 
 extension RecordTypeWireName on RecordType {
@@ -29,6 +30,7 @@ extension RecordTypeWireName on RecordType {
     RecordType.tag => 'tag',
     RecordType.tagAssociation => 'tag_association',
     RecordType.attachment => 'attachment',
+    RecordType.calendar => 'calendar',
   };
 }
 
@@ -41,6 +43,7 @@ RecordType recordTypeFromJson(Object value, String field) => switch (value) {
   'tag' => RecordType.tag,
   'tag_association' => RecordType.tagAssociation,
   'attachment' => RecordType.attachment,
+  'calendar' => RecordType.calendar,
   _ => throw FormatException('invalid $field value: $value'),
 };
 

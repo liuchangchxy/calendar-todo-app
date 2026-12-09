@@ -12,6 +12,11 @@ class SyncCapability {
   /// unknown record type as a FormatException, which would fail the whole
   /// pull rather than skip a record.
   static const reminderTagAttachmentV1 = 'reminder_tag_attachment_v1';
+
+  /// Calendar identity records (name / color / Default Calendar flag).
+  /// Same rule as [reminderTagAttachmentV1]: a client that does not declare
+  /// it never receives calendar records, so pre-0.29 builds are unaffected.
+  static const calendarV1 = 'calendar_v1';
 }
 
 class SyncCapabilitiesResponse {

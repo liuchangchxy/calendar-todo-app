@@ -794,6 +794,12 @@ class DsCheck extends StatelessWidget {
     this.label,
     this.size = 20,
     this.compact = false,
+    this.fillColor,
+    this.borderColor,
+    this.targetWidth,
+    this.targetHeight,
+    this.square = false,
+    this.radius = 2,
   });
 
   final bool checked;
@@ -802,10 +808,33 @@ class DsCheck extends StatelessWidget {
   final double size;
   final bool compact;
 
+  /// The hit box can be narrower than its height: R9.1's desktop row gives the
+  /// ring a 24×44 slot, while the phone and legacy lists keep a square target.
+  final double? targetWidth;
+  final double? targetHeight;
+
+  /// The checked fill. Null keeps the accent, which is what most surfaces use;
+  /// a list row takes ink instead, because in R9.1 the accent is reserved for
+  /// "now", the selected date and the one primary action.
+  final Color? fillColor;
+  final Color? borderColor;
+
+  /// The plan block's control is a 12px outlined square, not the row's ring:
+  /// one shape names the kind and carries completion at the same time.
+  final bool square;
+  final double radius;
+
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
-    final target = compact ? 36.0 : 48.0;
+    // R9.1 rows use a 44px target; the legacy mobile list keeps its 48dp
+    // checkbox target so long titles still get an independent hit area.
+    final target = compact ? 44.0 : 48.0;
+    // R9.1: a 19px ring on `line`, filled with ink (or the caller's colour)
+    // and a paper check. The accent is reserved for "now", the selected date
+    // and the one primary action, so a list tick must not use it.
+    final ring = fillColor ?? ds.ink;
+    final idleEdge = borderColor ?? ds.line;
     return Semantics(
       checked: checked,
       label: label,
@@ -817,26 +846,27 @@ class DsCheck extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: onChanged == null ? null : () => onChanged!(!checked),
           child: SizedBox(
-            width: target,
-            height: target,
+            width: targetWidth ?? target,
+            height: targetHeight ?? target,
             child: Center(
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
                 width: size,
                 height: size,
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: checked ? ds.primary : Colors.transparent,
+                  shape: square ? BoxShape.rectangle : BoxShape.circle,
+                  borderRadius: square ? BorderRadius.circular(radius) : null,
+                  color: checked ? ring : ds.surface,
                   border: Border.all(
-                    color: checked ? ds.primary : ds.ink3,
-                    width: 1.5,
+                    color: checked ? ring : idleEdge,
+                    width: square ? 1.4 : 1.5,
                   ),
                 ),
                 child: checked
                     ? Icon(
                         CupertinoIcons.checkmark,
-                        size: size * 0.62,
-                        color: ds.onPrimary,
+                        size: size * 0.58,
+                        color: ds.bg,
                       )
                     : null,
               ),
@@ -1423,7 +1453,7 @@ class DsDialog extends StatelessWidget {
       insetPadding: const EdgeInsets.all(AppSpacing.s6),
       child: Container(
         width: width,
-        constraints: const BoxConstraints(maxHeight: 620),
+        constraints: const BoxConstraints(maxHeight: 720),
         decoration: BoxDecoration(
           color: ds.surface,
           borderRadius: AppRadii.dialog,

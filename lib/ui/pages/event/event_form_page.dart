@@ -12,6 +12,7 @@ import 'package:dayspark/domain/providers/ai_provider.dart';
 import 'package:dayspark/domain/providers/events_provider.dart';
 import 'package:dayspark/domain/providers/attachments_provider.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
+import 'package:dayspark/domain/utils/default_calendar.dart';
 import 'package:dayspark/domain/providers/reminders_provider.dart';
 import 'package:dayspark/domain/providers/tags_provider.dart';
 import 'package:dayspark/domain/records/record_scope.dart';
@@ -24,6 +25,7 @@ import 'package:dayspark/ui/widgets/attachment_list.dart';
 import 'package:dayspark/ui/widgets/calendar/calendar_picker.dart';
 import 'package:dayspark/ui/widgets/reminder/reminders_section.dart';
 import 'package:dayspark/ui/widgets/schedule/repeat_editor.dart';
+import 'package:dayspark/ui/widgets/schedule/event_time_picker.dart';
 import 'package:dayspark/ui/widgets/schedule/schedule_pickers.dart';
 import 'package:dayspark/ui/widgets/tag_chips.dart';
 
@@ -40,6 +42,10 @@ class EventFormPage extends ConsumerStatefulWidget {
     this.event,
     this.initialStart,
     this.initialEnd,
+    this.initialAllDay = false,
+    this.initialSummary,
+    this.initialLocation,
+    this.initialCalendarId,
   }) : assert(
          event != null || (initialStart != null && initialEnd != null),
          'either an event to edit or an initial range is required',
@@ -48,6 +54,17 @@ class EventFormPage extends ConsumerStatefulWidget {
   final CalendaEventAdapter? event;
   final DateTime? initialStart;
   final DateTime? initialEnd;
+
+  /// A draft handed over from the composer. Only read when creating: the
+  /// composer already took these from the user, and dropping them here was
+  /// the "Quick→Full loses fields" regression the spec forbids.
+  final bool initialAllDay;
+  final String? initialSummary;
+  final String? initialLocation;
+
+  /// A review surface can hand over the calendar it showed the user; dropping
+  /// it made "Modify" silently fall back to the Default Calendar.
+  final int? initialCalendarId;
 
   @override
   ConsumerState<EventFormPage> createState() => _EventFormPageState();
@@ -102,7 +119,13 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
     } else {
       _start = widget.initialStart!;
       _end = widget.initialEnd!;
-      _openedAsAllDay = false;
+      _isAllDay = widget.initialAllDay;
+      // A draft that arrives already all-day keeps its midnights; it must not
+      // be re-normalised as if the user had just flipped the switch.
+      _openedAsAllDay = widget.initialAllDay;
+      _titleController.text = widget.initialSummary ?? '';
+      _locationController.text = widget.initialLocation ?? '';
+      _calendarId = widget.initialCalendarId;
       _initial = _snapshot();
     }
   }
@@ -191,20 +214,6 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
 
   bool get _normaliseAllDay => _isAllDay && !_openedAsAllDay;
 
-  /// An all-day event has no clock time, so both boundaries become dates.
-  /// Collapsing a same-day timed range (09:00–10:00) to 00:00–00:00 would make
-  /// the form reject its own state, so the end moves to the next day instead.
-  void _setAllDay(bool value) {
-    setState(() {
-      _isAllDay = value;
-      if (!value) return;
-      final start = _dateOnly(_start);
-      final end = _dateOnly(_end);
-      _start = start;
-      _end = end.isAfter(start) ? end : start.add(const Duration(days: 1));
-    });
-  }
-
   DateTime get _startDt => _normaliseAllDay ? _dateOnly(_start) : _start;
 
   DateTime get _endDt => _normaliseAllDay ? _dateOnly(_end) : _end;
@@ -260,7 +269,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
         ).showSnackBar(SnackBar(content: Text(l.calendarUnavailable)));
         return;
       }
-      final calendarId = chosen ?? calendars.first.id;
+      final calendarId = chosen ?? defaultCalendarIdOf(calendars)!;
 
       // Bytes first, and outside the transaction: a source file that has gone
       // missing has to fail the save before anything is written, not halfway
@@ -319,7 +328,14 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
         }
 
         try {
-          await _commitDrafts(tx, eventId, staged, uploaded, residue, stagedFiles);
+          await _commitDrafts(
+            tx,
+            eventId,
+            staged,
+            uploaded,
+            residue,
+            stagedFiles,
+          );
         } catch (error) {
           // The row is gone with the rollback, but the file this transaction
           // already wrote is not — and SQLite may hand the same id to a later
@@ -368,7 +384,10 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
       await ref.read(addTagToEventProvider)(eventId: eventId, tagId: tagId);
     }
     for (final tagId in initialTags.difference(_tagIds)) {
-      await ref.read(removeTagFromEventProvider)(eventId: eventId, tagId: tagId);
+      await ref.read(removeTagFromEventProvider)(
+        eventId: eventId,
+        tagId: tagId,
+      );
     }
 
     final initialReminders = initial?.reminders ?? const <DraftReminder>[];
@@ -426,11 +445,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
         ],
         child: Text(
           l.discardChangesBody,
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.55,
-            color: context.ds.ink2,
-          ),
+          style: TextStyle(fontSize: 14, height: 1.55, color: context.ds.ink2),
         ),
       ),
     );
@@ -463,11 +478,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
           _isRecurring
               ? l.deleteRecurringEventConfirm(widget.event!.title)
               : l.deleteEventConfirm(widget.event!.title),
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.55,
-            color: context.ds.ink2,
-          ),
+          style: TextStyle(fontSize: 14, height: 1.55, color: context.ds.ink2),
         ),
       ),
     );
@@ -497,29 +508,47 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
     );
   }
 
-  Future<void> _pickBoundary(bool isStart) async {
-    final current = isStart ? _start : _end;
-    // An all-day event has no clock time, so asking for one would be a
-    // question the user has already answered.
-    final picked = _isAllDay
-        ? await pickDeadline(context, initial: current)
-        : await pickDateTime(context, initial: current);
+  /// §5.7 / §12.4: the create form edits the whole time field group in one
+  /// temporary surface, exactly as the Composer and Event Detail do. The old
+  /// path asked a DatePicker then a TimePicker for the start, then the same
+  /// pair again for the end — four surfaces for one field group, and All-day
+  /// lived outside them as a separate switch that could leave the range
+  /// inverted. Nothing is written here at all: the form owns the value and
+  /// Save writes it, so cancelling leaves the draft untouched.
+  Future<void> _pickEventTime() async {
+    final picked = await showEventTimePicker(
+      context,
+      start: _start,
+      end: _end,
+      isAllDay: _isAllDay,
+    );
     if (picked == null || !mounted) return;
     setState(() {
-      if (isStart) {
-        // Keep the length: moving the start of a 1h meeting should not turn it
-        // into a zero-length one the user then has to fix.
-        final length = _end.difference(_start);
-        _start = picked;
-        _end = picked.add(
-          length.isNegative || length == Duration.zero
-              ? const Duration(hours: 1)
-              : length,
-        );
-      } else {
-        _end = picked;
-      }
+      _start = picked.start;
+      _end = picked.end;
+      _isAllDay = picked.isAllDay;
     });
+  }
+
+  /// Humans read one range, so the form prints it as one line: a date pair
+  /// when it is all-day, otherwise `start → end`.
+  String _timeRangeText(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final inclusiveEnd = _isAllDay
+        ? _end.subtract(const Duration(days: 1))
+        : _end;
+    if (_isAllDay) {
+      final sameDay =
+          _start.year == inclusiveEnd.year &&
+          _start.month == inclusiveEnd.month &&
+          _start.day == inclusiveEnd.day;
+      return sameDay
+          ? '${formatDeadline(context, _start)} · ${l.allDay}'
+          : '${formatDeadline(context, _start)}–'
+                '${formatDeadline(context, inclusiveEnd)} · ${l.allDay}';
+    }
+    return '${formatMoment(context, _start)} → '
+        '${formatMoment(context, inclusiveEnd)}';
   }
 
   Future<void> _aiParse() async {
@@ -600,7 +629,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
             ),
           );
         }
-        final selected = _calendarId ?? calendars.first.id;
+        final selected = _calendarId ?? defaultCalendarIdOf(calendars)!;
         final current = calendars.where((c) => c.id == selected).firstOrNull;
         // A dangling calendar (deleted on another device) must be resolved by
         // the user. Falling back to `calendars.first` would silently move the
@@ -610,10 +639,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
           label: l.calendarField,
           leading: current == null
               ? null
-              : DsDot(
-                  color: ColorUtils.parseHex(current.color),
-                  size: 8,
-                ),
+              : DsDot(color: ColorUtils.parseHex(current.color), size: 8),
           value: current?.name ?? l.calendarUnavailable,
           onTap: () async {
             final picked = await pickCalendar(
@@ -736,9 +762,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
                   maxLines: null,
                   textCapitalization: TextCapitalization.sentences,
                   onChanged: (_) => setState(() {}),
-                  style: AppTypography.headline.copyWith(
-                    color: context.ds.ink,
-                  ),
+                  style: AppTypography.headline.copyWith(color: context.ds.ink),
                   decoration: InputDecoration(
                     hintText: l.title,
                     filled: false,
@@ -782,28 +806,15 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
                 ),
               const DsHairline(),
               DsSectionLabel(l.sectionTime),
+              // §5.7 / §12.4: one row opens the one Event Time surface where
+              // start, end and All-day are edited together. A separate
+              // All-day switch beside two independent boundary rows let the
+              // form hold an all-day flag with a timed range still under it.
               DsSettingRow(
-                label: l.allDay,
-                // The switch already says which state it is in; the value it
-                // used to print ("日程") contradicted its own label.
-                trailing: Switch(
-                  value: _isAllDay,
-                  onChanged: _setAllDay,
-                ),
-              ),
-              DsSettingRow(
-                label: l.startTime,
-                value: _isAllDay
-                    ? formatDeadline(context, _start)
-                    : formatMoment(context, _start),
-                onTap: () => _pickBoundary(true),
-              ),
-              DsSettingRow(
-                label: l.endTime,
-                value: _isAllDay
-                    ? formatDeadline(context, _end)
-                    : formatMoment(context, _end),
-                onTap: () => _pickBoundary(false),
+                key: const ValueKey('event-form-time'),
+                label: l.timeLabel,
+                value: _timeRangeText(context),
+                onTap: _pickEventTime,
               ),
               DsSettingRow(
                 label: l.duration,
@@ -822,9 +833,7 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
               // every other row in this form is a DsSettingRow that does, so
               // without this the label sat flush against the window edge.
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.s4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
                 child: RepeatRow(
                   rrule: _rrule,
                   anchorDate: _start,
@@ -880,23 +889,18 @@ class _EventFormPageState extends ConsumerState<EventFormPage> {
               // RemindersSection draws its own heading and add action; a
               // second label above it printed "提醒" twice, six pixels apart.
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.s4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
                 child: RemindersSection(
                   parentType: 'event',
                   parentId: widget.event?.drifId,
                   anchorTime: _start,
                   draft: _reminders,
-                  onDraftChanged: (value) =>
-                      setState(() => _reminders = value),
+                  onDraftChanged: (value) => setState(() => _reminders = value),
                 ),
               ),
               const SizedBox(height: AppSpacing.s3),
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.s4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
                 child: AttachmentList(
                   parentType: 'event',
                   parentId: widget.event?.drifId,

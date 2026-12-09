@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/core/theme/app_typography.dart';
 import 'package:dayspark/core/utils/date_formatters.dart';
+import 'package:dayspark/data/local/database/app_database.dart' show Todo;
 import 'package:dayspark/domain/models/calendar_event_adapter.dart';
 import 'package:dayspark/domain/models/task_allocation_calendar_adapter.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
@@ -150,11 +151,16 @@ class A2MonthStrip extends StatelessWidget {
     required this.label,
     required this.onPrevious,
     required this.onNext,
+    this.onTap,
   });
 
   final String label;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
+
+  /// §5.3: tapping the title opens the month/year jump, so a far date is a few
+  /// taps instead of dozens of arrow presses.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -174,17 +180,27 @@ class A2MonthStrip extends StatelessWidget {
             onPressed: onPrevious,
           ),
           Expanded(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: _a2Text(
-                14,
-                FontWeight.w600,
-                ds.ink,
-                height: 1.4,
-                tabular: true,
+            child: MouseRegion(
+              cursor: onTap == null
+                  ? MouseCursor.defer
+                  : SystemMouseCursors.click,
+              child: GestureDetector(
+                key: const ValueKey('calendar-month-title'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onTap,
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _a2Text(
+                    14,
+                    FontWeight.w600,
+                    ds.ink,
+                    height: 1.4,
+                    tabular: true,
+                  ),
+                ),
               ),
             ),
           ),
@@ -457,6 +473,7 @@ class A2DesktopMonthGrid extends StatelessWidget {
     required this.calendarNames,
     required this.onSelectDay,
     required this.onSlot,
+    this.onOpenDay,
     this.onEvent,
     this.onAllocation,
     this.onDeadline,
@@ -472,6 +489,10 @@ class A2DesktopMonthGrid extends StatelessWidget {
   final Map<int, String> calendarNames;
   final ValueChanged<DateTime> onSelectDay;
   final ValueChanged<DateTimeRange>? onSlot;
+
+  /// R9.1 §9.3: a desktop double-click on a date cell enters Day; a single
+  /// click only moves Browse Date and repaints the Agenda.
+  final ValueChanged<DateTime>? onOpenDay;
   final ValueChanged<CalendaEventAdapter>? onEvent;
   final ValueChanged<TaskAllocationCalendarItem>? onAllocation;
   final ValueChanged<CalendarDeadline>? onDeadline;
@@ -504,6 +525,7 @@ class A2DesktopMonthGrid extends StatelessWidget {
                       selected,
                     ),
                     firstColumn: col == 0,
+                    onOpenDay: onOpenDay,
                     entries: _entriesFor(
                       gridStart.add(Duration(days: row * 7 + col)),
                       events,
@@ -565,6 +587,7 @@ class _A2DesktopMonthCell extends StatelessWidget {
     required this.now,
     required this.onSelectDay,
     required this.onSlot,
+    this.onOpenDay,
     this.onEvent,
     this.onAllocation,
     this.onDeadline,
@@ -579,6 +602,7 @@ class _A2DesktopMonthCell extends StatelessWidget {
   final DateTime now;
   final ValueChanged<DateTime> onSelectDay;
   final ValueChanged<DateTimeRange>? onSlot;
+  final ValueChanged<DateTime>? onOpenDay;
   final ValueChanged<CalendaEventAdapter>? onEvent;
   final ValueChanged<TaskAllocationCalendarItem>? onAllocation;
   final ValueChanged<CalendarDeadline>? onDeadline;
@@ -611,7 +635,9 @@ class _A2DesktopMonthCell extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => onSelectDay(date),
-        onDoubleTap: onSlot == null
+        onDoubleTap: onOpenDay != null
+            ? () => onOpenDay!(date)
+            : onSlot == null
             ? null
             : () => onSlot!(_nextHourSlot(date, now)),
         child: Container(
@@ -664,6 +690,9 @@ class _A2DesktopMonthCell extends StatelessWidget {
                         onEvent: onEvent,
                         onAllocation: onAllocation,
                         onDeadline: onDeadline,
+                        onDoubleTap: onOpenDay == null
+                            ? null
+                            : () => onOpenDay!(date),
                       ),
                     ),
                   if (folded > 0)
@@ -689,12 +718,14 @@ class _A2MonthChip extends StatelessWidget {
     this.onEvent,
     this.onAllocation,
     this.onDeadline,
+    this.onDoubleTap,
   });
 
   final _A2MonthEntry entry;
   final ValueChanged<CalendaEventAdapter>? onEvent;
   final ValueChanged<TaskAllocationCalendarItem>? onAllocation;
   final ValueChanged<CalendarDeadline>? onDeadline;
+  final VoidCallback? onDoubleTap;
 
   @override
   Widget build(BuildContext context) {
@@ -728,7 +759,7 @@ class _A2MonthChip extends StatelessWidget {
         if (allocation != null) onAllocation?.call(allocation);
         if (deadline != null) onDeadline?.call(deadline);
       },
-      onDoubleTap: () {},
+      onDoubleTap: onDoubleTap,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(4, 1, 4, 1),
@@ -748,15 +779,20 @@ class _A2MonthChip extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            Text(
-              trailing,
-              maxLines: 1,
-              style: _a2Text(
-                11,
-                FontWeight.w400,
-                textColor,
-                height: 1.35,
-              ).copyWith(fontFeatures: AppTypography.tabular),
+            // A narrow cell (a big window with the Agenda beside it) must not
+            // let the trailing time push the chip past its edge.
+            Flexible(
+              child: Text(
+                trailing,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _a2Text(
+                  11,
+                  FontWeight.w400,
+                  textColor,
+                  height: 1.35,
+                ).copyWith(fontFeatures: AppTypography.tabular),
+              ),
             ),
           ],
         ),
@@ -793,7 +829,8 @@ class _A2MonthEntry {
   /// A date-only deadline has no slot, so it prints the deadline word alone
   /// instead of inventing `00:00`.
   String label(AppLocalizations l) {
-    if (deadline != null && !calDeadlineHasTime(deadline!.due)) {
+    if (deadline != null &&
+        !calDeadlineHasTime(deadline!.due, explicit: deadline!.hasClock)) {
       return l.deadline;
     }
     final value =
@@ -854,6 +891,7 @@ class A2TimeGridView extends StatelessWidget {
     this.onDeadline,
     this.onSlot,
     this.onReschedule,
+    this.onDropTodo,
   });
 
   final List<DateTime> days;
@@ -870,6 +908,10 @@ class A2TimeGridView extends StatelessWidget {
   final ValueChanged<CalendarDeadline>? onDeadline;
   final ValueChanged<DateTimeRange>? onSlot;
   final void Function(CalBlockItem item, int minutes)? onReschedule;
+
+  /// R9.1 §9.4 / §10.2: a Planning row dropped on a real time slot creates its
+  /// Allocation directly — no second picker on the way.
+  final void Function(Todo todo, DateTimeRange range)? onDropTodo;
 
   @override
   Widget build(BuildContext context) {
@@ -998,7 +1040,9 @@ class A2TimeGridView extends StatelessWidget {
         }
       }
       for (final deadline in deadlines) {
-        if (!calDeadlineHasTime(deadline.due)) continue;
+        if (!calDeadlineHasTime(deadline.due, explicit: deadline.hasClock)) {
+          continue;
+        }
         if (!calSameDay(deadline.due, day)) continue;
         if (deadline.due.isBefore(windowDawnEnd) &&
             !deadline.due.isBefore(windowStart)) {
@@ -1054,10 +1098,9 @@ class A2TimeGridView extends StatelessWidget {
       ),
       child: Center(
         child: Text(
-          AppLocalizations.of(context)!.dawnQuiet(
-            clock(_a2StartHour),
-            clock(_a2DawnEndHour),
-          ),
+          AppLocalizations.of(
+            context,
+          )!.dawnQuiet(clock(_a2StartHour), clock(_a2DawnEndHour)),
           maxLines: 1,
           softWrap: false,
           overflow: TextOverflow.ellipsis,
@@ -1497,6 +1540,7 @@ class A2TimeGridView extends StatelessWidget {
                 compact: width < 52,
                 fill: item.isAllocation ? ds.workBg : ds.tint(accent),
                 edge: item.isAllocation ? ds.work : accent,
+                dashed: item.isAllocation,
                 onTap: () => _openBlock(item, allocationItems),
                 onReschedule:
                     item.canDrag &&
@@ -1518,7 +1562,27 @@ class A2TimeGridView extends StatelessWidget {
             ),
           );
         }
-        return Stack(clipBehavior: Clip.none, children: widgets);
+        final stack = Stack(clipBehavior: Clip.none, children: widgets);
+        if (onDropTodo == null) return stack;
+        final columnContext = context;
+        return DragTarget<Todo>(
+          onAcceptWithDetails: (details) {
+            final box = columnContext.findRenderObject() as RenderBox?;
+            final local = box?.globalToLocal(details.offset);
+            if (local == null) return;
+            onDropTodo!(details.data, axis.rangeAt(day, local.dy));
+          },
+          builder: (context, candidate, rejected) {
+            final hot = candidate.isNotEmpty;
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: hot ? ds.primarySoft : Colors.transparent,
+                border: hot ? Border.all(color: ds.primary, width: 1.5) : null,
+              ),
+              child: stack,
+            );
+          },
+        );
       },
     );
   }
@@ -1584,6 +1648,7 @@ class _A2TimeBlock extends StatefulWidget {
     required this.onTap,
     this.onReschedule,
     this.compact = false,
+    this.dashed = false,
   });
 
   final String title;
@@ -1598,6 +1663,10 @@ class _A2TimeBlock extends StatefulWidget {
   final Color edge;
   final VoidCallback onTap;
   final ValueChanged<int>? onReschedule;
+
+  /// §9.2: an Allocation is a plan, not a fact; a dashed edge keeps it
+  /// distinguishable from a solid Event even without relying on colour.
+  final bool dashed;
 
   @override
   State<_A2TimeBlock> createState() => _A2TimeBlockState();
@@ -1622,7 +1691,7 @@ class _A2TimeBlockState extends State<_A2TimeBlock> {
       decoration: BoxDecoration(
         color: widget.fill,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: ds.line),
+        border: widget.dashed ? null : Border.all(color: ds.line),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1679,6 +1748,12 @@ class _A2TimeBlockState extends State<_A2TimeBlock> {
         ],
       ),
     );
+    final body = widget.dashed
+        ? CustomPaint(
+            foregroundPainter: _A2DashedBorder(color: widget.edge),
+            child: card,
+          )
+        : card;
     return Transform.translate(
       offset: Offset(0, _dragDy),
       child: MouseRegion(
@@ -1692,11 +1767,42 @@ class _A2TimeBlockState extends State<_A2TimeBlock> {
                     setState(() => _dragDy = details.offsetFromOrigin.dy)
               : null,
           onLongPressEnd: canDrag ? (_) => _finishDrag() : null,
-          child: card,
+          child: body,
         ),
       ),
     );
   }
+}
+
+class _A2DashedBorder extends CustomPainter {
+  const _A2DashedBorder({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)),
+      );
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        canvas.drawPath(
+          metric.extractPath(distance, math.min(distance + 4, metric.length)),
+          paint,
+        );
+        distance += 7;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_A2DashedBorder oldDelegate) => oldDelegate.color != color;
 }
 
 class _A2NowLine extends StatelessWidget {
@@ -1847,6 +1953,11 @@ class _A2TimeScrollState extends State<_A2TimeScroll> {
       children: [
         Positioned.fill(
           child: SingleChildScrollView(
+            // §4.2 / §22.1: leaving Calendar for a Detail (or another tab)
+            // and coming back must land on the time the reader was looking
+            // at, not at 08:00. Keyed by the visible days so a genuinely
+            // different range still opens above its first item.
+            key: PageStorageKey('calendar-time-${widget.daysKey}'),
             controller: _controller,
             child: widget.child,
           ),

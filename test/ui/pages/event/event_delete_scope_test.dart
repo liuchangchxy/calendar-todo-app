@@ -12,12 +12,12 @@ import 'package:dayspark/domain/models/calendar_event_adapter.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/utils/recurring_event_helper.dart';
 import 'package:dayspark/l10n/app_localizations.dart';
-import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/pages/event/event_detail_page.dart';
 
-/// "Delete" on a recurring series has two very different meanings. The detail
-/// page asks which one first; picking a single occurrence must leave the row
-/// alive and only exclude that date (RFC 5545 EXDATE).
+/// "Delete" on a recurring series has two very different meanings. R9.1 §13.4
+/// puts both behind the detail's ⋯ menu — ··· → 删除本次 writes an EXDATE and
+/// leaves the row alive, ⋯ → 整个系列 moves the one row to the trash. Neither
+/// is a confirmation dialog: both execute on tap and offer Undo.
 (GoRouter, Widget) _app(AppDatabase db, CalendaEventAdapter event) {
   final router = GoRouter(
     initialLocation: '/',
@@ -88,7 +88,7 @@ Future<({int id, CalendaEventAdapter occurrence})> _seedSeries(
   return (id: id, occurrence: expanded[2]);
 }
 
-Future<void> _openDeleteDialog(
+Future<void> _openDetail(
   WidgetTester tester,
   AppDatabase db,
   CalendaEventAdapter event,
@@ -102,8 +102,10 @@ Future<void> _openDeleteDialog(
   await _settle(tester);
   router.push('/event/detail');
   await _settle(tester);
+}
 
-  await tester.tap(find.text('Move to Trash'));
+Future<void> _openMenu(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('event-detail-more')));
   await _settle(tester);
 }
 
@@ -126,13 +128,22 @@ void main() {
     tester,
   ) async {
     final seeded = await _seedSeries(db);
-    await _openDeleteDialog(tester, db, seeded.occurrence);
+    await _openDetail(tester, db, seeded.occurrence);
+    await _openMenu(tester);
 
-    expect(find.text('Delete which?'), findsOneWidget);
-    expect(find.text('This occurrence only'), findsOneWidget);
-    expect(find.text('The whole series'), findsOneWidget);
+    // The topic sentence above the footer names the scope; this menu names
+    // the two write targets without a dialog in between.
+    expect(find.text('Delete which?'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('event-detail-more-delete-this')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('event-detail-more-trash')),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.widgetWithText(DsButton, 'This occurrence only'));
+    await tester.tap(find.text('This occurrence only'));
     await _settle(tester);
 
     final after = await _row(db, seeded.id);
@@ -150,9 +161,10 @@ void main() {
     tester,
   ) async {
     final seeded = await _seedSeries(db);
-    await _openDeleteDialog(tester, db, seeded.occurrence);
+    await _openDetail(tester, db, seeded.occurrence);
+    await _openMenu(tester);
 
-    await tester.tap(find.widgetWithText(DsButton, 'The whole series'));
+    await tester.tap(find.text('The whole series'));
     await _settle(tester);
 
     final after = await _row(db, seeded.id);
@@ -167,17 +179,43 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('cancelling the scope question deletes nothing', (tester) async {
+  testWidgets('a dismissed ⋯ menu deletes nothing', (tester) async {
     final seeded = await _seedSeries(db);
     final before = await _row(db, seeded.id);
-    await _openDeleteDialog(tester, db, seeded.occurrence);
+    await _openDetail(tester, db, seeded.occurrence);
+    await _openMenu(tester);
 
-    await tester.tap(find.widgetWithText(DsButton, 'Cancel'));
+    // Dismiss the menu by tapping the scrim: choosing nothing writes nothing.
+    await tester.tapAt(const Offset(20, 300));
     await _settle(tester);
 
     final after = await _row(db, seeded.id);
     expect(after.deletedAt, before.deletedAt);
     expect(after.exdates, before.exdates);
+    await _unmount(tester);
+  });
+
+  testWidgets('deleting this occurrence offers Undo that restores it', (
+    tester,
+  ) async {
+    final seeded = await _seedSeries(db);
+    await _openDetail(tester, db, seeded.occurrence);
+    await _openMenu(tester);
+    await tester.tap(find.text('This occurrence only'));
+    await _settle(tester);
+    expect(parseExdates((await _row(db, seeded.id)).exdates),
+        contains(seeded.occurrence.start));
+
+    // R9.1 §13.4 / §21.2: the exclusion is reversible, and the Undo is the
+    // inverse write rather than a trash entry for a single occurrence.
+    final undo = find.widgetWithText(SnackBarAction, 'Undo');
+    expect(undo, findsOneWidget);
+    await tester.tap(undo);
+    await _settle(tester);
+
+    final after = await _row(db, seeded.id);
+    expect(parseExdates(after.exdates), isEmpty);
+    expect(after.deletedAt, isNull);
     await _unmount(tester);
   });
 }

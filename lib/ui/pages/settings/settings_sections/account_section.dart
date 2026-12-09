@@ -218,7 +218,22 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
     final server = ref.watch(syncSettingsProvider).valueOrNull?.baseUrl;
     return SettingsRows(
       children: [
-        SettingsRow(label: state.email!, value: _statusText(l, status)),
+        SettingsRow(label: state.email!, value: l.accountSignedIn),
+        // §17.2/§17.3: status and time are two rows, because they answer two
+        // different questions — "can I rely on sync?" and "when did it last
+        // work?". Folding them into one line made the failure state read as
+        // a timestamp.
+        SettingsRow(label: l.syncStatusLabel, value: _statusText(l, status)),
+        SettingsRow(label: l.lastSyncLabel, value: _lastSyncText(l, status)),
+        // §26.2: an expired credential keeps local edits, so the way out is
+        // to sign in again — not to explain the failure and stop there.
+        if (status.lastFailure == SyncFailure.authRequired)
+          SettingsRow(
+            key: const ValueKey('account-sign-in-again'),
+            label: l.signInAgain,
+            chevron: SettingsChevron.right,
+            onTap: state.busy ? null : () => _confirmReauth(l),
+          ),
         if (server != null) SettingsRow(label: l.serverUrl, value: server),
         SettingsRow(
           label: l.connectedDevices,
@@ -248,6 +263,39 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
         ),
       ],
     );
+  }
+
+  /// Re-authenticating clears the credentials but keeps every local row and
+  /// pending outbox op; the same identity can then resume syncing where the
+  /// expired token left off.
+  Future<void> _confirmReauth(AppLocalizations l) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => DsDialog(
+        title: l.signInAgain,
+        width: 420,
+        actions: [
+          const Spacer(),
+          DsButton(
+            label: l.cancel,
+            tone: DsButtonTone.ghost,
+            onPressed: () => Navigator.of(ctx).pop(false),
+          ),
+          const SizedBox(width: AppSpacing.s2),
+          DsButton(
+            key: const ValueKey('account-sign-in-again-confirm'),
+            label: l.signInAgain,
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
+        ],
+        child: Text(
+          l.reauthBody,
+          style: TextStyle(fontSize: 14, height: 1.55, color: context.ds.ink2),
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref.read(accountAuthProvider.notifier).logout();
   }
 
   /// Logging out stops sync on a device that may be the only place the data
@@ -354,21 +402,34 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
     );
   }
 
+  /// §17.3: four user-facing states. A dead connection is "offline, changes
+  /// saved locally" — local work continues and nothing is lost — while a
+  /// refused credential is the one state the user has to act on.
   String _statusText(AppLocalizations l, SyncStatus status) {
-    final phase = switch (status.phase) {
-      SyncPhase.idle => l.syncPhaseIdle,
-      SyncPhase.pushing => l.syncing,
-      SyncPhase.pulling => l.syncPulling,
-      SyncPhase.error => l.syncPhaseError,
+    final state = switch (status.lastFailure) {
+      SyncFailure.offline => l.syncOfflinePending,
+      SyncFailure.authRequired => l.syncActionRequired,
+      _ => switch (status.phase) {
+        // Idle before the first successful round is not "synced" — the
+        // Last Sync row would answer "Never" right beside it.
+        SyncPhase.idle => status.lastSyncAt == null ? l.notSynced : l.synced,
+        SyncPhase.pushing || SyncPhase.pulling => l.syncing,
+        SyncPhase.error => l.syncPhaseError,
+      },
     };
+    // §17.3: the user sees one of four states, never transport codes. A round
+    // whose operations were rejected still succeeded at the connection level,
+    // but the user has to act, so it reads as "Action required".
+    if (status.lastRejected.isNotEmpty && status.lastFailure == null) {
+      return l.syncActionRejected;
+    }
+    return state;
+  }
+
+  String _lastSyncText(AppLocalizations l, SyncStatus status) {
     final last = status.lastSyncAt;
-    final base = last == null
-        ? phase
-        : '$phase · ${l.lastSync(DateFormatters.formatRelativeTime(last, l))}';
-    // Rejected op verdicts would otherwise vanish (ops are dropped, the
-    // round succeeds) — surface the raw codes on the status line.
-    if (status.lastRejected.isEmpty) return base;
-    return '$base · ${l.syncRejected(status.lastRejected.join(', '))}';
+    if (last == null) return l.neverSynced;
+    return DateFormatters.formatRelativeTime(last, l);
   }
 
   String _errorText(AppLocalizations l, AccountAuthError error) {

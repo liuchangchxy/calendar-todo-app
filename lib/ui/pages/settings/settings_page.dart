@@ -1,10 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:dayspark/core/theme/app_spacing.dart';
 import 'package:dayspark/core/theme/app_theme.dart';
@@ -14,95 +11,73 @@ import 'package:dayspark/ui/design/ds.dart';
 import 'package:dayspark/ui/shell/workspace_page.dart';
 import 'package:dayspark/ui/shell/workspace_scaffold.dart';
 import 'settings_sections/about_section.dart';
-import 'settings_sections/account_section.dart';
-import 'settings_sections/ai_section.dart';
 import 'settings_sections/appearance_section.dart';
 import 'settings_sections/calendar_settings_section.dart';
 import 'settings_sections/data_section.dart';
+import 'settings_sections/general_section.dart';
 import 'settings_sections/notifications_section.dart';
+import 'settings_sections/tag_settings_section.dart';
+import 'settings_sections/todo_settings_section.dart';
+import 'settings_sections/trash_settings_section.dart';
 import 'settings_ui.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.initialSection});
+
+  /// §15/§16: when Mobile · 我的 opens a preference, it names the section so
+  /// the page is that subpage — not a long page the user has to hunt in.
+  final SettingsSectionId? initialSection;
 
   @override
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
 
+/// The nine left-column items, addressable by name so secondary surfaces
+/// (Mobile · 我的) can open one directly.
+enum SettingsSectionId {
+  general,
+  appearance,
+  todos,
+  calendar,
+  tags,
+  data,
+  notifications,
+  trash,
+  about,
+}
+
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   static bool _loaded = false;
-  static String? _cachedVersion;
   int _section = 0;
-  final ScrollController _scroll = ScrollController();
-  final List<GlobalKey> _groupKeys = [];
-  bool _jumping = false;
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(_syncSectionToScroll);
+    _section = widget.initialSection?.index ?? 0;
     if (!_loaded) {
       _loaded = true;
       Future.microtask(() => NotificationsSection.loadSystemAlarmSetting(ref));
-      PackageInfo.fromPlatform()
-          .then((i) {
-            _cachedVersion = 'DaySpark v${i.version}';
-            if (mounted) setState(() {});
-          })
-          .catchError((Object error) {
-            debugPrint('settings: package info unavailable: $error');
-          });
     }
   }
 
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
+  /// §15.1: the left column selects a section; the content area shows that
+  /// one section. Scrolling through nine stacked groups turned the nav into a
+  /// table of contents and made every setting a scroll away.
+  void _goTo(int index) => setState(() => _section = index);
 
-  GlobalKey _keyFor(int index) {
-    while (_groupKeys.length <= index) {
-      _groupKeys.add(GlobalKey());
-    }
-    return _groupKeys[index];
-  }
-
-  void _syncSectionToScroll() {
-    if (_jumping || !_scroll.hasClients) return;
-    var current = 0;
-    for (var i = 0; i < _groupKeys.length; i++) {
-      final render = _groupKeys[i].currentContext?.findRenderObject();
-      if (render is! RenderBox) continue;
-      final target = RenderAbstractViewport.of(
-        render,
-      ).getOffsetToReveal(render, 0).offset;
-      if (target <= _scroll.offset + 32) current = i;
-    }
-    if (current != _section) setState(() => _section = current);
-  }
-
-  void _goTo(int index) {
-    setState(() => _section = index);
-    final target = _keyFor(index).currentContext;
-    if (target == null) return;
-    _jumping = true;
-    Scrollable.ensureVisible(
-      target,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      alignment: 0,
-    ).whenComplete(() => _jumping = false);
-  }
-
+  /// R9.1 §15.1: exactly these nine, in this order. Account & Sync and the AI
+  /// assistant are their own pages — putting them here was the "9 becomes 11"
+  /// regression the spec forbids.
   List<(String, Widget)> _sections(AppLocalizations l) => [
-    (l.appearance, const AppearanceSection()),
+    (l.general, GeneralSection(onJump: _goTo)),
+    (l.appearanceLabel, const AppearanceSection()),
+    (l.todos, const TodoSettingsSection()),
     (l.calendar, const CalendarSettingsSection()),
-    (l.account, const AccountSection()),
+    (l.tags, const TagSettingsSection()),
     (l.data, const DataSection()),
-    (l.aiAssistant, const AiSection()),
-    if (hasNotificationSettings) (l.notifications, const NotificationsSection()),
-    (l.about, AboutSection(version: _cachedVersion ?? '')),
+    (l.notifications, const NotificationsSection()),
+    (l.trash, const TrashSettingsSection()),
+    (l.about, const AboutSection()),
   ];
 
   @override
@@ -112,10 +87,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final sections = _sections(l);
 
     if (!desktop) {
+      // §16: every entry from 我的 is its own subpage. Named section → one
+      // page titled with that section; unnamed (the legacy whole-table view)
+      // keeps the full list.
+      final named = widget.initialSection;
+      final shown = named == null
+          ? sections
+          : [sections[named.index.clamp(0, sections.length - 1)]];
       return Scaffold(
         backgroundColor: context.ds.bg,
         appBar: DsTopBar(
-          title: l.settings,
+          title: named == null ? l.settings : shown.first.$1,
           leading: DsIconButton(
             icon: CupertinoIcons.back,
             tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -125,12 +107,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         body: ListView(
           padding: const EdgeInsets.only(bottom: AppSpacing.s8),
           children: [
-            for (final section in sections)
-              SettingsGroupBlock(
-                title: section.$1,
-                mobile: true,
-                child: section.$2,
-              ),
+            for (final section in shown)
+              named == null
+                  ? SettingsGroupBlock(
+                      title: section.$1,
+                      mobile: true,
+                      child: section.$2,
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.s1),
+                      child: SettingsGroupBlock(
+                        title: section.$1,
+                        mobile: true,
+                        child: section.$2,
+                      ),
+                    ),
           ],
         ),
       );
@@ -198,7 +189,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   Container(width: 1, color: context.ds.line),
                   Expanded(
                     child: SingleChildScrollView(
-                      controller: _scroll,
+                      key: ValueKey('settings-section-$selected'),
                       padding: const EdgeInsets.fromLTRB(
                         AppSpacing.s6 + AppSpacing.s3,
                         AppSpacing.s1,
@@ -209,18 +200,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         alignment: Alignment.topLeft,
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 640),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var i = 0; i < sections.length; i++)
-                                KeyedSubtree(
-                                  key: _keyFor(i),
-                                  child: SettingsGroupBlock(
-                                    title: sections[i].$1,
-                                    child: sections[i].$2,
-                                  ),
-                                ),
-                            ],
+                          child: SettingsGroupBlock(
+                            title: sections[selected].$1,
+                            child: sections[selected].$2,
                           ),
                         ),
                       ),
@@ -305,8 +287,3 @@ class _NavItem extends StatelessWidget {
 
 /// Notification rows exist only where the platform can actually schedule
 /// them (web cannot).
-bool get hasNotificationSettings =>
-    !kIsWeb &&
-    (defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS);

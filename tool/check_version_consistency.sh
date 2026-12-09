@@ -2,17 +2,9 @@
 # Version drift guard: every human-synced copy of the project version must match
 # pubspec.yaml (the single source of truth).
 #
-# Gated markers — the docs are updated together by the "docs: vX 文档与版本" commit
-# (CLAUDE.md workflow step 6); the code constant must track pubspec at all times:
-#   CLAUDE.md           - Current version
-#   docs/changelog.md   - 最新版本 / Latest, top "## v" section, 上一版本 / Previous
-#   docs/ROADMAP.md     - 最后更新 / Last updated, 当前版本 / Current, Version row
-#   server/lib/src/mcp/schemas.dart - mcpServerVersion, reported to every MCP client
-#                         as serverInfo.version (major.minor.patch, no build number)
-#
-# Deliberately NOT gated, because neither carries a hand-synced version literal:
-#   README.md           - shields.io badge reads the GitHub Releases API
-#   docs/START_HERE.md  - points at pubspec.yaml / docs/ROADMAP.md instead of repeating it
+# Gated: changelog release markers and MCP server version. Product status and
+# agent instructions deliberately do not repeat version numbers.
+# pubspec.yaml remains the version source; release tags must match it.
 #
 # Usage:
 #   tool/check_version_consistency.sh                  check this repo
@@ -103,11 +95,8 @@ run_checks() {
 
   case "$full" in
     0.*) note_ok "pubspec.yaml" "major 0.x (pre-1.0 rule)" ;;
-    *) note_fail "pubspec.yaml" "'$full' - v1.0.0+ is forbidden before 1.0 (CLAUDE.md)" ;;
+    *) note_fail "pubspec.yaml" "'$full' - v1.0.0+ is forbidden before 1.0" ;;
   esac
-
-  expect CLAUDE.md "Current version" \
-    's/^- Current version: `\([^`]*\)`.*$/\1/p' "$full"
 
   expect docs/changelog.md "Latest" \
     's/^- 最新版本 \/ Latest: \*\*v\([^*]*\)\*\*.*$/\1/p' "$full"
@@ -125,15 +114,6 @@ run_checks() {
   else
     note_ok docs/changelog.md "Previous: $prev_marker"
   fi
-
-  expect docs/ROADMAP.md "Last updated" \
-    's/^> Last updated \/ 最后更新: v\([^ ]*\) .*$/\1/p' "$full"
-
-  expect docs/ROADMAP.md "Current" \
-    's/^- 当前版本 \/ Current: \*\*v\([^*]*\)\*\*.*$/\1/p' "$full"
-
-  expect docs/ROADMAP.md "Version row" \
-    's/^| Version \/ 版本 | v\([^ ]*\) .*$/\1/p' "$full"
 
   expect server/lib/src/mcp/schemas.dart "mcpServerVersion" \
     "s/^const String mcpServerVersion = '\([^']*\)'.*$/\1/p" "$semver"
@@ -168,7 +148,7 @@ fake_semver="0.99.9"
 bumped_full="0.100.0+10"
 bumped_semver="0.100.0"
 
-gated_files="pubspec.yaml CLAUDE.md docs/changelog.md docs/ROADMAP.md server/lib/src/mcp/schemas.dart"
+gated_files="pubspec.yaml docs/changelog.md server/lib/src/mcp/schemas.dart"
 
 build_fixture() { # build_fixture <dir>
   rm -rf "$1"
@@ -189,10 +169,8 @@ build_fixture() { # build_fixture <dir>
 bump_fixture() { # bump_fixture <dir> - replay a correct release bump on the normalised fixture
   local fx="$1"
   replace_literal "$fx/pubspec.yaml" "version: $fake_full" "version: $bumped_full"
-  replace_literal "$fx/CLAUDE.md" "\`$fake_full\`" "\`$bumped_full\`"
   replace_literal "$fx/docs/changelog.md" "**v$fake_full**" "**v$bumped_full**"
   mutate "$fx/docs/changelog.md" "s/^- 上一版本 \/ Previous: \*\*v[^*]*\*\*/- 上一版本 \/ Previous: **v$fake_full**/"
-  replace_literal "$fx/docs/ROADMAP.md" "v$fake_full" "v$bumped_full"
   replace_literal "$fx/server/lib/src/mcp/schemas.dart" "'$fake_semver'" "'$bumped_semver'"
   # insert the new release section so the old one becomes the "previous" section
   awk -v old="## v$fake_full" -v new="## v$bumped_full - Bump / 升版" '
@@ -248,22 +226,11 @@ run_selftest() {
   build_fixture "$tmp/fx"
   mutate "$tmp/fx/pubspec.yaml" 's/^version: .*/version: 0.99.0+99/'
   assert_guard fail "pubspec bumped, docs stale" "$tmp/fx"
-  assert_mentions "CLAUDE.md"
-  assert_mentions "docs/ROADMAP.md"
   assert_mentions "docs/changelog.md"
-
-  build_fixture "$tmp/fx"
-  mutate "$tmp/fx/CLAUDE.md" 's/^- Current version:/- Project version:/'
-  assert_guard fail "CLAUDE.md marker reworded" "$tmp/fx"
-  assert_mentions "marker missing"
 
   build_fixture "$tmp/fx"
   mutate "$tmp/fx/docs/changelog.md" 's/最新版本 \/ Latest:/最新版 \/ Latest:/'
   assert_guard fail "changelog Latest marker reworded" "$tmp/fx"
-
-  build_fixture "$tmp/fx"
-  mutate "$tmp/fx/docs/ROADMAP.md" 's/^- 当前版本 \/ Current:/- 版本 \/ Current:/'
-  assert_guard fail "ROADMAP Current marker reworded" "$tmp/fx"
 
   build_fixture "$tmp/fx"
   mutate "$tmp/fx/docs/changelog.md" 's/^- 上一版本 \/ Previous: \*\*v[^*]*\*\*/- 上一版本 \/ Previous: **v0.0.1+1**/'
