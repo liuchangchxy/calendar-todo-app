@@ -177,6 +177,12 @@ jobs:
     needs: [tier, unit-test]
     if: needs.tier.outputs.full == 'true'
     runs-on: ubuntu-latest
+    # One Android build at a time, across every branch and run: it is the
+    # longest CPU-bound job in the matrix and two of them at once only queue.
+    # The same bound the factory keeps for the local Flutter suite.
+    concurrency:
+      group: android-build
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       # The runner image's default JDK moved to 25, which Gradle 8.14 refuses;
