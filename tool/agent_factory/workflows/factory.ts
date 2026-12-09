@@ -130,12 +130,22 @@ const Ledger = Schema.Struct({
   repairs: Schema.Number,
   verifySeconds: Schema.Number,
   ciSeconds: Schema.Number,
+  // Optional because earlier rows predate them; readers default to 0.
+  // agents: agent turns spent on this attempt (implement + every repair).
+  // humanInterventions: rounds where a person actually wrote something the
+  // factory acted on. A needs-human handoff is recorded in `status`, not here.
+  agents: Schema.optional(Schema.Number),
+  humanInterventions: Schema.optional(Schema.Number),
+  // When the Issue was filed. queuedAt is when the factory claimed it, so
+  // queue time is issueCreatedAt -> startedAt, not queuedAt -> startedAt.
+  issueCreatedAt: Schema.optional(Schema.NullOr(Schema.String)),
 });
 type Ledger = {
   key: string; attempt: number; issueUrl: string; title: string; queuedAt: string;
   startedAt: string | null; implementedAt: string | null; verifiedAt: string | null;
   prUrl: string | null; prOpenedAt: string | null; ciGreenAt: string | null; endedAt: string | null;
   status: string; repairs: number; verifySeconds: number; ciSeconds: number;
+  agents?: number; humanInterventions?: number; issueCreatedAt?: string | null;
 };
 
 const ledgerKey = (key: string, attempt: number) => `factory/ledger/${key}/${attempt}`;
@@ -146,6 +156,7 @@ function emptyLedger(key: string, attempt: number, url: string, titleText: strin
     startedAt: null, implementedAt: null, verifiedAt: null,
     prUrl: null, prOpenedAt: null, ciGreenAt: null, endedAt: null,
     status: "queued", repairs: 0, verifySeconds: 0, ciSeconds: 0,
+    agents: 0, humanInterventions: 0, issueCreatedAt: null,
   };
 }
 
@@ -249,16 +260,22 @@ const Implemented = Schema.Struct({
   blockers: Schema.String,
 });
 
-// The body is shared by two registered versions. v1 reads the review clock in
-// the body (replay-unsafe); v2 seeds it in a step. v1 stays registered while a
-// run started under it is unfinished, per the workflow versioning rule.
-function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number }, journaledReviewClock: boolean) {
+// v3 of the issue lifecycle. Every run started under v1 and v2 has ended, so
+// those registrations are retired (the versioning rule only keeps a superseded
+// version while one of its runs is unfinished).
+function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number }) {
   return Effect.fn(function* () {
     const { key, attempt } = task;
     let n = 0;
     const named = (prefix: string) => `${prefix}-${++n}`;
     const setLedger = (patch: (cur: Ledger) => Ledger) =>
       step(named("ledger"), { returns: Schema.Void }, patchLedger(key, attempt, patch));
+    // One increment per agent turn, journaled like any other step: a replay
+    // returns the recorded value instead of counting the turn twice.
+    const countAgent = () =>
+      setLedger((l) => ({ ...l, agents: (l.agents ?? 0) + 1 }));
+    const countHuman = () =>
+      setLedger((l) => ({ ...l, humanInterventions: (l.humanInterventions ?? 0) + 1 }));
 
     const detail: any = yield* step(
       "read-issue",
@@ -269,7 +286,12 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
     yield* title(`${detail.displayKey ?? `#${key}`} ${detail.title}`);
     yield* tags(["factory", `issue/${key}`]);
     yield* subject(task.issueUrl);
-    yield* setLedger((l) => ({ ...l, startedAt: l.startedAt ?? now(), status: "running" }));
+    yield* setLedger((l) => ({
+      ...l,
+      startedAt: l.startedAt ?? now(),
+      issueCreatedAt: l.issueCreatedAt ?? (detail.createdAt ? String(detail.createdAt) : null),
+      status: "running",
+    }));
 
     // ---- dependencies -----------------------------------------------------
     const unmet: string[] = [];
@@ -309,6 +331,7 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
         returns: Implemented,
       }),
     );
+    yield* countAgent();
     if (impl.outcome === "failed") {
       yield* step(named("fail-comment"), { returns: Schema.Void }, issues.comment(
         detail,
@@ -354,6 +377,7 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
         timeout: "1 hour",
         brief: `Local verification of this branch failed. Fix only what is needed for the issue, keep every existing test, then reply with a short summary of the change.\n\n${String(verified?.log).slice(-12000)}`,
       });
+      yield* countAgent();
       if (fix.outcome === "failed") break;
       verified = yield* within("local-flutter", { limit: 1 }, step(named("verify-again"), { returns: Schema.Unknown }, verify(done.worktree)));
       verifyTotal += Number(verified?.seconds ?? 0);
@@ -391,6 +415,7 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
         timeout: "1 hour",
         brief: `CI on ${pr.url} failed. Read the log, fix the cause without weakening tests, push to the same branch, and reply with what changed.\n\n\`\`\`\n${logs.slice(-14000)}\n\`\`\``,
       });
+      yield* countAgent();
       if (fix.outcome === "failed") break;
       standing = yield* pullRequests.wait(named("ci-again"), pr, { until: "checks", timeout: "90 minutes" });
     }
@@ -432,9 +457,7 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
     // The body replays after every wait, so "now" is read once, in a step, and
     // advanced only after a round of feedback has been handled. A clock read
     // directly in the body would be recomputed on replay and hide feedback.
-    let reviewedAt = journaledReviewClock
-      ? yield* step("review-since", { returns: Schema.String }, Effect.sync(() => now()))
-      : now();
+    let reviewedAt = yield* step("review-since", { returns: Schema.String }, Effect.sync(() => now()));
     for (let cycle = 0; cycle < 5; cycle++) {
       yield* pullRequests.wait(named("review-wait"), pr, { until: "merged", timeout: "15 minutes" });
       const read: any = yield* step(named("review-read"), { returns: Schema.Unknown }, pullRequests.read(pr));
@@ -456,15 +479,15 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
         freshFeedback(pr, reviewedAt),
       );
       if (!feedback.fresh) continue;
-      reviewedAt = journaledReviewClock
-        ? yield* step(named("review-advanced"), { returns: Schema.String }, Effect.sync(() => now()))
-        : now();
+      yield* countHuman();
+      reviewedAt = yield* step(named("review-advanced"), { returns: Schema.String }, Effect.sync(() => now()));
 
       const fix = yield* agent.try(named("fix-review"), {
         thread: impl.thread,
         timeout: "1 hour",
         brief: `Review feedback arrived on ${pr.url}. Address it on the same branch (no force-push, no test weakening, no product decisions on your own — ask in a comment if a decision is truly needed), then reply with what changed.\n\n${feedback.text.slice(0, 14000)}`,
       });
+      yield* countAgent();
       if (fix.outcome === "failed") continue;
 
       const again: any = yield* within("local-flutter", { limit: 1 }, step(named("review-verify"), { returns: Schema.Unknown }, verify(done.worktree)));
@@ -488,6 +511,7 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
           timeout: "1 hour",
           brief: `CI failed again on ${pr.url} after the review fix. Fix the cause and push.\n\n\`\`\`\n${logs.slice(-12000)}\n\`\`\``,
         });
+        yield* countAgent();
       }
     }
 
@@ -500,15 +524,12 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
   })();
 }
 
-const factoryIssue = workflow(
+// One registration. v1 (which read the review clock in the body) and v2 are
+// retired: every run started under them has ended, which is what the workflow
+// versioning rule requires before a version may be dropped.
+const factoryIssueV3 = workflow(
   "factory-issue",
-  { version: 1, payload: IssueTask },
-  Effect.fn(function* (task) { return yield* factoryIssueBody(task, false); }),
-);
-
-const factoryIssueV2 = workflow(
-  "factory-issue",
-  { version: 2, payload: IssueTask },
+  { version: 3, payload: IssueTask },
   Effect.fn(function* (task) { return yield* factoryIssueBody(task, true); }),
 );
 
@@ -585,7 +606,7 @@ function lastAttempt(key: string) {
 
 workflow(
   "factory-dispatch",
-  { version: 1, payload: Tick, triggers: [every(POLL)], concurrency: 1 },
+  { version: 2, payload: Tick, triggers: [every(POLL)], concurrency: 1 },
   Effect.fn(function* (tick) {
     yield* title(`factory dispatch ${tick.scheduledAt.slice(11, 16)}`);
     yield* tags(["factory", "dispatch"]);
@@ -737,7 +758,7 @@ workflow(
             emptyLedger(key, attemptNo, String(it.url), String(fresh.title ?? key)),
           );
           const startedRun = yield* start(
-            factoryIssueV2,
+            factoryIssueV3,
             { issueUrl: String(it.url), key, attempt: attemptNo },
             { key: `issue/${key}/${attemptNo}` },
           );
@@ -799,6 +820,7 @@ workflow(
 
         const ledger = emptyLedger("9", 1, "https://x/9", "t");
         eq("ledger starts queued", [ledger.status, ledger.repairs, ledger.prUrl], ["queued", 0, null]);
+        eq("ledger counters start at zero", [ledger.agents, ledger.humanInterventions, ledger.issueCreatedAt], [0, 0, null]);
 
         return { passed, failed };
       }),
@@ -825,12 +847,15 @@ const Stats = Schema.Struct({
   avgVerifySeconds: Schema.Number,
   avgCiSeconds: Schema.Number,
   avgWallSeconds: Schema.Number,
+  avgAgents: Schema.Number,
+  avgHumanInterventions: Schema.Number,
+  avgQueueSeconds: Schema.Number,
   lines: Schema.Array(Schema.String),
 });
 
 workflow(
   "factory-stats",
-  { version: 1, payload: Tick, triggers: [daily("09:00")] },
+  { version: 2, payload: Tick, triggers: [daily("09:00")] },
   Effect.fn(function* () {
     yield* title("factory stats");
     yield* tags(["factory", "stats"]);
@@ -841,10 +866,22 @@ workflow(
         const rows = yield* store.entries("factory/ledger/", Ledger);
         const byStatus: Record<string, number> = {};
         let repairs = 0, verify = 0, ci = 0, wall = 0, merged = 0, awaiting = 0, timed = 0;
+        let agents = 0, human = 0, queue = 0, queued = 0;
         for (const { value: l } of rows) {
           byStatus[l.status] = (byStatus[l.status] ?? 0) + 1;
           repairs += l.repairs;
           verify += l.verifySeconds;
+          agents += l.agents ?? 0;
+          human += l.humanInterventions ?? 0;
+          // Queue time is filing -> first agent turn. Rows written before
+          // issueCreatedAt existed fall back to the claim time (lower bound).
+          if (l.startedAt) {
+            const from = Date.parse(l.issueCreatedAt ?? l.queuedAt);
+            if (Number.isFinite(from)) {
+              queue += Math.max(0, (Date.parse(l.startedAt) - from) / 1000);
+              queued++;
+            }
+          }
           // ciSeconds is only filled when the run reached the CI phase; for a
           // run that passed CI, verifiedAt -> ciGreenAt is the real wait, and
           // that is what a live run of this version records. Prefer it.
@@ -870,12 +907,17 @@ workflow(
           avgVerifySeconds: Math.round(verify / n),
           avgCiSeconds: Math.round(ci / n),
           avgWallSeconds: timed ? Math.round(wall / timed) : 0,
+          avgAgents: Math.round((agents / n) * 10) / 10,
+          avgHumanInterventions: Math.round((human / n) * 10) / 10,
+          avgQueueSeconds: queued ? Math.round(queue / queued) : 0,
           lines: [
             `Factory ledger — ${rows.length} issue attempt(s)`,
             ...Object.entries(byStatus).sort((a, b) => b[1] - a[1]).map(([k, v]) => `- ${k}: ${v}`),
             `- merged: ${merged}; awaiting human: ${awaiting}`,
+            `- avg queue: ${fmt(queued ? queue / queued : 0)}; avg issue wall time: ${fmt(timed ? wall / timed : 0)}`,
+            `- avg agent turns/attempt: ${Math.round((agents / n) * 10) / 10}; avg human interventions/attempt: ${Math.round((human / n) * 10) / 10}`,
             `- avg repairs/attempt: ${Math.round((repairs / n) * 10) / 10}`,
-            `- avg local verification: ${fmt(verify / n)}; avg CI wait: ${fmt(ci / n)}; avg issue wall time: ${fmt(timed ? wall / timed : 0)}`,
+            `- avg local verification: ${fmt(verify / n)}; avg CI wait: ${fmt(ci / n)}`,
           ],
         };
       }),

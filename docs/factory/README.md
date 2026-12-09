@@ -51,7 +51,9 @@ factory-stats, daily 09:00 ── reads the ledger, prints effectiveness ──�
 ## Bounds (by design, not by accident)
 
 - **Concurrency.** Dev agents: `FACTORY_DEV_LIMIT` (default 2). The full Flutter
-  suite: pool `local-flutter`, limit 1 — no two agents run it at once.
+  suite: pool `local-flutter`, limit 1 — no two agents run it at once. Android,
+  iOS and desktop builds do not run on this machine at all: they are CI jobs, one
+  per pull request, so they never contend with a local agent.
 - **Retries.** A dead attempt is requeued by dispatch; after `FACTORY_MAX_ATTEMPTS`
   (default 3) the Issue goes to `needs-human`.
 - **CI repair.** At most 2 rounds per phase; after that the Issue goes to
@@ -135,10 +137,12 @@ and the time each phase took.
 ## The effectiveness ledger
 
 Every attempt writes one row to `store` under `factory/ledger/<key>/<attempt>`:
-queue time, start, implemented, verified, PR opened, CI green, end, status,
-repair rounds, local-verification seconds and CI-wait seconds. `factory-stats`
-summarizes it daily. The metric is **valid product delivery** — merged, verified
-work — not lines changed or agent count.
+queue time (filing → first agent turn), start, implemented, verified, PR opened,
+CI green, end, status, repair rounds, local-verification seconds, CI-wait
+seconds, agent turns, and human interventions (rounds where a person wrote
+feedback the factory acted on). `factory-stats` summarizes it daily. The metric
+is **valid product delivery** — merged, verified work — not lines changed or
+agent count.
 
 ## Known limits of this version
 
