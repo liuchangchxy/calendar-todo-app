@@ -71,8 +71,8 @@ extension R9AiStrings on R9Strings {
   String get aiSkipItem => zh ? '不包括' : 'Exclude';
   String get aiRestoreItem => zh ? '恢复' : 'Restore';
   String get aiReviewNote => zh
-      ? '逐项应用；不会静默写入。日历、时间、提醒可直接改；无法解析的目标不会猜第一条。'
-      : 'Applied item by item — nothing is written silently. Calendar, time and reminder are editable; an unresolved target is never guessed.';
+      ? '整批一次事务写入；任一条失败则全部不写入。每条提醒单独显示触发时刻与提前量，可单独排除；不会静默写入。'
+      : 'The whole batch is written in one transaction: if any item fails, nothing is written. Every reminder shows its own trigger and lead and can be excluded alone — nothing is written silently.';
   String get aiFieldTitle => zh ? '标题' : 'Title';
   String get aiFieldStart => zh ? '开始' : 'Start';
   String get aiFieldEnd => zh ? '结束' : 'End';
@@ -80,12 +80,44 @@ extension R9AiStrings on R9Strings {
   String get aiFieldPlace => zh ? '地点' : 'Place';
   String get aiFieldCalendar => zh ? '日历' : 'Calendar';
   String get aiFieldReminder => zh ? '提醒' : 'Reminder';
+  String get aiFieldLead => zh ? '提前量' : 'Lead';
+  String get aiFieldTrigger => zh ? '触发时刻' : 'Fires at';
   String get aiFieldTime => zh ? '时间' : 'Time';
   String get aiFieldTarget => zh ? '目标' : 'Target';
   String get aiNoDate => zh ? '无日期' : 'No date';
   String get aiReminderNone => zh ? '无' : 'None';
   String aiReminderMinutes(int minutes) =>
       zh ? '提前 $minutes 分钟' : '$minutes min before';
+  String aiReminderLead(int minutes) {
+    if (minutes % 1440 == 0) {
+      final days = minutes ~/ 1440;
+      return zh ? '提前 $days 天' : '$days ${days == 1 ? 'day' : 'days'} before';
+    }
+    if (minutes % 60 == 0) {
+      final hours = minutes ~/ 60;
+      return zh
+          ? '提前 $hours 小时'
+          : '$hours ${hours == 1 ? 'hour' : 'hours'} before';
+    }
+    return zh ? '提前 $minutes 分钟' : '$minutes min before';
+  }
+
+  String aiReminderFiresAt(String at) => zh ? '触发 $at' : 'Fires $at';
+  String aiReminderAttachedText(String title, int minutes) => zh
+      ? '为「$title」加提醒：${aiReminderLead(minutes)}'
+      : 'Add a reminder to “$title”: ${aiReminderLead(minutes)}';
+  String aiReminderNoAnchor(String title) => zh
+      ? '「$title」没有定时截止或开始时刻，无法计算这条提醒的触发时刻。'
+      : '“$title” has no timed due or start, so this reminder has no trigger moment.';
+  String aiReminderPast(String target, String trigger) => zh
+      ? '「$target」的提醒时刻 $trigger 已经过去；请调整提前量或父对象时间，未写入。'
+      : 'The reminder for “$target” would fire at $trigger, which has already passed; adjust the lead or the parent time. Nothing was written.';
+  String aiReminderAfterParent(String target) => zh
+      ? '「$target」的提醒必须早于父对象时间，未写入。'
+      : 'The reminder for “$target” must fall before its parent time. Nothing was written.';
+  String aiReminderLeadInvalid(String raw) => zh
+      ? '无法使用提醒提前量「$raw」；提前量需大于 0 且不超过 366 天，未写入。'
+      : 'The reminder lead “$raw” cannot be used; a lead must be greater than zero and at most 366 days. Nothing was written.';
   String get aiTitleEmpty => zh
       ? '标题不能为空；请填写标题，或点右侧 × 去掉这一项。'
       : 'A title is required — fill it in, or remove the item with ×.';

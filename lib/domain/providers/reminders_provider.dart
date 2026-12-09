@@ -77,20 +77,26 @@ final createReminderProvider =
         required String parentType,
         required int parentId,
         required DateTime triggerTime,
+        DateTime? reference,
       })
     >((ref) {
       final db = ref.read(databaseProvider);
-      return ({required parentType, required parentId, required triggerTime}) =>
-          RecordScope.run(
-            db,
-            (tx) => ReminderWriter.add(
-              db,
-              tx,
-              parentType: parentType,
-              parentId: parentId,
-              triggerTime: triggerTime,
-            ),
-          );
+      return ({
+        required parentType,
+        required parentId,
+        required triggerTime,
+        DateTime? reference,
+      }) => RecordScope.run(
+        db,
+        (tx) => ReminderWriter.add(
+          db,
+          tx,
+          parentType: parentType,
+          parentId: parentId,
+          triggerTime: triggerTime,
+          reference: reference,
+        ),
+      );
     });
 
 /// Cancels notifications and deletes reminder rows for a parent.
