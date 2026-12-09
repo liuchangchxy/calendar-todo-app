@@ -310,7 +310,7 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
           `This issue stays \`agent-blocked\`; the factory retries on its own when dependencies close.`,
       ));
       yield* step(named("block-label"), { returns: Schema.Void }, gh(
-        "issue", "edit", task.issueUrl, "--add-label", "agent-blocked", "--remove-label", "agent-ready", "--remove-label", "agent-working",
+        "issue", "edit", task.issueUrl, "--add-label", "agent-blocked", "--remove-label", "agent-ready", "--remove-label", "agent-running",
       ));
       yield* setLedger((l) => ({ ...l, status: "blocked", endedAt: now() }));
       return yield* stop(`blocked on ${unmet.join(",")}`);
@@ -338,7 +338,7 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
         `Agent Factory: the implementation turn failed.\n\n\`\`\`\n${String(impl.reason).slice(0, 3000)}\n\`\`\``,
       ));
       yield* step(named("fail-label"), { returns: Schema.Void }, gh(
-        "issue", "edit", task.issueUrl, "--add-label", "needs-human", "--remove-label", "agent-working",
+        "issue", "edit", task.issueUrl, "--add-label", "needs-human", "--remove-label", "agent-running",
       ));
       yield* setLedger((l) => ({ ...l, status: "implementation-failed", endedAt: now() }));
       return yield* stop(`implementation failed: ${impl.reason}`);
@@ -350,7 +350,7 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
         `Agent Factory: the agent finished without a pull request.\n\n${done.summary}\n\nBlockers: ${done.blockers || "none stated"}`,
       ));
       yield* step(named("nopr-label"), { returns: Schema.Void }, gh(
-        "issue", "edit", task.issueUrl, "--add-label", "needs-human", "--remove-label", "agent-working",
+        "issue", "edit", task.issueUrl, "--add-label", "needs-human", "--remove-label", "agent-running",
       ));
       yield* setLedger((l) => ({ ...l, status: "no-pr", endedAt: now() }));
       return yield* stop("no pull request");
@@ -361,7 +361,7 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
       ...l, implementedAt: now(), prUrl: done.prUrl, prOpenedAt: now(), status: "verifying",
     }));
     yield* step(named("working-label"), { returns: Schema.Void }, gh(
-      "issue", "edit", task.issueUrl, "--add-label", "agent-working", "--remove-label", "agent-ready",
+      "issue", "edit", task.issueUrl, "--add-label", "agent-running", "--remove-label", "agent-ready",
     ));
 
     // ---- local verification (one full Flutter suite at a time) -----------
@@ -446,7 +446,7 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
 
     yield* setLedger((l) => ({ ...l, ciGreenAt: now(), status: "in-review" }));
     yield* step(named("review-label"), { returns: Schema.Void }, gh(
-      "issue", "edit", task.issueUrl, "--add-label", "agent-review", "--remove-label", "agent-working",
+      "issue", "edit", task.issueUrl, "--add-label", "agent-review", "--remove-label", "agent-running",
     ));
     yield* step(named("review-comment"), { returns: Schema.Void }, issues.comment(
       detail,
@@ -526,11 +526,13 @@ function factoryIssueBody(task: { issueUrl: string; key: string; attempt: number
 
 // One registration. v1 (which read the review clock in the body) and v2 are
 // retired: every run started under them has ended, which is what the workflow
-// versioning rule requires before a version may be dropped.
-const factoryIssueV3 = workflow(
+// versioning rule requires before a version may be dropped. v3 renames the
+// in-progress label to `agent-running`; v4 is the same body with that rename,
+// because a registered version's body must not change under a live run.
+const factoryIssueV4 = workflow(
   "factory-issue",
-  { version: 3, payload: IssueTask },
-  Effect.fn(function* (task) { return yield* factoryIssueBody(task, true); }),
+  { version: 4, payload: IssueTask },
+  Effect.fn(function* (task) { return yield* factoryIssueBody(task); }),
 );
 
 function failingLogs(pr: any) {
@@ -606,16 +608,16 @@ function lastAttempt(key: string) {
 
 workflow(
   "factory-dispatch",
-  { version: 2, payload: Tick, triggers: [every(POLL)], concurrency: 1 },
+  { version: 3, payload: Tick, triggers: [every(POLL)], concurrency: 1 },
   Effect.fn(function* (tick) {
     yield* title(`factory dispatch ${tick.scheduledAt.slice(11, 16)}`);
     yield* tags(["factory", "dispatch"]);
 
-    // ---- recovery: agent-working issues whose run is gone -----------------
+    // ---- recovery: agent-running issues whose run is gone -----------------
     const activeList: any[] = yield* step(
       "list-working",
       { returns: Schema.Array(Schema.Unknown) },
-      issues.list({ project: PROJECT, state: "open", labels: ["agent-working"], limit: 20 }),
+      issues.list({ project: PROJECT, state: "open", labels: ["agent-running"], limit: 20 }),
     );
     const recovered: string[] = [];
     for (const it of activeList) {
@@ -642,7 +644,7 @@ workflow(
       if (live.action === "cancelled") {
         yield* step(`cancelled-${key}`, { returns: Schema.Void }, Effect.gen(function* () {
           yield* Effect.catch(
-            gh("issue", "edit", it.url, "--add-label", "needs-human", "--remove-label", "agent-working"),
+            gh("issue", "edit", it.url, "--add-label", "needs-human", "--remove-label", "agent-running"),
             () => Effect.succeed(""),
           );
           yield* Effect.catch(
@@ -654,7 +656,7 @@ workflow(
       if (live.action === "orphaned") {
         yield* step(`requeue-${key}`, { returns: Schema.Void }, Effect.gen(function* () {
           yield* Effect.catch(
-            gh("issue", "edit", it.url, "--add-label", "agent-ready", "--remove-label", "agent-working", "--remove-label", "agent-review"),
+            gh("issue", "edit", it.url, "--add-label", "agent-ready", "--remove-label", "agent-running", "--remove-label", "agent-review"),
             () => Effect.succeed(""),
           );
           yield* Effect.catch(
@@ -751,14 +753,14 @@ workflow(
           }
 
           yield* Effect.catch(
-            gh("issue", "edit", it.url, "--add-label", "agent-working", "--remove-label", "agent-ready", "--remove-label", "agent-blocked"),
+            gh("issue", "edit", it.url, "--add-label", "agent-running", "--remove-label", "agent-ready", "--remove-label", "agent-blocked"),
             () => Effect.succeed(""),
           );
           yield* store.entry(ledgerKey(key, attemptNo), Ledger).set(
             emptyLedger(key, attemptNo, String(it.url), String(fresh.title ?? key)),
           );
           const startedRun = yield* start(
-            factoryIssueV3,
+            factoryIssueV4,
             { issueUrl: String(it.url), key, attempt: attemptNo },
             { key: `issue/${key}/${attemptNo}` },
           );

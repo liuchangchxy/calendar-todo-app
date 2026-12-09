@@ -36,8 +36,24 @@ factory-stats, daily 09:00 ── reads the ledger, prints effectiveness ──�
 | CI wait + repair | `pullRequests.wait` + agent | ≤2 repair rounds |
 | CI failure logs | `gh run view --log-failed` | fed back to the agent |
 | Review feedback | new reviews/comments since last cycle | agent repairs, re-verifies |
-| Recovery after restart | durable run journal + dispatch sweep | orphaned `agent-working` requeued |
+| Recovery after restart | durable run journal + dispatch sweep | orphaned `agent-running` requeued |
 | Effectiveness stats | `factory-stats` | `store` ledger, daily |
+
+## Issue states
+
+One Issue, one label at a time. Dispatch only ever claims the first two.
+
+| Label | Meaning | Set by |
+| --- | --- | --- |
+| `agent-ready` | queued; anyone may claim it | a person (the Issue template) |
+| `agent-blocked` | waiting on `Depends on #N`; re-checked every 5 min | dispatch / the run |
+| `agent-running` | claimed; a run owns it | dispatch |
+| `agent-review` | PR green, waiting for a person | the run |
+| `needs-human` | stopped for a decision or a broken pipeline | the run |
+| `done` | merged | the run |
+
+`needs-human` is a hold, not a terminal state: removing it and restoring
+`agent-ready` re-queues the Issue.
 
 ## What stays human
 
