@@ -168,6 +168,11 @@ agent count.
   claimed or half-claimed when this was observed on 2026-12-10.
 - **`humanInterventions` counts written feedback, not silence.** A human who
   merges without commenting is recorded as a merge, not as an intervention.
+- **"Stack metadata" here is `github.base_ref`, not GitHub's Stacked PRs API.**
+  This repository's pull requests expose no `stack` field (`stack: absent`), so
+  the `tier` job decides the layer from the base branch: `main` (or a push) is the
+  stack root, anything else is a stacked layer. If GitHub exposes the stack field
+  later, `tier` is the one place to switch.
 - **A stacked PR only runs the new CI once its branch contains the new
   `ci.yml`.** GitHub runs a `pull_request` workflow from the pull request's own
   merge commit, so #126/#127/#128 (branched before this change) still show no
