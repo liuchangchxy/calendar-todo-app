@@ -106,3 +106,21 @@
 - OAuth 授权流程的抽象（PKCE + 自定义 scheme 回调）；每个 Provider 只差 client ID 与端点常量。
 
 这些做完后，每个云盘 Provider 的接入就退化为「注册应用 → 填 client ID → 跑同一套适配器 + 真实账号 E2E」，而不是从零设计。
+
+## 6. 实现现状 / What actually shipped (2026-12-10)
+
+R9.1 本轮把「不依赖账号」的那一半落进了产品，复用 PR #98 的设计，但没有搬旧设置 UI：
+
+- **共享仲裁已收敛**：字段级 LWW、tombstone vs upsert、同秒 `opId` 仲裁现在只有一份实现，位于 `packages/dayspark_contracts/lib/src/lww.dart`；`server/lib/src/sync/lww.dart` 只做 `export`，服务端与云盘路径不会再各自漂移。
+- **云盘同步核心**：`lib/domain/sync/cloud/` 提供 `cloud_sync_state`（`dayspark.cloud.v1` 文档、`mergeCloudOps`、写入时刻 `max(墙钟, mergedAt+1s)`）、`cloud_sync_engine`（读 → 合并 → 条件写 → 412 重试 → 经 `SyncApplier` 在 `RecordScope` 落地）与单一文档后端接口。
+- **WebDAV 后端**：`If-Match` / `If-None-Match`、`MKCOL`、Basic Auth；读或写拿不到 ETag 时明确失败，不退化成盲覆盖。服务端不支持条件写就不能选它。
+- **同步源选择**：在 R9.1 的「账号与同步」页（桌面顶栏头像 / 手机「我的」→ 账号与同步），不在 Settings 的九项里。可选自托管 Server 与 WebDAV；同一时间只运行一个传输。切换源会清 cursor / snapshots / ETag，并把本机现存数据全量重新登记到新位置（本机行保留）。
+- **首轮与换源**：新装的云端目标会收到全部现存类型（日历、事件、待办、Allocation、实例状态、提醒、标签、附件、关联）；换源时会重置本地 `serverRev`，避免把旧服务端的版本号当成新目标版本。
+
+**仍然没有做的**：
+
+1. **六家托管云盘的 OAuth 适配器**。没有内置 client ID，应用也没法凭空产生；百度 / 115 还被人审卡住，夸克无官方网盘 API。界面与文档都不宣称它们可用。
+2. **云端路径没有服务端业务规则**。重复 Todo 冲突、Allocation 状态强制、服务端校验等只在 DaySpark 服务端执行；走云盘时是客户端合并，规则较少。
+3. **没有真实账号 / 真机 E2E**。WebDAV 后端用本地 HTTP 假服务验证了条件写语义；两真机、真实 WebDAV 服务、断网重连与跨 Provider 切换仍需人工验收。
+
+因此现状是：**WebDAV 与自托管 Server 可用，六家托管云盘仍停在「需要账号持有人注册应用」的门槛前**。这与 §4 的人工阻塞项一致。

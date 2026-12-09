@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../domain/providers/account_provider.dart';
+import '../../../../domain/providers/cloud_sync_provider.dart';
 import '../../../../domain/providers/sync_client_provider.dart';
+import '../../../../domain/sync/cloud/cloud_sync_settings.dart';
+import '../../../../domain/sync/cloud/cloud_webdav_config.dart';
 import '../../../../domain/sync/sync_config.dart';
 import '../../../../domain/sync/sync_engine.dart';
 import '../../../../l10n/r9_settings_strings.dart';
@@ -26,13 +29,27 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
   final _server = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _davUrl = TextEditingController();
+  final _davPath = TextEditingController(
+    text: CloudWebDavConfig.defaultDocumentPath,
+  );
+  final _davUser = TextEditingController();
+  final _davSecret = TextEditingController();
   bool _seeded = false;
+  bool _davSeeded = false;
+  bool _davSaving = false;
+  bool _switchingSource = false;
+  String? _davError;
 
   @override
   void dispose() {
     _server.dispose();
     _email.dispose();
     _password.dispose();
+    _davUrl.dispose();
+    _davPath.dispose();
+    _davUser.dispose();
+    _davSecret.dispose();
     super.dispose();
   }
 
@@ -42,16 +59,31 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
     final ds = context.r9;
     final auth = ref.watch(accountAuthProvider);
     final state = auth.valueOrNull;
-    final sync = ref.watch(syncStatusProvider);
+    final serverSync = ref.watch(syncStatusProvider);
+    final cloudSync = ref.watch(cloudSyncStatusProvider);
+    final davConfig = ref.watch(cloudWebDavConfigProvider).valueOrNull;
     final pendingSync = ref.watch(r9PendingSyncCountProvider).valueOrNull ?? 0;
     final settings = ref.watch(syncSettingsProvider).valueOrNull;
     if (!_seeded && settings?.baseUrl != null) {
       _server.text = settings!.baseUrl!;
       _seeded = true;
     }
+    final source = settings?.source ?? CloudSyncSource.daysparkServer;
+    final webDav = source == CloudSyncSource.webdav;
+    final sync = webDav ? cloudSync : serverSync;
+    if (webDav && !_davSeeded && davConfig != null) {
+      _davUrl.text = davConfig.baseUrl;
+      _davPath.text = davConfig.documentPath;
+      _davUser.text = davConfig.username ?? '';
+      _davSecret.text = davConfig.password ?? '';
+      _davSeeded = true;
+    }
     final loggedIn = state?.email != null;
+    final configured = webDav
+        ? (davConfig?.isComplete ?? false)
+        : loggedIn;
     final syncState = r9SyncStateOf(
-      loggedIn: loggedIn,
+      configured: configured,
       status: sync,
       pending: pendingSync,
     );
@@ -59,7 +91,11 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
     return R9SettingsScroll(
       children: [
         R9SettingsHeader(title: s.accountTitle, intro: s.accountIntro),
-        if (auth.isLoading && state == null)
+        _sourceSelector(context, s, source),
+        const SizedBox(height: 18),
+        if (webDav)
+          _webDav(context, s, sync, syncState, davConfig)
+        else if (auth.isLoading && state == null)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 28),
             child: Center(child: CircularProgressIndicator()),
@@ -87,6 +123,236 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
           _loggedIn(context, s, state!, sync, syncState, settings?.baseUrl),
       ],
     );
+  }
+
+  /// The transport picker. It lives here, not in Settings' nine sections:
+  /// §17 keeps account & sync on its own auxiliary page.
+  Widget _sourceSelector(
+    BuildContext context,
+    R9SettingsStrings s,
+    CloudSyncSource source,
+  ) {
+    final busy = _switchingSource || _davSaving;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 6),
+          child: Text(
+            s.syncSourceTitle,
+            style: R9Type.micro.copyWith(
+              fontSize: 10.5,
+              letterSpacing: 0.06,
+              color: context.r9.muted,
+            ),
+          ),
+        ),
+        R9SettingsCard(
+          children: [
+            _SourceRow(
+              icon: Icons.dns_outlined,
+              title: s.sourceServerTitle,
+              subtitle: s.sourceServerSubtitle,
+              selected: source == CloudSyncSource.daysparkServer,
+              enabled: !busy,
+              onTap: () => _selectSource(CloudSyncSource.daysparkServer),
+            ),
+            _SourceRow(
+              icon: Icons.folder_shared_outlined,
+              title: s.sourceWebDavTitle,
+              subtitle: s.sourceWebDavSubtitle,
+              selected: source == CloudSyncSource.webdav,
+              enabled: !busy,
+              divider: false,
+              onTap: () => _selectSource(CloudSyncSource.webdav),
+            ),
+          ],
+        ),
+        R9SettingsNote(s.syncSourceNote),
+      ],
+    );
+  }
+
+  Future<void> _selectSource(CloudSyncSource next) async {
+    if (_switchingSource || _davSaving) return;
+    final current =
+        ref.read(syncSettingsProvider).valueOrNull?.source ??
+        CloudSyncSource.daysparkServer;
+    if (current == next) return;
+    setState(() {
+      _switchingSource = true;
+      _davError = null;
+      if (next == CloudSyncSource.webdav) _davSeeded = false;
+    });
+    try {
+      await ref.read(cloudSyncControllerProvider).selectSource(next);
+    } finally {
+      if (mounted) setState(() => _switchingSource = false);
+    }
+  }
+
+  Widget _webDav(
+    BuildContext context,
+    R9SettingsStrings s,
+    SyncStatus sync,
+    R9SyncState syncState,
+    CloudWebDavConfig? config,
+  ) {
+    final statusText = _statusText(s, syncState);
+    final failure = _webDavFailure(s, sync);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        R9SettingsForm(
+          children: [
+            R9SettingsFormField(
+              label: s.webDavAddress,
+              controller: _davUrl,
+              hint: s.webDavAddressHint,
+              keyboardType: TextInputType.url,
+            ),
+            R9SettingsFormField(
+              label: s.webDavPath,
+              controller: _davPath,
+              hint: s.webDavPathHint,
+            ),
+            R9SettingsFormField(
+              label: s.webDavUsername,
+              controller: _davUser,
+              hint: s.webDavUsernameHint,
+            ),
+            R9SettingsFormField(
+              label: s.webDavPassword,
+              controller: _davSecret,
+              hint: s.webDavPasswordHint,
+              obscure: true,
+            ),
+            if (_davError != null) R9SettingsFormError(_davError!),
+            if (failure != null) R9SettingsFormError(failure),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            R9Button(
+              label: s.save,
+              large: true,
+              onPressed: _davSaving
+                  ? null
+                  : () => _saveWebDav(notify: true),
+            ),
+            const SizedBox(width: 8),
+            R9Button(
+              label: s.syncNow,
+              icon: Icons.sync,
+              variant: R9ButtonVariant.primary,
+              large: true,
+              onPressed: _davSaving ? null : _syncWebDavNow,
+            ),
+            if (_davSaving) ...[
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: context.r9.primary,
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 18),
+        R9SettingsCard(
+          children: [
+            R9Field(
+              label: s.syncStatusLabel,
+              value: statusText,
+              mutedValue: true,
+            ),
+            R9Field(
+              label: s.lastSyncLabel,
+              value: sync.lastSyncAt == null
+                  ? s.neverSynced
+                  : s.shortDateTime(sync.lastSyncAt!.toLocal()),
+              mutedValue: true,
+            ),
+            R9Field(
+              label: s.webDavTarget,
+              value: config?.documentUri.toString() ?? s.notSet,
+              icon: Icons.link,
+            ),
+          ],
+        ),
+        R9SettingsNote(s.webDavSecurityNote),
+        R9SettingsNote(s.webDavScopeNote),
+      ],
+    );
+  }
+
+  Future<bool> _saveWebDav({required bool notify}) async {
+    final s = context.r9s;
+    final raw = _davUrl.text.trim().replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.tryParse(raw);
+    if (uri == null ||
+        uri.host.isEmpty ||
+        (!uri.isScheme('http') && !uri.isScheme('https'))) {
+      setState(() => _davError = s.webDavInvalidAddress);
+      return false;
+    }
+    final path = _davPath.text.trim().isEmpty
+        ? CloudWebDavConfig.defaultDocumentPath
+        : _davPath.text.trim();
+    if (!path.startsWith('/')) {
+      setState(() => _davError = s.webDavInvalidPath);
+      return false;
+    }
+    setState(() {
+      _davSaving = true;
+      _davError = null;
+    });
+    try {
+      final username = _davUser.text.trim();
+      await ref
+          .read(cloudSyncControllerProvider)
+          .saveWebDav(
+            CloudWebDavConfig(
+              baseUrl: raw,
+              documentPath: path,
+              username: username.isEmpty ? null : username,
+              password: _davSecret.text,
+            ),
+          );
+      if (notify && mounted) r9Toast(context, s.webDavSaved);
+      return true;
+    } catch (error) {
+      debugPrint('settings: save WebDAV config failed: $error');
+      if (mounted) setState(() => _davError = s.error);
+      return false;
+    } finally {
+      if (mounted) setState(() => _davSaving = false);
+    }
+  }
+
+  Future<void> _syncWebDavNow() async {
+    final s = context.r9s;
+    if (!await _saveWebDav(notify: false)) return;
+    final ok = await ref.read(cloudSyncControllerProvider).syncNow();
+    if (!ok && mounted) r9Toast(context, s.error);
+  }
+
+  String? _webDavFailure(R9SettingsStrings s, SyncStatus sync) {
+    if (sync.phase != SyncPhase.error) return null;
+    final error = sync.lastError;
+    if (error == null) return null;
+    if (error.contains('ETag')) return s.webDavNoEtag;
+    if (error.contains('MKCOL')) return s.webDavFolderFailed;
+    if (error.contains('401') || error.contains('403')) {
+      return s.webDavUnauthorized;
+    }
+    return s.webDavSyncFailed;
   }
 
   Widget _loggedOut(
@@ -427,6 +693,80 @@ class _R9AccountSettingsState extends ConsumerState<R9AccountSettings> {
       AccountAuthError.invalidCredentials => s.invalidCredentials,
       AccountAuthError.failed => s.authFailed,
     };
+  }
+}
+
+class _SourceRow extends StatelessWidget {
+  const _SourceRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+    this.enabled = true,
+    this.divider = true,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool enabled;
+  final bool divider;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.r9;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 58),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+          decoration: BoxDecoration(
+            border: divider ? Border(bottom: BorderSide(color: ds.lineSoft)) : null,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: enabled ? ds.ink : ds.faint,
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: R9Type.fieldLabel.copyWith(
+                        fontSize: 13,
+                        color: enabled ? ds.ink : ds.faint,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: R9Type.meta.copyWith(color: ds.muted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                size: 18,
+                color: selected ? ds.primary : ds.faint,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

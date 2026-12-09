@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/providers/account_provider.dart';
+import '../../../domain/providers/cloud_sync_provider.dart';
 import '../../../domain/providers/events_provider.dart';
 import '../../../domain/providers/feature_flags_provider.dart';
 import '../../../domain/providers/sync_client_provider.dart';
@@ -9,6 +10,7 @@ import '../../../domain/providers/tags_provider.dart';
 import '../../../domain/providers/theme_provider.dart';
 import '../../../domain/providers/todos_provider.dart';
 import '../../../domain/providers/todos_ui_prefs_provider.dart';
+import '../../../domain/sync/cloud/cloud_sync_settings.dart';
 import '../../../l10n/r9_strings.dart';
 import '../../../l10n/r9_me_strings.dart';
 import '../../../l10n/r9_settings_strings.dart';
@@ -32,7 +34,10 @@ class R9MePage extends ConsumerWidget {
     final ds = context.r9;
     final s = R9SettingsStrings(Localizations.localeOf(context));
     final account = ref.watch(accountAuthProvider).valueOrNull;
-    final sync = ref.watch(syncStatusProvider);
+    final sync = ref.watch(activeSyncStatusProvider);
+    final syncConfigured = ref.watch(syncConfiguredProvider);
+    final source = ref.watch(syncSettingsProvider).valueOrNull?.source;
+    final webDav = source == CloudSyncSource.webdav;
     final pendingSync = ref.watch(r9PendingSyncCountProvider).valueOrNull ?? 0;
     final flags = ref.watch(featureFlagsProvider).valueOrNull;
     final mode = ref.watch(themeModeProvider);
@@ -57,7 +62,7 @@ class R9MePage extends ConsumerWidget {
       ThemeMode.dark => s.themeDark,
     };
     final syncState = r9SyncStateOf(
-      loggedIn: loggedIn,
+      configured: syncConfigured,
       status: sync,
       pending: pendingSync,
     );
@@ -83,7 +88,7 @@ class R9MePage extends ConsumerWidget {
           _MeEntry(
             icon: Icons.person_outline,
             label: s.meEntryAccount,
-            value: email ?? s.meNotSignedIn,
+            value: webDav ? s.sourceWebDavTitle : (email ?? s.meNotSignedIn),
             onTap: () => ref
                 .read(r9WorkspaceProvider.notifier)
                 .openOverlay(R9Overlay.account),
@@ -181,10 +186,14 @@ class R9MePage extends ConsumerWidget {
         ],
         _AccountCard(
           initial: initial,
-          loggedIn: loggedIn,
-          title: loggedIn ? s.meLocalAccount : s.meNotSignedIn,
-          subtitle: loggedIn ? '$email · $syncLabel' : syncLabel,
-          syncHealthy: loggedIn && sync.lastError == null,
+          loggedIn: loggedIn || webDav,
+          title: webDav
+              ? s.sourceWebDavTitle
+              : (loggedIn ? s.meLocalAccount : s.meNotSignedIn),
+          subtitle: webDav
+              ? syncLabel
+              : (loggedIn ? '$email · $syncLabel' : syncLabel),
+          syncHealthy: syncConfigured && sync.lastError == null,
           onTap: () => ref
               .read(r9WorkspaceProvider.notifier)
               .openOverlay(R9Overlay.account),

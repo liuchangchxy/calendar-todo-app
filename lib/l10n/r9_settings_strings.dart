@@ -490,9 +490,70 @@ class R9SettingsStrings {
 
   String get accountTitle => _t('账号与同步', 'Account & sync');
   String get accountIntro => _t(
-    '登录后可在设备之间同步。不登录也能完整使用本地功能。',
-    'Sign in to sync between devices. Every local feature works without an account.',
+    '选择同步方式，在设备之间同步。不配置也能完整使用本地功能。',
+    'Choose how to sync between devices. Every local feature works without one.',
   );
+
+  // ----------------------------------------------------------------- sources
+
+  String get syncSourceTitle => _t('同步源', 'Sync source');
+  String get syncSourceNote => _t(
+    '一次只有一个同步源在运行。切换后会在新位置重新登记本机数据，本机内容不会删除。',
+    'One source runs at a time. Switching re-registers local data at the new destination; local content is kept.',
+  );
+  String get sourceServerTitle => _t('自托管 Server', 'Self-hosted Server');
+  String get sourceServerSubtitle => _t(
+    '登录你运行的 DaySpark 服务端',
+    'Sign in to the DaySpark server you run',
+  );
+  String get sourceWebDavTitle => _t('WebDAV', 'WebDAV');
+  String get sourceWebDavSubtitle => _t(
+    '在你自己拥有的网盘或目录里同步一个文件',
+    'Sync one document on a drive or folder you own',
+  );
+
+  String get webDavAddress => _t('WebDAV 地址', 'WebDAV address');
+  String get webDavAddressHint =>
+      _t('https://dav.example.com', 'https://dav.example.com');
+  String get webDavPath => _t('文档路径', 'Document path');
+  String get webDavPathHint => '/dayspark/sync.json';
+  String get webDavUsername => _t('用户名', 'Username');
+  String get webDavUsernameHint => _t('可留空', 'Optional');
+  String get webDavPassword => _t('密码', 'Password');
+  String get webDavPasswordHint => _t('可留空', 'Optional');
+  String get webDavSaved => _t('WebDAV 设置已保存', 'WebDAV settings saved');
+  String get webDavInvalidAddress => _t(
+    '地址需要是完整的 http(s) URL。',
+    'The address must be a complete http(s) URL.',
+  );
+  String get webDavInvalidPath =>
+      _t('文档路径需要以 / 开头。', 'The document path must start with /.');
+  String get webDavTarget => _t('同步文件', 'Sync document');
+  String get webDavNoEtag => _t(
+    '这个服务端没有提供 ETag，无法安全地条件写入。请换一个支持 ETag 的 WebDAV 服务。',
+    'This server exposes no ETag, so conditional writes cannot be safe. Use a WebDAV server that provides ETags.',
+  );
+  String get webDavFolderFailed => _t(
+    '无法创建同步目录，请检查地址与权限。',
+    'Could not create the sync folder. Check the address and permissions.',
+  );
+  String get webDavUnauthorized => _t(
+    'WebDAV 拒绝了这个用户名或密码。',
+    'WebDAV rejected that username or password.',
+  );
+  String get webDavSyncFailed => _t(
+    '同步失败，请检查地址、网络与服务端。',
+    'Sync failed. Check the address, network and server.',
+  );
+  String get webDavSecurityNote => _t(
+    '用户名与密码保存在系统安全存储中，不写入业务数据、日志或仓库。',
+    'The username and password stay in the platform secure storage; they are never written to business data, logs or the repository.',
+  );
+  String get webDavScopeNote => _t(
+    '当前只有 WebDAV 与自托管 Server 可用；六家托管云盘的 OAuth 授权尚未实现。',
+    'Only WebDAV and the self-hosted server are available today; OAuth for the six hosted drives is not implemented yet.',
+  );
+
   String get serverUrl => _t('服务器', 'Server');
   String get serverUrlHint =>
       _t('https://sync.example.com', 'https://sync.example.com');

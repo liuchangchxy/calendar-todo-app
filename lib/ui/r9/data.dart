@@ -38,11 +38,11 @@ final r9PendingSyncCountProvider = StreamProvider<int>((ref) {
 });
 
 R9SyncState r9SyncStateOf({
-  required bool loggedIn,
+  required bool configured,
   required SyncStatus status,
   int pending = 0,
 }) {
-  if (!loggedIn) return R9SyncState.localOnly;
+  if (!configured) return R9SyncState.localOnly;
   if (status.phase == SyncPhase.pushing || status.phase == SyncPhase.pulling) {
     return R9SyncState.syncing;
   }

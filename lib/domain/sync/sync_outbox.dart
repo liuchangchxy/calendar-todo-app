@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dayspark/data/local/database/app_database.dart';
+import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark_contracts/dayspark_contracts.dart';
 import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 import 'package:uuid/uuid.dart';
@@ -624,6 +625,107 @@ class SyncOutbox {
       db.syncOutbox,
     )..where((t) => t.recordId.equals(recordId))).go();
   }
+
+  /// Queues every local live row as an upsert for the newly selected source.
+  ///
+  /// A source switch keeps the rows but drops the diff base (cursor and
+  /// snapshots), so "only what changed" would send nothing. This is the full
+  /// re-registration the switch promises.
+  ///
+  /// `serverRev` is reset first: it is a fact about the *previous* server's
+  /// record version. A cloud transport does not assign one, and the server
+  /// rejects an upsert for an unknown record when `baseRev > 0` — a row that
+  /// came back from a drive must look unbased to the next destination.
+  /// A stale zero is still safe for a record the server already has, because
+  /// field-level LWW merges on stale `baseRev` instead of rejecting.
+  static Future<void> enqueueFullSnapshot(AppDatabase db) =>
+      RecordScope.run(db, (_) async {
+        await (db.update(db.calendars)).write(
+          const CalendarsCompanion(serverRev: Value(0)),
+        );
+        await (db.update(db.events)).write(
+          const EventsCompanion(serverRev: Value(0)),
+        );
+        await (db.update(db.todos)).write(
+          const TodosCompanion(serverRev: Value(0)),
+        );
+        await (db.update(db.taskAllocations)).write(
+          const TaskAllocationsCompanion(serverRev: Value(0)),
+        );
+        await (db.update(db.taskInstanceStates)).write(
+          const TaskInstanceStatesCompanion(serverRev: Value(0)),
+        );
+        await (db.update(db.reminders)).write(
+          const RemindersCompanion(serverRev: Value(0)),
+        );
+        await (db.update(db.tags)).write(
+          const TagsCompanion(serverRev: Value(0)),
+        );
+        await (db.update(db.attachments)).write(
+          const AttachmentsCompanion(serverRev: Value(0)),
+        );
+        await (db.update(db.eventTags)).write(
+          const EventTagsCompanion(serverRev: Value(0)),
+        );
+        await (db.update(db.todoTags)).write(
+          const TodoTagsCompanion(serverRev: Value(0)),
+        );
+
+        final calendars = await db.select(db.calendars).get();
+        for (final row in calendars) {
+          await enqueueUpsert(db, RecordType.calendar, row.id);
+        }
+        final events = await (db.select(
+          db.events,
+        )..where((t) => t.deletedAt.isNull())).get();
+        for (final row in events) {
+          await enqueueUpsert(db, RecordType.event, row.id);
+        }
+        final todos = await (db.select(
+          db.todos,
+        )..where((t) => t.deletedAt.isNull())).get();
+        for (final row in todos) {
+          await enqueueUpsert(db, RecordType.todo, row.id);
+        }
+        final allocations = await db.select(db.taskAllocations).get();
+        for (final row in allocations) {
+          await enqueueUpsert(db, RecordType.taskAllocation, row.id);
+        }
+        final instances = await db.select(db.taskInstanceStates).get();
+        for (final row in instances) {
+          await enqueueUpsert(db, RecordType.taskInstanceState, row.id);
+        }
+        final reminders = await db.select(db.reminders).get();
+        for (final row in reminders) {
+          await enqueueUpsert(db, RecordType.reminder, row.id);
+        }
+        final tags = await db.select(db.tags).get();
+        for (final row in tags) {
+          await enqueueUpsert(db, RecordType.tag, row.id);
+        }
+        final attachments = await db.select(db.attachments).get();
+        for (final row in attachments) {
+          await enqueueUpsert(db, RecordType.attachment, row.id);
+        }
+        final eventTags = await db.select(db.eventTags).get();
+        for (final row in eventTags) {
+          await enqueueTagAssociationUpsert(
+            db,
+            parentType: 'event',
+            parentId: row.eventId,
+            tagId: row.tagId,
+          );
+        }
+        final todoTags = await db.select(db.todoTags).get();
+        for (final row in todoTags) {
+          await enqueueTagAssociationUpsert(
+            db,
+            parentType: 'todo',
+            parentId: row.todoId,
+            tagId: row.tagId,
+          );
+        }
+      });
 
   /// Clears all pending sync outbox operations (e.g. during account/server switch
   /// to isolate data domains and avoid uploading stale pending ops to a new account).

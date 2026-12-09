@@ -12,6 +12,18 @@
 
 ---
 
+## Unreleased — 云盘同步核心与 WebDAV / Cloud-drive sync core with WebDAV
+
+**用户反馈原文 / User feedback:** 「Task 3：六大云盘同步」中不依赖开发者账号的另一半。六家托管云盘仍需要账号持有人注册应用并走 OAuth，本轮先把 provider 无关的同步核心与 WebDAV 落进 R9.1 产品，并复用 PR #98 的可靠设计，不搬旧设置 UI。
+
+- [x] **共享仲裁**：字段级 LWW、tombstone vs upsert、同秒 `opId` 仲裁移到 `packages/dayspark_contracts/lib/src/lww.dart`；`server/lib/src/sync/lww.dart` 改为再导出，服务端与客户端只跑一份实现。
+- [x] **云盘核心**：`cloud_sync_state` 定义 `dayspark.cloud.v1` 文档与 `mergeCloudOps`，写入时刻取 `max(墙钟, mergedAt + 1s)`；`cloud_sync_engine` 执行读 → 合并 → 条件写 → 412 重试（最多 3 次）→ 经 `SyncApplier` 在 `RecordScope` 落地。
+- [x] **WebDAV**：`If-Match` / `If-None-Match`、`MKCOL`、Basic Auth；服务端不暴露 ETag 时明确失败，绝不退化成盲覆盖。
+- [x] **同步源选择**：R9.1「账号与同步」页选择自托管 Server / WebDAV、配置地址与凭据、立即同步；同一时间只有一个传输。换源清 cursor / snapshots / ETag 并全量重登记现存行，同时把本地 `serverRev` 归零，避免旧服务端版本号污染新目标。
+- [x] **首轮与全量类型**：云端首轮覆盖日历、事件、待办、Allocation、实例状态、提醒、标签、附件与标签关联；不再漏掉日历实体。
+- [x] **测试**：新增云同步状态 / 引擎 / WebDAV 后端单测与 R9 账号页 widget test（同步源切换、WebDAV 表单、凭据只进安全存储、非法地址拒绝）；既有 `test/ui/r9` 与 `test/domain/sync` 全绿。
+- [ ] **未实现**：六家托管云盘 OAuth（缺内置 client ID，百度 / 115 / 夸克还有账号侧门槛）；云端路径的服务端业务规则；真实 WebDAV 服务与两真机 E2E。详见 `docs/cloud-sync-providers.md` §6。
+
 ## v0.34.0+34 — UX Convergence Close-out / UX 收敛收口
 
 **用户反馈原文 / User feedback:** 「全产品 Flutter UX 收敛」——以现有 OpenDesign 视觉原型为视觉参考、以真实 Flutter 实现为设计介质，先统一产品语义（待办 / 日程 / 计划执行 / 日历 / 提醒 / 截止 / 完成 + 10 个动词），再按完整用户任务单元收敛所有真实状态；大幅使用 subagent 并行，每个 subagent 必须真实调用 OpenDesign；在 Windows / Android（MuMu）/ Web 上增量验证并当场修；视觉方向冻结，不新增功能面。收口时追加三项裁定：「日历 FAB：按 SPEC，直接新建 Event」「新捕获行底色：用 surface-2」「6 个缺失 l10n key：现在补齐」。
