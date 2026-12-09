@@ -194,3 +194,10 @@ agent count.
   merge commit, so #126/#127/#128 (branched before this change) still show no
   checks until they are rebased onto a base that has it. The probe PR proved the
   trigger itself works; it does not retroactively apply to those branches.
+- **A macOS job can be cancelled before it starts.** Twice on 2026-12-10 a
+  `build-macos` job sat `queued` for exactly 15 minutes with **zero steps
+  executed**, then came back `cancelled` — GitHub could not allocate a
+  `macos-latest` runner. That is runner supply, not a code or config defect: the
+  other eight jobs in the same run passed, and re-running from that run got a
+  runner. There is no workflow setting that fixes it; the `test` gate correctly
+  fails rather than passing on a build that never ran.
