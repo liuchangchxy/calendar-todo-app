@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DaySpark R9.1 · 最终产品交互原型</title>
+<link rel="stylesheet" href="dayspark-r9.1-prototype/base.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="layer"></div>
+<div id="searchhost"></div>
+<div id="toasts" class="toasts"></div>
+<script src="dayspark-r9.1-prototype/core.js"></script>
+<script src="dayspark-r9.1-prototype/ui-base.js"></script>
+<script src="dayspark-r9.1-prototype/pickers.js"></script>
+<script src="dayspark-r9.1-prototype/composer.js"></script>
+<script src="dayspark-r9.1-prototype/detail.js"></script>
+<script src="dayspark-r9.1-prototype/today.js"></script>
+<script src="dayspark-r9.1-prototype/todo.js"></script>
+<script src="dayspark-r9.1-prototype/calendar.js"></script>
+<script src="dayspark-r9.1-prototype/settings.js"></script>
+<script src="dayspark-r9.1-prototype/data.js"></script>
+<script src="dayspark-r9.1-prototype/search-ai.js"></script>
+<script src="dayspark-r9.1-prototype/me.js"></script>
+<script src="dayspark-r9.1-prototype/mobile.js"></script>
+<script src="dayspark-r9.1-prototype/app.js"></script>
+<script>
+/* focus search overlay host only when it holds a panel; the layer stays clickable */
+(function () {
+  const host = document.getElementById('searchhost');
+  new MutationObserver(() => {
+    const has = host.children.length > 0;
+    host.style.pointerEvents = has ? 'auto' : 'none';
+  }).observe(host, { childList: true });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+B01 {"anchor":"17:30-18:00","thisWeek":null,"occs":["2026-12-06 none","2026-12-13 none","2026-12-20 none"]}
+B02 {"days":["2026-11-28 none","2026-11-29 {\"fullDay\":false,\"startMin\":1380,\"endMin\":1440,\"occStart\":\"2026-11-29\",\"startStamp\":\"2026-11-29T23:00\",\"endStamp\":\"2026-11-30T01:00\"}","2026-11-30 {\"fullDay\":false,\"startMin\":0,\"endMin\":60,\"occStart\":\"2026-11-29\",\"startStamp\":\"2026-11-29T23:00\",\"endStamp\":\"2026-11-30T01:00\"}","2026-12-01 none"],"tillMidnight":["2026-11-29 {\"fullDay\":false,\"startMin\":1380,\"endMin\":1440,\"occStart\":\"2026-11-29\",\"startStamp\":\"2026-11-29T23:00\",\"endStamp\":\"2026-11-30T00:00\"}","2026-11-30 none","2026-12-01 none"]}
+B11 {"simulated":"23:10","start":"2026-11-30T23:30","end":"2026-12-01T00:30","legal":true,"minutes":60}
+B16 ["2026-11-29 0","2026-11-30 1","2026-12-01 1","2026-12-02 1","2026-12-03 0"]
+B17 {"occStart":"2026-10-21","missed":2,"dates":["2026-11-05","2026-11-27"],"oldestAgeDays":25,"includesOlderThan14":true}
+R09/R20 {"sub":"下周一 · 30 分钟","start":["12 月 7 日 17:30","12 月 7 日 18:00"],"title":"钢琴课"}
+R20 DUR 2 小时
+R10 SETUP {"before":"2026-11-30"}
+R10 APPLIED {"start":"2026-12-02T09:00","end":"2026-12-02T10:00","occStart":"2026-12-02","label":"每周 · 周一"}
+R11 STATE {"beforeDone":38,"hasHistory":true}
+R12 {"dates":["2026-11-30","2026-12-01","2026-12-02"],"label":"每天 · 共 3 次"}
+R13 {"hasInterval":true,"unit":"年一次","endButtons":["永不结束","指定日期","指定次数"]}
+R24 {"raw":"plan:t2","alloc":{"date":"2026-11-29","start":"23:45","end":"00:45","endDate":"2026-11-30"},"atY":39,"h":52}
+R24 EVENT {"start":"2026-11-29T23:45","end":"2026-11-30T00:45","crossed":true}
+R25 {"before":120,"after":135,"delta":15,"end":"2026-11-30T01:00","nextDay":["00:00-01:15"],"undone":{"start":"2026-11-29T23:00","end":"2026-11-30T01:00"}}
+R29 {"chips":["11 月 29 日 周日","12 月 2 日 周三"],"segOn":["0:off","1:on"]}
+R29 APPLY {"applied":{"allDay":true,"start":"2026-11-29T00:00","end":"2026-12-02T23:59","endDate":"2026-12-02"},"keepsStart":true,"keepsEnd":true}
+R29 CANCEL {"applied":null}
+R30 {"end":"00:00","chips":["11 月 29 日 · 周日","11 月 30 日 · 周一"]}
+R30 APPLY {"returned":{"date":"2026-11-29","start":"23:00","endDate":"2026-11-30","end":"00:00"},"legal":true}
+R26 SETUP {"blocks":1}
+ERRORS []
