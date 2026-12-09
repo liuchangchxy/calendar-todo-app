@@ -1,0 +1,2 @@
+# 本轮验收日志是交付证据（仓库根 .gitignore 全局忽略 *.log，这里显式放行）
+!results/logs/*.log

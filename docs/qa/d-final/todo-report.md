@@ -1,3 +1,5 @@
+> 历史资料：内容中的旧冻结规则、视觉方向、阶段和执行要求已被替代；现行入口为仓库根目录的 `docs/START_HERE.md`。
+
 # Todo D Final implementation
 
 Changed `lib/ui/widgets/todo/todo_list_tile.dart` and its focused widget tests.

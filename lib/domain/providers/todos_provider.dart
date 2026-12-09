@@ -4,7 +4,9 @@ import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
 import 'package:dayspark/domain/providers/task_allocations_provider.dart';
 import 'package:dayspark/domain/records/record_scope.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/domain/records/writers/todo_writer.dart';
+import 'package:dayspark/domain/records/writers/task_instance_writer.dart';
 import 'package:dayspark/domain/sync/sync_outbox.dart';
 import 'package:dayspark_recurrence/dayspark_recurrence.dart';
 import 'package:dayspark_contracts/dayspark_contracts.dart';
@@ -38,34 +40,34 @@ final pendingTodosProvider = StreamProvider<List<Todo>>((ref) {
 /// Membership is derived from active TaskAllocations using the same validity
 /// rules the Calendar applies, so a canceled or invalidated block releases the
 /// Todo back into this view instead of hiding it forever.
-final unplannedTodosProvider =
-    Provider.autoDispose<AsyncValue<List<Todo>>>((ref) {
-      final pendingAsync = ref.watch(pendingTodosProvider);
-      final allocationsAsync = ref.watch(allActiveTaskAllocationsProvider);
-      if (pendingAsync.isLoading || allocationsAsync.isLoading) {
-        return const AsyncValue.loading();
-      }
-      final error = pendingAsync.error ?? allocationsAsync.error;
-      if (error != null) {
-        return AsyncValue.error(
-          error,
-          pendingAsync.stackTrace ??
-              allocationsAsync.stackTrace ??
-              StackTrace.current,
-        );
-      }
-      final planned = {
-        for (final item
-            in allocationsAsync.valueOrNull ??
-                const <TaskAllocationCalendarItem>[])
-          item.todo.id,
-      };
-      final rows = [
-        for (final todo in pendingAsync.valueOrNull ?? const <Todo>[])
-          if (!planned.contains(todo.id)) todo,
-      ];
-      return AsyncValue.data(rows);
-    });
+final unplannedTodosProvider = Provider.autoDispose<AsyncValue<List<Todo>>>((
+  ref,
+) {
+  final pendingAsync = ref.watch(pendingTodosProvider);
+  final allocationsAsync = ref.watch(allActiveTaskAllocationsProvider);
+  if (pendingAsync.isLoading || allocationsAsync.isLoading) {
+    return const AsyncValue.loading();
+  }
+  final error = pendingAsync.error ?? allocationsAsync.error;
+  if (error != null) {
+    return AsyncValue.error(
+      error,
+      pendingAsync.stackTrace ??
+          allocationsAsync.stackTrace ??
+          StackTrace.current,
+    );
+  }
+  final planned = {
+    for (final item
+        in allocationsAsync.valueOrNull ?? const <TaskAllocationCalendarItem>[])
+      item.todo.id,
+  };
+  final rows = [
+    for (final todo in pendingAsync.valueOrNull ?? const <Todo>[])
+      if (!planned.contains(todo.id)) todo,
+  ];
+  return AsyncValue.data(rows);
+});
 
 final deletedTodosProvider = StreamProvider<List<Todo>>((ref) {
   final db = ref.watch(databaseProvider);
@@ -97,6 +99,7 @@ final createTodoProvider =
         required int priority,
         required String status,
         DateTime? dueDate,
+        bool? dueHasTime,
         DateTime? startDate,
         String? description,
         String? rrule,
@@ -111,6 +114,7 @@ final createTodoProvider =
         required priority,
         required status,
         dueDate,
+        dueHasTime,
         startDate,
         description,
         rrule,
@@ -127,7 +131,14 @@ final createTodoProvider =
               summary: summary,
               priority: Value(priority),
               status: Value(status),
-              dueDate: dueDate != null ? Value(dueDate) : const Value.absent(),
+              // §23: a date-only deadline is stored at midnight so nothing can
+              // read a clock into it; the kind travels beside it.
+              dueDate: dueDate != null
+                  ? Value(dueValueFor(dueDate, withTime: dueHasTime ?? false))
+                  : const Value.absent(),
+              dueHasTime: dueHasTime != null
+                  ? Value(dueHasTime)
+                  : const Value.absent(),
               startDate: startDate != null
                   ? Value(startDate)
                   : const Value.absent(),
@@ -207,20 +218,26 @@ final toggleTodoProvider =
         required int id,
         required bool isCompleted,
         String? occurrenceId,
+        bool undo,
       })
     >((ref) {
       final db = ref.read(databaseProvider);
-      return ({required int id, required bool isCompleted, occurrenceId}) =>
-          RecordScope.run(
-            db,
-            (tx) => TodoWriter.setCompletion(
-              db,
-              tx,
-              id,
-              isCompleted: isCompleted,
-              occurrenceId: occurrenceId,
-            ),
-          );
+      return ({
+        required int id,
+        required bool isCompleted,
+        occurrenceId,
+        bool undo = false,
+      }) => RecordScope.run(
+        db,
+        (tx) => TodoWriter.setCompletion(
+          db,
+          tx,
+          id,
+          isCompleted: isCompleted,
+          occurrenceId: occurrenceId,
+          restoreReleasedAllocations: undo,
+        ),
+      );
     });
 
 final ensureTodoSyncIdentityProvider = Provider<Future<Todo> Function(int)>((
@@ -235,6 +252,33 @@ final ensureTodoSyncIdentityProvider = Provider<Future<Todo> Function(int)>((
     )..where((row) => row.id.equals(todoId))).getSingle();
   });
 });
+
+/// Skips one occurrence of a repeating to-do (or restores it). The series row
+/// itself is untouched.
+final skipTodoInstanceProvider =
+    Provider<
+      Future<void> Function({
+        required int todoId,
+        required String occurrenceId,
+        required bool skipped,
+      })
+    >((ref) {
+      final db = ref.read(databaseProvider);
+      return ({
+        required int todoId,
+        required String occurrenceId,
+        required bool skipped,
+      }) => RecordScope.run(
+        db,
+        (tx) => TaskInstanceWriter.setSkipped(
+          db,
+          tx,
+          todoId: todoId,
+          occurrenceId: occurrenceId,
+          skipped: skipped,
+        ),
+      );
+    });
 
 final deleteTodoProvider = Provider<Future<void> Function(int)>((ref) {
   final db = ref.read(databaseProvider);

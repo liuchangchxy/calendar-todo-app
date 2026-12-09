@@ -1,0 +1,52 @@
+{
+  "app": "DaySpark",
+  "version": "R9.1",
+  "exportedAt": "2026-11-30T10:00",
+  "data": {
+    "todos": [
+      {
+        "id": "t1",
+        "title": "ok",
+        "cal": "personal",
+        "tags": [],
+        "due": {
+          "hasTime": false,
+          "date": null,
+          "time": null
+        },
+        "repeat": null,
+        "allocs": [],
+        "reminders": [],
+        "subtasks": [],
+        "attach": [],
+        "done": false
+      }
+    ],
+    "events": [],
+    "calendars": [
+      {
+        "id": "personal",
+        "name": "个人",
+        "color": "#5F7183",
+        "dcolor": "#9DB6CB"
+      }
+    ],
+    "tags": [],
+    "trash": [
+      {
+        "id": "tr1",
+        "kind": "todo",
+        "at": "2026-11-29",
+        "todo": {
+          "id": "tx",
+          "title": "x",
+          "cal": "personal",
+          "tags": []
+        },
+        "children": "oops"
+      }
+    ],
+    "defaultCal": "personal",
+    "importedUIDs": []
+  }
+}

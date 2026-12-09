@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方向 2 · 日程本</title>
+<style>
+  :root {
+    --paper: #faf7ef;
+    --paper-deep: #f3eee2;
+    --ink: #201d18;
+    --muted: #6d665b;
+    --faint: #938b7d;
+    --rule: #ddd5c6;
+    --rule-soft: #e9e2d5;
+    --accent: #a34a28;
+    --over: #8f3a24;
+    --serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, "Times New Roman", serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+      "Microsoft YaHei", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  .app { display: grid; grid-template-columns: 188px minmax(0, 1fr) 228px; height: 100vh; }
+
+  .spine {
+    border-right: 1px solid var(--rule);
+    padding: 26px 20px 18px;
+    display: flex; flex-direction: column;
+    background: var(--paper);
+  }
+  .spine .eyebrow { color: var(--faint); font-size: 11px; letter-spacing: .14em; }
+  .spine .daynum { font-family: var(--serif); font-size: 76px; line-height: .95; margin: 10px 0 2px; letter-spacing: -.04em; }
+  .spine .month { font-family: var(--serif); font-size: 15px; color: var(--muted); }
+  .spine .weekday { margin-top: 2px; color: var(--muted); font-size: 12px; }
+  .spine nav { margin-top: 30px; display: flex; flex-direction: column; gap: 1px; }
+  .spine nav a {
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding: 7px 0;
+    color: var(--muted); text-decoration: none;
+    border-bottom: 1px solid var(--rule-soft);
+    font-size: 13px;
+  }
+  .spine nav a.is-on { color: var(--ink); font-weight: 600; }
+  .spine nav a span { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .spine .foot { margin-top: auto; color: var(--faint); font-size: 11px; line-height: 1.7; }
+  .spine .foot b { display: block; color: var(--muted); font-weight: 600; }
+
+  .main { min-width: 0; overflow: auto; padding: 26px 30px 0 34px; }
+  .masthead { display: flex; align-items: flex-end; gap: 14px; padding-bottom: 14px; border-bottom: 2px solid var(--ink); }
+  .masthead h1 { margin: 0; font-family: var(--serif); font-size: 30px; font-weight: 500; letter-spacing: -.01em; }
+  .masthead .sub { color: var(--muted); font-size: 12px; padding-bottom: 4px; }
+  .masthead .counts { margin-left: auto; color: var(--faint); font-size: 11px; padding-bottom: 4px; font-variant-numeric: tabular-nums; }
+
+  .section { margin-top: 20px; }
+  .section-head {
+    display: flex; align-items: baseline; gap: 10px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .section-head h2 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 13px; font-weight: 600; letter-spacing: .12em;
+  }
+  .section-head .n { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .section-head .rule { flex: 1; }
+
+  .line {
+    display: grid;
+    grid-template-columns: 62px minmax(0, 1fr) 54px;
+    gap: 12px;
+    align-items: baseline;
+    padding: 11px 0 10px;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  .line .t {
+    color: var(--muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .02em;
+  }
+  .line .t b { display: block; color: var(--ink); font-weight: 600; font-size: 12px; }
+  .line .body { min-width: 0; }
+  .line .title { font-size: 14px; line-height: 1.35; }
+  .line .title .place { color: var(--faint); font-size: 12px; }
+  .line .meta { margin-top: 2px; color: var(--faint); font-size: 11px; }
+  .line .meta .cat { color: var(--muted); }
+  .line .tail { text-align: right; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .line.is-live { background: linear-gradient(90deg, rgba(163, 74, 40, .07), rgba(163, 74, 40, 0)); }
+  .line.is-live .t b { color: var(--accent); }
+  .line.is-live .tail { color: var(--accent); font-weight: 600; }
+  .line.is-over .title { color: var(--over); }
+  .line.is-over .tail { color: var(--over); }
+  .line .check {
+    display: inline-block; width: 11px; height: 11px;
+    margin-right: 6px;
+    border: 1px solid var(--rule); border-radius: 1px;
+    vertical-align: -1px;
+  }
+  .empty { padding: 14px 0; color: var(--faint); font-size: 12px; }
+
+  .margin-col { border-left: 1px solid var(--rule); padding: 26px 18px; overflow: auto; background: var(--paper-deep); }
+  .margin-col h3 {
+    margin: 0 0 8px;
+    font-family: var(--serif); font-size: 12px; font-weight: 600; letter-spacing: .12em;
+    color: var(--muted);
+  }
+  .note {
+    padding: 9px 0;
+    border-bottom: 1px solid var(--rule-soft);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .note .n-meta { display: block; margin-top: 2px; color: var(--faint); font-size: 11px; }
+  .note.is-done { color: var(--faint); text-decoration: line-through; }
+  .margin-col .quote {
+    margin-top: 22px;
+    padding-top: 14px;
+    border-top: 1px solid var(--rule);
+    font-family: var(--serif);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.8;
+  }
+
+  .capture { display: none; }
+
+  @media (max-width: 760px) {
+    body { overflow: auto; }
+    .app { display: block; height: auto; min-height: 100vh; }
+    .spine {
+      border-right: 0; border-bottom: 1px solid var(--rule);
+      padding: 18px 20px 14px;
+      display: grid; grid-template-columns: auto 1fr; column-gap: 16px; align-items: end;
+    }
+    .spine .eyebrow { grid-column: 2; }
+    .spine .daynum { grid-row: 2 / span 2; margin: 0; font-size: 62px; }
+    .spine .month { grid-column: 2; }
+    .spine .weekday { grid-column: 2; }
+    .spine nav, .spine .foot { display: none; }
+    .main { overflow: visible; padding: 18px 20px 0; }
+    .masthead { display: none; }
+    .masthead h1 { font-size: 24px; }
+    .margin-col { display: none; }
+    .section { margin-top: 16px; }
+    .line { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 10px; padding: 12px 0; }
+    .line .title { font-size: 15px; }
+    .line .tail { font-size: 11px; }
+    .capture {
+      position: sticky; bottom: 0; z-index: 10;
+      display: flex; align-items: center; gap: 8px;
+      height: 54px; padding: 0 16px;
+      background: var(--paper);
+      border-top: 1px solid var(--rule);
+    }
+    .capture-btn {
+      flex: 1; height: 36px;
+      color: var(--muted); text-align: left;
+      background: transparent; border: 1px solid var(--rule); border-radius: 2px;
+      font: inherit; padding: 0 12px;
+    }
+    .capture-add { width: 36px; height: 36px; border: 0; border-radius: 2px; background: var(--ink); color: var(--paper); font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="spine">
+    <div class="eyebrow">DAYSPARK</div>
+    <div class="daynum">15</div>
+    <div class="month">十一月</div>
+    <div class="weekday">周日</div>
+    <nav>
+      <a href="#today" class="is-on">今天 <span id="n-today">0</span></a>
+      <a href="#todo">待办 <span id="n-todo">0</span></a>
+      <a href="#calendar">日历 <span>—</span></a>
+    </nav>
+    <div class="foot">
+      <b>灵光</b>
+      本机 · 11月15日 15:00
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="masthead">
+      <h1>今天</h1>
+      <span class="sub">11月15日 · 周日</span>
+      <span class="counts" id="counts"></span>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h2>现在</h2><span class="n" id="n-now"></span><span class="rule"></span></div>
+      <div id="sec-now"></div>
+    </div>
+    <div class="section">
+      <div class="section-head"><h2>接下来</h2><span class="n" id="n-next"></span><span class="rule"></span></div>
+      <div id="sec-next"></div>
+    </div>
+    <div class="section">
+      <div class="section-head"><h2>今天截止</h2><span class="n" id="n-due"></span><span class="rule"></span></div>
+      <div id="sec-due"></div>
+    </div>
+    <div class="section">
+      <div class="section-head"><h2>已逾期</h2><span class="n" id="n-over"></span><span class="rule"></span></div>
+      <div id="sec-over"></div>
+    </div>
+  </main>
+
+  <aside class="margin-col">
+    <h3>未安排</h3>
+    <div id="margin-uns"></div>
+    <h3 style="margin-top:26px">已完成</h3>
+    <div id="margin-done"></div>
+    <div class="quote">把今天写下来，<br>再决定先做哪一件。</div>
+  </aside>
+
+  <div class="capture">
+    <button class="capture-btn" type="button">写下一件事…</button>
+    <button class="capture-add" type="button" aria-label="新建">+</button>
+  </div>
+</div>
+
+<script src="../data.js"></script>
+<script>
+(function () {
+  'use strict';
+  var DS = window.DS;
+  function minutes(s) { var p = s.split(':'); return +p[0] * 60 + +p[1]; }
+  function el(t, c, x) { var n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; }
+  var now = DS.now.minutes;
+
+  var live = DS.events.filter(function (e) { return minutes(e.start) <= now && minutes(e.end) > now; });
+  var next = DS.events.filter(function (e) { return minutes(e.start) > now; });
+  var dueToday = DS.todos.filter(function (t) { return t.status === 'today'; });
+  var overdue = DS.todos.filter(function (t) { return t.status === 'overdue' && !t.done; });
+  var unscheduled = DS.todos.filter(function (t) { return !t.due && !t.done; });
+  var done = DS.todos.filter(function (t) { return t.done; });
+
+  function catName(c) { return DS.categories[c] ? DS.categories[c].label : ''; }
+
+  function eventLine(e, isLive) {
+    var line = el('div', 'line' + (isLive ? ' is-live' : ''));
+    var t = el('div', 't');
+    t.appendChild(el('b', '', e.start));
+    t.appendChild(document.createTextNode(e.end));
+    line.appendChild(t);
+    var body = el('div', 'body');
+    var title = el('div', 'title');
+    title.appendChild(document.createTextNode(e.title));
+    if (e.place) title.appendChild(el('span', 'place', '，' + e.place));
+    body.appendChild(title);
+    var meta = el('div', 'meta');
+    meta.appendChild(el('span', 'cat', catName(e.cat)));
+    if (isLive) meta.appendChild(document.createTextNode(' · 进行中'));
+    body.appendChild(meta);
+    line.appendChild(body);
+    line.appendChild(el('div', 'tail', isLive ? '现在' : (minutes(e.end) - minutes(e.start)) + ' 分'));
+    return line;
+  }
+
+  function todoLine(t) {
+    var line = el('div', 'line' + (t.status === 'overdue' ? ' is-over' : ''));
+    var time = el('div', 't');
+    time.appendChild(el('b', '', t.dueShort || '—'));
+    time.appendChild(document.createTextNode(t.status === 'overdue' ? '逾期' : '截止'));
+    line.appendChild(time);
+    var body = el('div', 'body');
+    var title = el('div', 'title');
+    title.appendChild(el('span', 'check'));
+    title.appendChild(document.createTextNode(t.title));
+    body.appendChild(title);
+    var meta = el('div', 'meta');
+    meta.appendChild(el('span', 'cat', catName(t.cat)));
+    body.appendChild(meta);
+    line.appendChild(body);
+    line.appendChild(el('div', 'tail', t.status === 'overdue' ? '已过期' : '今天'));
+    return line;
+  }
+
+  function mount(id, rows, emptyText) {
+    var box = document.getElementById(id);
+    if (!rows.length) box.appendChild(el('div', 'empty', emptyText));
+    else rows.forEach(function (r) { box.appendChild(r); });
+  }
+
+  mount('sec-now', live.map(function (e) { return eventLine(e, true); }), '此刻没有安排。');
+  mount('sec-next', next.map(function (e) { return eventLine(e, false); }), '今天没有更多事件。');
+  mount('sec-due', dueToday.map(todoLine), '今天没有截止任务。');
+  mount('sec-over', overdue.map(todoLine), '没有逾期。');
+
+  document.getElementById('n-now').textContent = String(live.length);
+  document.getElementById('n-next').textContent = String(next.length);
+  document.getElementById('n-due').textContent = String(dueToday.length);
+  document.getElementById('n-over').textContent = String(overdue.length);
+  document.getElementById('n-today').textContent = String(live.length + next.length + dueToday.length + overdue.length);
+  document.getElementById('n-todo').textContent = String(DS.todos.filter(function (t) { return !t.done; }).length);
+  document.getElementById('counts').textContent = DS.events.length + ' 个事件 · ' + dueToday.length + ' 件今天截止 · ' + overdue.length + ' 件逾期';
+
+  var unsBox = document.getElementById('margin-uns');
+  unscheduled.forEach(function (t) {
+    var n = el('div', 'note');
+    n.appendChild(document.createTextNode(t.title));
+    n.appendChild(el('span', 'n-meta', catName(t.cat)));
+    unsBox.appendChild(n);
+  });
+  var doneBox = document.getElementById('margin-done');
+  done.forEach(function (t) {
+    var n = el('div', 'note is-done');
+    n.appendChild(document.createTextNode(t.title));
+    doneBox.appendChild(n);
+  });
+
+  window.__READY__ = true;
+})();
+</script>
+</body>
+</html>

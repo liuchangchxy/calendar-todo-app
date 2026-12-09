@@ -1,0 +1,17 @@
+FAIL U181 系列级行不显示整体完成态，动作是选择实例 {"row":true,"done":true,"label":"取消完成 R9U181","checked":true}
+PASS U181 点击系列行打开实例选择器，不直接标记系列完成 {"picker":true,"text":"完成哪一次？完成与取消完成按实例记录；已完成的过去实例也可以在这里取消。第 1/"}
+PASS U181 今天截止的具体实例仍直接完成/切换，不弹选择器 {"done":true,"picker":false}
+FAIL U179 完成昨天的遗漏实例后，今天的截止页仍显示今天未完成实例 {"completedY":true,"todayRow":false,"todayDone":null,"yPinned":true,"y":"2026-11-29","today":"2026-11-30"}
+FAIL U180 全部列表同一系列只有一行，今天实例状态正确 {"err":"today row missing"}
+PASS U179 手机同步：昨天的原位完成不替换今天实例 {"completedY":true,"todayRow":true,"todayDone":false,"yPinned":false}
+FAIL U161 审核卡使用公共选择器入口，不再用固定下拉覆盖选择 {"card":true,"far":true,"selectGone":false}
+PASS U161 点「选择日期」进入公共实例选择器 {"picker":true,"jump":true}
+FAIL U161 选中 730 天外实例后返回审核卡并保留该实例 {"back":true,"showsFar":true,"selectGone":false}
+FAIL U161 应用后 Allocation.occDate 精确等于远期实例并落盘 {"far":"2029-02-07","occ":"2026-11-30","disk":"2026-11-30","allocs":1}
+FAIL U161 取消选择器后恢复原审核卡与未提交字段，且不写入 {"back":false,"alloc":null,"allocs":1}
+SCRIPT ERROR Error: TypeError: Cannot read properties of null (reading 'querySelector')
+    at <anonymous>:3:22
+    at <anonymous>:6:5
+    at Object.eval (/private/tmp/r99-base/design/opendesign/v1-r9.1-2026-11-29/acceptance/cdp.js:37:163)
+    at async run (/private/tmp/r99-base/design/opendesign/v1-r9.1-2026-11-29/acceptance/runR9.js:237:17)
+    at async main (/private/tmp/r99-base/design/opendesign/v1-r9.1-2026-11-29/acceptance/cdp.js:54:9)

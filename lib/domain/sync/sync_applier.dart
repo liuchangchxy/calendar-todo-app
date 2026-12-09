@@ -43,11 +43,113 @@ class SyncApplier {
         RecordType.tag => await _applyTag(record, tx),
         RecordType.tagAssociation => await _applyTagAssociation(record, tx),
         RecordType.attachment => await _applyAttachment(record, tx),
+        RecordType.calendar => await _applyCalendar(record, tx),
       };
     } on FormatException catch (e) {
       debugPrint('sync applier: skip ${record.id}: $e');
       return false;
     }
+  }
+
+  /// §23: calendars are an entity. Applying one creates the same calendar on
+  /// this device — name, colour, time zone and the Default flag — instead of
+  /// leaving a placeholder row that the first arriving event silently adopts.
+  Future<bool> _applyCalendar(SyncRecord record, RecordScope tx) async {
+    final existing = await (db.select(
+      db.calendars,
+    )..where((t) => t.syncId.equals(record.id))).getSingleOrNull();
+
+    if (record.deleted) {
+      if (existing == null) return false;
+      await _dropCalendar(existing.id);
+      return true;
+    }
+
+    final payload = record.payload;
+    final name = requireString(payload, 'name');
+    final isDefault = optionalBool(payload['isDefault']) ?? false;
+
+    // A device that created this calendar before calendars synced has a row
+    // with no identity. Adopting it (same name, still unlinked) keeps its
+    // events instead of forking a second calendar with the same name.
+    final target =
+        existing ??
+        await (db.select(db.calendars)
+              ..where((t) => t.name.equals(name) & t.syncId.isNull()))
+            .getSingleOrNull();
+
+    if (isDefault && (target == null || !target.isDefault)) {
+      // Exactly one Default Calendar: moving the flag is one decision, so it
+      // cannot leave two defaults behind on a device that already had one.
+      await (db.update(db.calendars)..where((t) => t.isDefault.equals(true)))
+          .write(const CalendarsCompanion(isDefault: Value(false)));
+    }
+
+    final companion = CalendarsCompanion(
+      name: Value(name),
+      color: Value(optionalString(payload['color']) ?? '#2563EB'),
+      timezone: Value(optionalString(payload['timezone']) ?? 'UTC'),
+      isDefault: Value(isDefault),
+      isActive: Value(optionalBool(payload['isActive']) ?? true),
+      sortOrder: Value(optionalInt(payload['sortOrder']) ?? 0),
+      syncId: Value(record.id),
+      serverRev: Value(record.rev),
+    );
+
+    if (target == null) {
+      await db.into(db.calendars).insert(companion);
+    } else {
+      await (db.update(
+        db.calendars,
+      )..where((t) => t.id.equals(target.id))).write(companion);
+    }
+    await _repairDefaultCalendar();
+    return true;
+  }
+
+  /// Removes a calendar that another device deleted. Any row still pointing at
+  /// it moves to the Default Calendar first: the origin re-homed its own
+  /// contents, and a straggler here must not be deleted by a foreign-key
+  /// cascade just because its move has not arrived yet.
+  Future<void> _dropCalendar(int id) async {
+    final fallback =
+        await (db.select(db.calendars)
+              ..where((t) => t.id.equals(id).not() & t.isDefault.equals(true))
+              ..limit(1))
+            .getSingleOrNull();
+    final target =
+        fallback ??
+        await (db.select(db.calendars)
+              ..where((t) => t.id.equals(id).not())
+              ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])
+              ..limit(1))
+            .getSingleOrNull();
+    if (target != null) {
+      await (db.update(db.events)..where((t) => t.calendarId.equals(id))).write(
+        EventsCompanion(calendarId: Value(target.id)),
+      );
+      await (db.update(db.todos)..where((t) => t.calendarId.equals(id))).write(
+        TodosCompanion(calendarId: Value(target.id)),
+      );
+    } else {
+      // Last calendar on the device: nothing to re-home onto. Keep the row
+      // rather than cascade its contents away; the next pull will bring the
+      // replacement calendar.
+      return;
+    }
+    await (db.delete(db.calendars)..where((t) => t.id.equals(id))).go();
+    await _repairDefaultCalendar();
+  }
+
+  /// The product assumes one Default Calendar exists at all times. A remote
+  /// delete or a remote promotion can leave zero; pick the lowest sort order
+  /// so "where does a new object go?" always has an answer.
+  Future<void> _repairDefaultCalendar() async {
+    final rows = await (db.select(db.calendars)).get();
+    if (rows.isEmpty || rows.any((row) => row.isDefault)) return;
+    rows.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    await (db.update(db.calendars)..where((t) => t.id.equals(rows.first.id)))
+        .write(const CalendarsCompanion(isDefault: Value(true)));
   }
 
   Future<bool> _applyEvent(SyncRecord record, RecordScope tx) async {
@@ -103,6 +205,7 @@ class SyncApplier {
       data: companion,
       previousReference: existing?.startDt,
     );
+    await _relinkReminders('event', record.id);
     return true;
   }
 
@@ -170,12 +273,18 @@ class SyncApplier {
       ),
       summary: Value(requireString(payload, 'summary')),
       dueDate: Value(parseIso(payload['dueDate'])),
+      // Absent on payloads written before this column existed: null means
+      // unknown, and the readers fall back to the legacy midnight rule.
+      dueHasTime: Value(payload['dueHasTime'] as bool?),
       startDate: Value(parseIso(payload['startDate'])),
       priority: Value(optionalInt(payload['priority']) ?? 0),
       status: Value(optionalString(payload['status']) ?? 'NEEDS-ACTION'),
       description: Value(optionalString(payload['description'])),
       rrule: Value(optionalString(payload['rrule'])),
       completedAt: Value(parseIso(payload['completedAt'])),
+      completionReversibleUntil: Value(
+        parseIso(payload['completionReversibleUntil']),
+      ),
       percentComplete: Value(optionalInt(payload['percentComplete']) ?? 0),
       deletedAt: Value(parseIso(payload['deletedAt'])),
       createdAt: Value(parseIso(payload['createdAt']) ?? DateTime.now()),
@@ -203,6 +312,7 @@ class SyncApplier {
     await (db.update(db.taskInstanceStates)
           ..where((row) => row.todoSyncId.equals(record.id)))
         .write(TaskInstanceStatesCompanion(todoId: Value(appliedTodo?.id)));
+    await _relinkReminders('todo', record.id);
     return true;
   }
 
@@ -315,6 +425,53 @@ class SyncApplier {
     return true;
   }
 
+  /// A reminder can be pulled before the todo/event it belongs to. It is
+  /// stored with `parentId = 0` and its sync identity; when the parent finally
+  /// lands, bind it and reproject from the rule so the reminder is not silently
+  /// dropped by the planner (which looks parents up by local id).
+  Future<void> _relinkReminders(String parentType, String parentSyncId) async {
+    if (parentSyncId.isEmpty) return;
+    final int parentId;
+    final DateTime? reference;
+    if (parentType == 'event') {
+      final event = await (db.select(
+        db.events,
+      )..where((row) => row.syncId.equals(parentSyncId))).getSingleOrNull();
+      if (event == null) return;
+      parentId = event.id;
+      reference = event.startDt;
+    } else {
+      final todo = await (db.select(
+        db.todos,
+      )..where((row) => row.syncId.equals(parentSyncId))).getSingleOrNull();
+      if (todo == null) return;
+      parentId = todo.id;
+      reference = todo.dueDate;
+    }
+
+    final rows =
+        await (db.select(db.reminders)..where(
+              (row) =>
+                  row.parentSyncId.equals(parentSyncId) &
+                  row.parentId.equals(parentId).not(),
+            ))
+            .get();
+    for (final row in rows) {
+      final offset =
+          row.offsetSeconds ?? reference?.difference(row.triggerTime).inSeconds;
+      final projected = offset != null && reference != null
+          ? reference.subtract(Duration(seconds: offset))
+          : row.triggerTime;
+      await (db.update(db.reminders)..where((r) => r.id.equals(row.id))).write(
+        RemindersCompanion(
+          parentId: Value(parentId),
+          offsetSeconds: Value(offset),
+          triggerTime: Value(projected),
+        ),
+      );
+    }
+  }
+
   Future<bool> _applyReminder(SyncRecord record, RecordScope tx) async {
     final existing = await (db.select(
       db.reminders,
@@ -338,26 +495,56 @@ class SyncApplier {
     final parentSyncId = optionalString(payload['parentSyncId']);
     final triggerTime = requireDateTime(payload, 'triggerTime');
     final isTriggered = optionalBool(payload['isTriggered']) ?? false;
+    final rawOffset = payload['offsetSeconds'];
+    var offsetSeconds = rawOffset is int ? rawOffset : null;
 
     var parentId = 0;
+    DateTime? parentReference;
     if (parentSyncId != null && parentSyncId.isNotEmpty) {
       if (parentType == 'event') {
         final ev = await (db.select(
           db.events,
         )..where((e) => e.syncId.equals(parentSyncId))).getSingleOrNull();
-        if (ev != null) parentId = ev.id;
+        if (ev != null) {
+          parentId = ev.id;
+          parentReference = ev.startDt;
+        }
       } else {
         final td = await (db.select(
           db.todos,
         )..where((t) => t.syncId.equals(parentSyncId))).getSingleOrNull();
-        if (td != null) parentId = td.id;
+        if (td != null) {
+          parentId = td.id;
+          parentReference = td.dueDate;
+        }
       }
     }
+    // A peer running the new model sends the rule. Older payloads fall back to
+    // the row's existing rule when the instant did not change, otherwise to
+    // the current parent pair.
+    if (offsetSeconds == null) {
+      final unchangedInstant =
+          existing != null &&
+          existing.triggerTime.isAtSameMomentAs(triggerTime);
+      offsetSeconds = unchangedInstant
+          ? existing.offsetSeconds
+          : parentReference?.difference(triggerTime).inSeconds;
+    }
+
+    // The row stores the projection of the rule onto the parent's current
+    // reference, not the sender's instant. Using the sender's instant made the
+    // result depend on whether this device had already applied the parent's
+    // new reference (reminder-before-parent and parent-before-reminder
+    // diverged, and a later pull re-created an already-moved time).
+    final projectedTrigger = offsetSeconds != null && parentReference != null
+        ? parentReference.subtract(Duration(seconds: offsetSeconds))
+        : triggerTime;
 
     final companion = RemindersCompanion(
       parentType: Value(parentType),
       parentId: Value(parentId),
-      triggerTime: Value(triggerTime),
+      triggerTime: Value(projectedTrigger),
+      offsetSeconds: Value(offsetSeconds),
       isTriggered: Value(isTriggered),
       syncId: Value(record.id),
       parentSyncId: Value(parentSyncId),
@@ -368,7 +555,8 @@ class SyncApplier {
         existing == null ||
         existing.parentType != parentType ||
         existing.parentId != parentId ||
-        !existing.triggerTime.isAtSameMomentAs(triggerTime) ||
+        !existing.triggerTime.isAtSameMomentAs(projectedTrigger) ||
+        existing.offsetSeconds != offsetSeconds ||
         existing.isTriggered != isTriggered;
     final int reminderId;
     if (existing == null) {

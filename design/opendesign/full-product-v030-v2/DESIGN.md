@@ -1,3 +1,5 @@
+> 历史资料：内容中的旧冻结规则、视觉方向、阶段和执行要求已被替代；现行入口为仓库根目录的 `docs/START_HERE.md`。
+
 # DaySpark 设计系统 v030-v2
 
 **配套实现：** `assets/tokens.css`、`assets/icons.js`、`assets/store.js`

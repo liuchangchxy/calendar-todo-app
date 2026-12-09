@@ -365,6 +365,18 @@ abstract class AppLocalizations {
   /// **'Calendar'**
   String get calendar;
 
+  /// No description provided for @calendarsShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Calendars shown'**
+  String get calendarsShown;
+
+  /// No description provided for @allCalendarsShown.
+  ///
+  /// In en, this message translates to:
+  /// **'All calendars'**
+  String get allCalendarsShown;
+
   /// No description provided for @todos.
   ///
   /// In en, this message translates to:
@@ -575,6 +587,12 @@ abstract class AppLocalizations {
   /// **'Tags'**
   String get tags;
 
+  /// No description provided for @tagRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed tag “{name}”'**
+  String tagRemoved(String name);
+
   /// No description provided for @manageTags.
   ///
   /// In en, this message translates to:
@@ -604,6 +622,126 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No tags yet'**
   String get noTags;
+
+  /// No description provided for @recurringOccurrenceSeriesNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'You are viewing one occurrence. Completion and scheduling apply to this one only; title, deadline, calendar, priority, tags, notes, reminders and repeat belong to the series.'**
+  String get recurringOccurrenceSeriesNotice;
+
+  /// No description provided for @recurringOccurrenceScopeShort.
+  ///
+  /// In en, this message translates to:
+  /// **'This occurrence'**
+  String get recurringOccurrenceScopeShort;
+
+  /// No description provided for @recurringEventOccurrenceNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'This occurrence is read-only. Switch to the series to change its title, time, calendar, tags or reminders.'**
+  String get recurringEventOccurrenceNotice;
+
+  /// No description provided for @dayView.
+  ///
+  /// In en, this message translates to:
+  /// **'Day view'**
+  String get dayView;
+
+  /// No description provided for @agendaEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing planned for this day. Clicking a date only updates this summary; open Day view or double-click a cell for the time grid.'**
+  String get agendaEmptyHint;
+
+  /// No description provided for @plannedExecution.
+  ///
+  /// In en, this message translates to:
+  /// **'Planned'**
+  String get plannedExecution;
+
+  /// No description provided for @dueMarkerMeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Deadline · does not occupy the timeline'**
+  String get dueMarkerMeta;
+
+  /// No description provided for @planningTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan'**
+  String get planningTitle;
+
+  /// No description provided for @planningEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Everything is scheduled'**
+  String get planningEmptyTitle;
+
+  /// No description provided for @planningEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Unscheduled tasks land here; drag one onto a time slot.'**
+  String get planningEmptyHint;
+
+  /// No description provided for @planningOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Show planning'**
+  String get planningOpen;
+
+  /// No description provided for @modeAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get modeAll;
+
+  /// No description provided for @modeDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Due'**
+  String get modeDue;
+
+  /// No description provided for @addTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Add tag'**
+  String get addTag;
+
+  /// No description provided for @editTags.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get editTags;
+
+  /// No description provided for @noTagsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No tags yet'**
+  String get noTagsYet;
+
+  /// No description provided for @eventSeriesAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit series'**
+  String get eventSeriesAction;
+
+  /// No description provided for @openInCalendar.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in calendar'**
+  String get openInCalendar;
+
+  /// No description provided for @recurringOccurrenceScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes here apply to this occurrence only. Switch to the series for the rest.'**
+  String get recurringOccurrenceScope;
+
+  /// No description provided for @recurringViewSeries.
+  ///
+  /// In en, this message translates to:
+  /// **'View series'**
+  String get recurringViewSeries;
 
   /// No description provided for @notConfigured.
   ///
@@ -653,6 +791,12 @@ abstract class AppLocalizations {
   /// **'Model'**
   String get model;
 
+  /// No description provided for @manualModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual model'**
+  String get manualModel;
+
   /// No description provided for @aiHint.
   ///
   /// In en, this message translates to:
@@ -680,7 +824,7 @@ abstract class AppLocalizations {
   /// No description provided for @notifications.
   ///
   /// In en, this message translates to:
-  /// **'Notifications & reminders'**
+  /// **'Notifications'**
   String get notifications;
 
   /// No description provided for @appearance.
@@ -920,8 +1064,50 @@ abstract class AppLocalizations {
   /// No description provided for @meLabel.
   ///
   /// In en, this message translates to:
-  /// **'Me'**
+  /// **'Account'**
   String get meLabel;
+
+  /// No description provided for @aiShort.
+  ///
+  /// In en, this message translates to:
+  /// **'AI'**
+  String get aiShort;
+
+  /// No description provided for @aiSetup.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up AI'**
+  String get aiSetup;
+
+  /// No description provided for @accentLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Accent'**
+  String get accentLabel;
+
+  /// No description provided for @defaultCalendarLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Default Calendar'**
+  String get defaultCalendarLabel;
+
+  /// No description provided for @completedTodosLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed todos'**
+  String get completedTodosLabel;
+
+  /// No description provided for @shown.
+  ///
+  /// In en, this message translates to:
+  /// **'Shown'**
+  String get shown;
+
+  /// No description provided for @hidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden'**
+  String get hidden;
 
   /// No description provided for @todayEventsHeader.
   ///
@@ -1088,7 +1274,7 @@ abstract class AppLocalizations {
   /// No description provided for @fullBackup.
   ///
   /// In en, this message translates to:
-  /// **'DaySpark full backup'**
+  /// **'DaySpark backup'**
   String get fullBackup;
 
   /// No description provided for @fullBackupDesc.
@@ -1103,16 +1289,94 @@ abstract class AppLocalizations {
   /// **'Restore'**
   String get restore;
 
+  /// No description provided for @dataTaskImportDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Bring events and tasks in from another calendar app.'**
+  String get dataTaskImportDesc;
+
+  /// No description provided for @dataTaskExportDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Write every calendar to one .ics file for other apps.'**
+  String get dataTaskExportDesc;
+
+  /// No description provided for @dataTaskBackupDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'One file with all data and attachment files, for migration or safekeeping.'**
+  String get dataTaskBackupDesc;
+
+  /// No description provided for @dataTaskRestoreDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Validate a DaySpark backup, review its summary, then restore it here.'**
+  String get dataTaskRestoreDesc;
+
+  /// No description provided for @restoreBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore DaySpark backup'**
+  String get restoreBackup;
+
+  /// No description provided for @restoreInvalidFile.
+  ///
+  /// In en, this message translates to:
+  /// **'That file isn\'t a valid DaySpark backup'**
+  String get restoreInvalidFile;
+
+  /// No description provided for @backupExportedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Exported {date}'**
+  String backupExportedAt(String date);
+
+  /// No description provided for @restoreOlderPackageNote.
+  ///
+  /// In en, this message translates to:
+  /// **'This package predates planning and occurrence state: its scheduled blocks and per-occurrence completions will not be restored.'**
+  String get restoreOlderPackageNote;
+
+  /// No description provided for @duplicates.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicates'**
+  String get duplicates;
+
+  /// No description provided for @failedRows.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get failedRows;
+
+  /// No description provided for @importDuplicatesNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicates already on this device are skipped, not imported twice.'**
+  String get importDuplicatesNote;
+
+  /// No description provided for @importedRows.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported'**
+  String get importedRows;
+
+  /// No description provided for @recurringInstances.
+  ///
+  /// In en, this message translates to:
+  /// **'Recurring instances'**
+  String get recurringInstances;
+
   /// No description provided for @backupRestored.
   ///
   /// In en, this message translates to:
-  /// **'Backup merged'**
+  /// **'Backup restored'**
   String get backupRestored;
 
   /// No description provided for @restoreFailed.
   ///
   /// In en, this message translates to:
-  /// **'Merge failed'**
+  /// **'Restore failed'**
   String get restoreFailed;
 
   /// No description provided for @import.
@@ -1202,7 +1466,7 @@ abstract class AppLocalizations {
   /// No description provided for @aiNotConfiguredHint.
   ///
   /// In en, this message translates to:
-  /// **'AI not configured. Go to Settings > AI.'**
+  /// **'AI is off. Turn it on and add your own API key.'**
   String get aiNotConfiguredHint;
 
   /// No description provided for @aiError.
@@ -1259,6 +1523,30 @@ abstract class AppLocalizations {
   /// **'Suggested Time Slots'**
   String get suggestedTimeSlots;
 
+  /// No description provided for @setAsDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Set as due'**
+  String get setAsDue;
+
+  /// No description provided for @scheduleTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule time'**
+  String get scheduleTime;
+
+  /// No description provided for @setAsEventTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Set as event time'**
+  String get setAsEventTime;
+
+  /// No description provided for @ignoreSuggestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Ignore'**
+  String get ignoreSuggestion;
+
   /// No description provided for @timeSlotConflict.
   ///
   /// In en, this message translates to:
@@ -1313,6 +1601,24 @@ abstract class AppLocalizations {
   /// **'Couldn\'t do that'**
   String get failedAction;
 
+  /// No description provided for @modify.
+  ///
+  /// In en, this message translates to:
+  /// **'Modify'**
+  String get modify;
+
+  /// No description provided for @apply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply'**
+  String get apply;
+
+  /// No description provided for @aiProposalInheritedCalendar.
+  ///
+  /// In en, this message translates to:
+  /// **'Calendar inherited from Default Calendar. Tap to change.'**
+  String get aiProposalInheritedCalendar;
+
   /// No description provided for @noAttachments.
   ///
   /// In en, this message translates to:
@@ -1342,6 +1648,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Next week'**
   String get nextWeek;
+
+  /// No description provided for @thisWeekend.
+  ///
+  /// In en, this message translates to:
+  /// **'This weekend'**
+  String get thisWeekend;
+
+  /// No description provided for @nextDaySuffix.
+  ///
+  /// In en, this message translates to:
+  /// **'Next day'**
+  String get nextDaySuffix;
+
+  /// No description provided for @existingThatDay.
+  ///
+  /// In en, this message translates to:
+  /// **'Already that day'**
+  String get existingThatDay;
+
+  /// No description provided for @timeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Time'**
+  String get timeLabel;
 
   /// No description provided for @custom.
   ///
@@ -1480,6 +1810,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{month}/{day}'**
   String dateLabel(int month, int day);
+
+  /// No description provided for @pageDateSpaced.
+  ///
+  /// In en, this message translates to:
+  /// **'{month}/{day}'**
+  String pageDateSpaced(String month, String day);
 
   /// No description provided for @openUpdatePage.
   ///
@@ -1931,6 +2267,30 @@ abstract class AppLocalizations {
   /// **'Reminders'**
   String get reminders;
 
+  /// No description provided for @reminderBeforeMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} min before'**
+  String reminderBeforeMinutes(int count);
+
+  /// No description provided for @reminderBeforeHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} hr before'**
+  String reminderBeforeHours(int count);
+
+  /// No description provided for @reminderBeforeDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} day before'**
+  String reminderBeforeDays(int count);
+
+  /// No description provided for @reminderRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminder removed'**
+  String get reminderRemoved;
+
   /// No description provided for @addReminder.
   ///
   /// In en, this message translates to:
@@ -2176,6 +2536,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sync error'**
   String get syncPhaseError;
+
+  /// No description provided for @signInAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in again'**
+  String get signInAgain;
+
+  /// No description provided for @reauthBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your changes are saved on this device. Sign in again to keep syncing.'**
+  String get reauthBody;
+
+  /// No description provided for @synced.
+  ///
+  /// In en, this message translates to:
+  /// **'Synced'**
+  String get synced;
+
+  /// No description provided for @accountSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in'**
+  String get accountSignedIn;
+
+  /// No description provided for @syncStatusLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync status'**
+  String get syncStatusLabel;
+
+  /// No description provided for @offlineShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get offlineShort;
+
+  /// No description provided for @syncOfflinePending.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline — changes saved locally'**
+  String get syncOfflinePending;
+
+  /// No description provided for @syncActionRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Action required — sign in again'**
+  String get syncActionRequired;
+
+  /// No description provided for @syncActionRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Action required'**
+  String get syncActionRejected;
+
+  /// No description provided for @lastSyncLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Last Sync'**
+  String get lastSyncLabel;
+
+  /// No description provided for @neverSynced.
+  ///
+  /// In en, this message translates to:
+  /// **'Never'**
+  String get neverSynced;
 
   /// No description provided for @lastSync.
   ///
@@ -2426,13 +2852,13 @@ abstract class AppLocalizations {
   /// Find events and todos by title or notes.
   ///
   /// In en, this message translates to:
-  /// **'Find events and tasks by title or notes.'**
+  /// **'Find events and tasks by title, notes, location, tag or calendar.'**
   String get searchEmptyHint;
 
-  /// From your inbox
+  /// From Unplanned
   ///
   /// In en, this message translates to:
-  /// **'From your inbox'**
+  /// **'From Unplanned'**
   String get searchSuggestions;
 
   /// Deleted events and todos wait here until you remove them.
@@ -2603,6 +3029,24 @@ abstract class AppLocalizations {
   /// **'{count} unplanned'**
   String unplannedCount(int count);
 
+  /// No description provided for @unplannedWeakCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} unplanned todos left'**
+  String unplannedWeakCount(int count);
+
+  /// No description provided for @unplannedWeakGoToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick one for today'**
+  String get unplannedWeakGoToday;
+
+  /// No description provided for @unplannedWeakGo.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan'**
+  String get unplannedWeakGo;
+
   /// No description provided for @todayTimeline.
   ///
   /// In en, this message translates to:
@@ -2620,12 +3064,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scheduled: {summary}'**
   String scheduledTodoSuccess(String summary);
-
-  /// No description provided for @plannedExecution.
-  ///
-  /// In en, this message translates to:
-  /// **'Planned'**
-  String get plannedExecution;
 
   /// No description provided for @deadlinePrefix.
   ///
@@ -2686,6 +3124,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Missed'**
   String get missed;
+
+  /// No description provided for @missedTimes.
+  ///
+  /// In en, this message translates to:
+  /// **'Missed {count} times'**
+  String missedTimes(int count);
+
+  /// No description provided for @missedOccurrences.
+  ///
+  /// In en, this message translates to:
+  /// **'Missed {count}'**
+  String missedOccurrences(int count);
 
   /// No description provided for @recurringTask.
   ///
@@ -2795,6 +3245,18 @@ abstract class AppLocalizations {
   /// **'Execution'**
   String get execution;
 
+  /// No description provided for @repeat.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat'**
+  String get repeat;
+
+  /// No description provided for @repeatOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeating'**
+  String get repeatOn;
+
   /// No description provided for @repeatAdvanced.
   ///
   /// In en, this message translates to:
@@ -2848,6 +3310,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Nothing scheduled yet'**
   String get actionEmptyDay;
+
+  /// No description provided for @nowNothingRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing running right now'**
+  String get nowNothingRunning;
 
   /// No description provided for @recurringNeedsRepair.
   ///
@@ -3214,18 +3682,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Export all calendars'**
   String get exportAllCalendars;
-
-  /// No description provided for @mergeBackup.
-  ///
-  /// In en, this message translates to:
-  /// **'Merge backup'**
-  String get mergeBackup;
-
-  /// No description provided for @mergeBackupDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Adds everything from the backup. Items already on this device are updated; nothing is removed.'**
-  String get mergeBackupDesc;
 
   /// No description provided for @accountLoadFailed.
   ///
@@ -3689,6 +4145,84 @@ abstract class AppLocalizations {
   /// **'Capture · Enter files it unplanned'**
   String get capturePlaceholder;
 
+  /// No description provided for @defaultCalendarBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get defaultCalendarBadge;
+
+  /// No description provided for @setDefaultCalendar.
+  ///
+  /// In en, this message translates to:
+  /// **'Set as default calendar'**
+  String get setDefaultCalendar;
+
+  /// No description provided for @languageChinese.
+  ///
+  /// In en, this message translates to:
+  /// **'Chinese'**
+  String get languageChinese;
+
+  /// No description provided for @notificationsPlatformDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'This platform uses the system notification settings; there are no extra in-app options.'**
+  String get notificationsPlatformDefault;
+
+  /// No description provided for @general.
+  ///
+  /// In en, this message translates to:
+  /// **'General'**
+  String get general;
+
+  /// No description provided for @appearanceLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance'**
+  String get appearanceLabel;
+
+  /// No description provided for @meTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Me'**
+  String get meTab;
+
+  /// No description provided for @accountAndServices.
+  ///
+  /// In en, this message translates to:
+  /// **'Account & services'**
+  String get accountAndServices;
+
+  /// No description provided for @manageGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage'**
+  String get manageGroup;
+
+  /// No description provided for @preferencesGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Preferences'**
+  String get preferencesGroup;
+
+  /// No description provided for @dataAndAppGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Data & app'**
+  String get dataAndAppGroup;
+
+  /// No description provided for @accountAndSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Account & Sync'**
+  String get accountAndSync;
+
+  /// No description provided for @composerBarHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Jot something down…'**
+  String get composerBarHint;
+
   /// No description provided for @captureHintEnter.
   ///
   /// In en, this message translates to:
@@ -3755,6 +4289,42 @@ abstract class AppLocalizations {
   /// **'Overdue'**
   String get sectionOverdueLabel;
 
+  /// No description provided for @todayDueCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} due today'**
+  String todayDueCount(int count);
+
+  /// No description provided for @todayOverdueCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} overdue'**
+  String todayOverdueCount(int count);
+
+  /// No description provided for @activeNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get activeNow;
+
+  /// No description provided for @startingNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next up'**
+  String get startingNext;
+
+  /// No description provided for @nowClock.
+  ///
+  /// In en, this message translates to:
+  /// **'Now {time}'**
+  String nowClock(String time);
+
+  /// No description provided for @planLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan'**
+  String get planLabel;
+
   /// No description provided for @scheduleAction.
   ///
   /// In en, this message translates to:
@@ -3773,6 +4343,12 @@ abstract class AppLocalizations {
   /// **'Planned {range}'**
   String plannedRangeLabel(String range);
 
+  /// No description provided for @scheduledAtLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduled {when}'**
+  String scheduledAtLabel(String when);
+
   /// No description provided for @plannedShortRangeLabel.
   ///
   /// In en, this message translates to:
@@ -3784,6 +4360,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Due {value}'**
   String dueValueLabel(String value);
+
+  /// No description provided for @dueValueSuffix.
+  ///
+  /// In en, this message translates to:
+  /// **'Due {value}'**
+  String dueValueSuffix(String value);
 
   /// No description provided for @dueTodayTimeLabel.
   ///
@@ -3802,6 +4384,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Nothing scheduled today'**
   String get emptyTodayTitle;
+
+  /// No description provided for @todayNeedsAttention.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs attention'**
+  String get todayNeedsAttention;
+
+  /// No description provided for @todaySchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s time'**
+  String get todaySchedule;
+
+  /// No description provided for @nowEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A blank stretch is part of the day.'**
+  String get nowEmptyHint;
 
   /// No description provided for @emptyTodayHint.
   ///
@@ -3824,13 +4424,13 @@ abstract class AppLocalizations {
   /// No description provided for @emptyDateTitle.
   ///
   /// In en, this message translates to:
-  /// **'Nothing on this day'**
+  /// **'Nothing is due this day'**
   String get emptyDateTitle;
 
   /// No description provided for @emptyDateHint.
   ///
   /// In en, this message translates to:
-  /// **'Add one with “Plan this day” below'**
+  /// **'Pick another day, or create a todo with a due date below'**
   String get emptyDateHint;
 
   /// No description provided for @allDueTodaySection.
@@ -3856,6 +4456,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No deadline'**
   String get allUnplannedNoDueSection;
+
+  /// No description provided for @allCompletedSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get allCompletedSection;
 
   /// No description provided for @withDueUnplannedSection.
   ///
@@ -3947,6 +4553,18 @@ abstract class AppLocalizations {
   /// **'Year'**
   String get yearLabel;
 
+  /// No description provided for @composerKindLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Object type: task or event'**
+  String get composerKindLabel;
+
+  /// No description provided for @composerNeedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Write a title first'**
+  String get composerNeedTitle;
+
   /// No description provided for @composerPlaceholder.
   ///
   /// In en, this message translates to:
@@ -3971,17 +4589,41 @@ abstract class AppLocalizations {
   /// **'Save (due {date})'**
   String saveWithDueDate(String date);
 
-  /// No description provided for @composerHintNoSlot.
-  ///
-  /// In en, this message translates to:
-  /// **'Saving without a slot files this under Unplanned.'**
-  String get composerHintNoSlot;
-
   /// No description provided for @composerHintAlloc.
   ///
   /// In en, this message translates to:
   /// **'This is a planned execution, not a deadline. Set the deadline separately.'**
   String get composerHintAlloc;
+
+  /// No description provided for @composerEventEnterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter creates the event'**
+  String get composerEventEnterHint;
+
+  /// No description provided for @composerTodoEnterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter creates the task · fill the rest later'**
+  String get composerTodoEnterHint;
+
+  /// No description provided for @composerCreateTodo.
+  ///
+  /// In en, this message translates to:
+  /// **'Create task'**
+  String get composerCreateTodo;
+
+  /// No description provided for @composerCreateEvent.
+  ///
+  /// In en, this message translates to:
+  /// **'Create event'**
+  String get composerCreateEvent;
+
+  /// No description provided for @composerNoPriority.
+  ///
+  /// In en, this message translates to:
+  /// **'No priority'**
+  String get composerNoPriority;
 
   /// No description provided for @composerHintDue.
   ///
@@ -3994,12 +4636,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No slot chosen'**
   String get composerNoSlot;
-
-  /// No description provided for @composerUnset.
-  ///
-  /// In en, this message translates to:
-  /// **'Not set'**
-  String get composerUnset;
 
   /// No description provided for @composerCustomSlot.
   ///
@@ -4072,6 +4708,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Optional'**
   String get composerOptional;
+
+  /// No description provided for @composerMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get composerMore;
+
+  /// No description provided for @composerDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get composerDetails;
+
+  /// No description provided for @composerDraftRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsaved draft restored'**
+  String get composerDraftRestored;
+
+  /// No description provided for @composerDiscardDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard draft'**
+  String get composerDiscardDraft;
 
   /// No description provided for @previousDay.
   ///

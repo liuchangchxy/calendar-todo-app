@@ -1,0 +1,26 @@
+RED R8-A {"asked":false,"rule":"monthly","allocs":[{"id":"red-a1","occ":"2026-11-30"},{"id":"red-a2","occ":null}],"unowned":1}
+RED R8-B {"clicked":true,"memDone":false,"memPlans":1,"diskDone":true,"diskPlans":0,"msg":"撤销未写入：完成状态与计划保持原样"}
+RED R8-C {"done":true,"plansBefore":1,"plansAfter":1,"msg":"已为「RED-C」安排 12/3 11:00–12:00（截止未改）"}
+RED R8-D {"clicked":true,"done":true,"plans":0,"msg":"完成后又有新的修改；撤销会恢复过期计划，因此不再可用"}
+RED R8-E {"clicked":true,"memRepeat":false,"memStart":null,"diskRepeat":true,"msg":"撤销未写入：重复规则保持开启"}
+RED R8-F {"missing":false,"end":"2026-11-30T11:15","msg":"已调整「RED-F」结束时间"}
+RED R8-G {"btn":true,"live":true,"inTrash":false,"msg":"已恢复「RED-G」"}
+RED R8-H {"created":true,"clicked":true,"gone":true,"status":"applied"}
+RED U110 {"exists":true,"today":"2026-11-30"}
+RED U113 {"clicked":true,"pinned":true,"inDue":false,"done":true}
+RED U115 {"shown":true}
+RED U116 {"rows":2}
+RED U117 {"before":"0/1","after":"0/1","rowDone":true}
+RED U118/U120 {"titleRO":false,"prioDis":false,"rmtagDis":false}
+RED U121 {"ask":false,"editor":true}
+RED U122 {"label":"完成"}
+RED U123 {"blocks":1,"starts":["2026-11-30"]}
+RED U126 {"ok":true,"kept":false,"refused":true,"oldChanged":true}
+RED U127 {"repeat":true,"done":true,"visible":false}
+RED U128 {"jump":true,"doneListed":false}
+RED U129 {"future":true,"nonInstance":true}
+RED U131 {"mon":"2026-11-30","tue":"2026-12-01","exdates":["2026-12-01"],"tueStillVisible":true,"monStillVisible":true}
+RED U132 {"value":"","focused":false}
+RED U133 {"clicked":true,"live":true}
+RED U134 {"todayHas":true,"dueHas":true}
+RED SUMMARY {"reproduced":25,"total":25}

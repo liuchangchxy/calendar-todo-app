@@ -148,6 +148,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get calendar => '日历';
 
   @override
+  String get calendarsShown => '显示哪些日历';
+
+  @override
+  String get allCalendarsShown => '全部日历';
+
+  @override
   String get todos => '待办';
 
   @override
@@ -259,6 +265,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tags => '标签';
 
   @override
+  String tagRemoved(String name) {
+    return '已移除标签「$name」';
+  }
+
+  @override
   String get manageTags => '管理标签';
 
   @override
@@ -272,6 +283,66 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get noTags => '暂无标签';
+
+  @override
+  String get recurringOccurrenceSeriesNotice => '你正在查看重复待办的「本次」。完成与安排只作用于这一次；标题、截止、日历、优先级、标签、备注、提醒与重复规则属于整个系列。';
+
+  @override
+  String get recurringOccurrenceScopeShort => '本次';
+
+  @override
+  String get recurringEventOccurrenceNotice => '本次只读：要修改标题、时间、日历、标签或提醒，请切到整个系列。';
+
+  @override
+  String get dayView => '日视图';
+
+  @override
+  String get agendaEmptyHint => '这天没有安排。单击日期只更新这份摘要；要进入时间网格，点「日视图」或双击日期格。';
+
+  @override
+  String get plannedExecution => '计划执行';
+
+  @override
+  String get dueMarkerMeta => '截止 · 不占时间轴';
+
+  @override
+  String get planningTitle => '计划';
+
+  @override
+  String get planningEmptyTitle => '所有待办都已安排';
+
+  @override
+  String get planningEmptyHint => '未安排的任务会出现在这里，拖到时间槽即可计划。';
+
+  @override
+  String get planningOpen => '打开计划';
+
+  @override
+  String get modeAll => '全部';
+
+  @override
+  String get modeDue => '截止';
+
+  @override
+  String get addTag => '添加标签';
+
+  @override
+  String get editTags => '编辑';
+
+  @override
+  String get noTagsYet => '暂无标签';
+
+  @override
+  String get eventSeriesAction => '编辑系列';
+
+  @override
+  String get openInCalendar => '在日历中打开';
+
+  @override
+  String get recurringOccurrenceScope => '本次修改只作用于这一次；系列内容请切到系列。';
+
+  @override
+  String get recurringViewSeries => '查看系列';
 
   @override
   String get notConfigured => '未配置';
@@ -298,6 +369,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get model => '模型';
 
   @override
+  String get manualModel => '手动模型';
+
+  @override
   String get aiHint => '让我帮你创建日程或待办';
 
   @override
@@ -310,7 +384,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aiGoToSettings => '前往「设置 > AI」配置你的 API 密钥';
 
   @override
-  String get notifications => '通知与提醒';
+  String get notifications => '通知';
 
   @override
   String get appearance => '通用';
@@ -446,7 +520,28 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get meLabel => '我';
+  String get meLabel => '账号';
+
+  @override
+  String get aiShort => 'AI';
+
+  @override
+  String get aiSetup => '设置 AI';
+
+  @override
+  String get accentLabel => '强调色';
+
+  @override
+  String get defaultCalendarLabel => '默认日历';
+
+  @override
+  String get completedTodosLabel => '已完成待办';
+
+  @override
+  String get shown => '显示';
+
+  @override
+  String get hidden => '隐藏';
 
   @override
   String get todayEventsHeader => '今日日程';
@@ -536,7 +631,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get export => '导出';
 
   @override
-  String get fullBackup => 'DaySpark 完整备份';
+  String get fullBackup => 'DaySpark 备份';
 
   @override
   String get fullBackupDesc => '包含全部数据和附件文件';
@@ -545,10 +640,51 @@ class AppLocalizationsZh extends AppLocalizations {
   String get restore => '恢复';
 
   @override
-  String get backupRestored => '备份已合并';
+  String get dataTaskImportDesc => '从其他日历应用导入日程与待办。';
 
   @override
-  String get restoreFailed => '合并失败';
+  String get dataTaskExportDesc => '把所有日历导出为一个 .ics 文件，供其他应用使用。';
+
+  @override
+  String get dataTaskBackupDesc => '一个包含全部数据与附件文件的文件，用于迁移或留档。';
+
+  @override
+  String get dataTaskRestoreDesc => '先验证 DaySpark 备份、查看摘要，再恢复到本机。';
+
+  @override
+  String get restoreBackup => '从 DaySpark 备份恢复';
+
+  @override
+  String get restoreInvalidFile => '这个文件不是有效的 DaySpark 备份';
+
+  @override
+  String backupExportedAt(String date) {
+    return '导出于 $date';
+  }
+
+  @override
+  String get restoreOlderPackageNote => '这份备份早于计划与实例状态：其中的时间安排与单次完成状态不会被恢复。';
+
+  @override
+  String get duplicates => '重复';
+
+  @override
+  String get failedRows => '失败';
+
+  @override
+  String get importDuplicatesNote => '本机已有的重复条目会被跳过，不会导入第二份。';
+
+  @override
+  String get importedRows => '已导入';
+
+  @override
+  String get recurringInstances => '重复实例';
+
+  @override
+  String get backupRestored => '备份已恢复';
+
+  @override
+  String get restoreFailed => '恢复失败';
 
   @override
   String get import => '导入';
@@ -599,7 +735,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get endBeforeStart => '结束时间必须晚于开始时间';
 
   @override
-  String get aiNotConfiguredHint => 'AI 未配置，请前往「设置 > AI」进行配置';
+  String get aiNotConfiguredHint => 'AI 尚未启用。打开设置，启用并填入你自己的 API key。';
 
   @override
   String get aiError => 'AI 没有完成这次请求';
@@ -635,6 +771,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get suggestedTimeSlots => '推荐时间段';
 
   @override
+  String get setAsDue => '设为截止';
+
+  @override
+  String get scheduleTime => '安排时间';
+
+  @override
+  String get setAsEventTime => '设为日程时间';
+
+  @override
+  String get ignoreSuggestion => '忽略';
+
+  @override
   String get timeSlotConflict => '所选时间段已被占用或已过期，请重新选择时间。';
 
   @override
@@ -662,6 +810,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get failedAction => '操作没有完成';
 
   @override
+  String get modify => '修改';
+
+  @override
+  String get apply => '应用';
+
+  @override
+  String get aiProposalInheritedCalendar => '日历继承自默认日历，点击可更改。';
+
+  @override
   String get noAttachments => '暂无附件';
 
   @override
@@ -675,6 +832,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get nextWeek => '下周';
+
+  @override
+  String get thisWeekend => '本周末';
+
+  @override
+  String get nextDaySuffix => '次日';
+
+  @override
+  String get existingThatDay => '当天已有安排';
+
+  @override
+  String get timeLabel => '时间';
 
   @override
   String get custom => '自定义';
@@ -749,6 +918,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String dateLabel(int month, int day) {
     return '$month月$day日';
+  }
+
+  @override
+  String pageDateSpaced(String month, String day) {
+    return '$month 月 $day 日';
   }
 
   @override
@@ -985,6 +1159,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reminders => '提醒';
 
   @override
+  String reminderBeforeMinutes(int count) {
+    return '提前 $count 分钟';
+  }
+
+  @override
+  String reminderBeforeHours(int count) {
+    return '提前 $count 小时';
+  }
+
+  @override
+  String reminderBeforeDays(int count) {
+    return '提前 $count 天';
+  }
+
+  @override
+  String get reminderRemoved => '已删除提醒';
+
+  @override
   String get addReminder => '添加提醒';
 
   @override
@@ -1114,6 +1306,39 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get syncPhaseError => '同步错误';
+
+  @override
+  String get signInAgain => '重新登录';
+
+  @override
+  String get reauthBody => '本地改动已保存在此设备，重新登录后继续同步。';
+
+  @override
+  String get synced => '已同步';
+
+  @override
+  String get accountSignedIn => '已登录';
+
+  @override
+  String get syncStatusLabel => '同步状态';
+
+  @override
+  String get offlineShort => '离线';
+
+  @override
+  String get syncOfflinePending => '离线，本地改动待同步';
+
+  @override
+  String get syncActionRequired => '需要处理：请重新登录';
+
+  @override
+  String get syncActionRejected => '需要处理';
+
+  @override
+  String get lastSyncLabel => '上次同步';
+
+  @override
+  String get neverSynced => '从未';
 
   @override
   String lastSync(String time) {
@@ -1249,10 +1474,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchEmptyTitle => '搜索你的日历';
 
   @override
-  String get searchEmptyHint => '按标题或备注找日程和待办。';
+  String get searchEmptyHint => '按标题、备注、地点、标签或日历找日程和待办。';
 
   @override
-  String get searchSuggestions => '收件箱里的';
+  String get searchSuggestions => '未安排里的';
 
   @override
   String get trashEmptyHint => '删掉的日程和待办会先留在这里，直到你彻底清空。';
@@ -1343,6 +1568,17 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String unplannedWeakCount(int count) {
+    return '还有 $count 个未安排待办';
+  }
+
+  @override
+  String get unplannedWeakGoToday => '挑一件安排到今天';
+
+  @override
+  String get unplannedWeakGo => '去安排';
+
+  @override
   String get todayTimeline => '今日安排';
 
   @override
@@ -1352,9 +1588,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String scheduledTodoSuccess(String summary) {
     return '已安排：$summary';
   }
-
-  @override
-  String get plannedExecution => '计划执行';
 
   @override
   String deadlinePrefix(String date) {
@@ -1368,7 +1601,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get eventLabel => '日程';
 
   @override
-  String get completedTodaySection => '今日已完成';
+  String get completedTodaySection => '已完成';
 
   @override
   String get recurringNeedConfirmation => '重复任务待确认';
@@ -1388,7 +1621,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get todayTasks => '今日任务';
 
   @override
-  String get missed => '已遗漏';
+  String get missed => '遗漏的重复待办';
+
+  @override
+  String missedTimes(int count) {
+    return '遗漏 $count 次';
+  }
+
+  @override
+  String missedOccurrences(int count) {
+    return '已遗漏 $count';
+  }
 
   @override
   String get recurringTask => '重复';
@@ -1445,6 +1688,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get execution => '执行';
 
   @override
+  String get repeat => '重复';
+
+  @override
+  String get repeatOn => '重复中';
+
+  @override
   String get repeatAdvanced => '重复选项';
 
   @override
@@ -1470,6 +1719,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get actionEmptyDay => '今天还没有安排';
+
+  @override
+  String get nowNothingRunning => '现在没有进行中的安排';
 
   @override
   String get recurringNeedsRepair => '有重复待办需要一次性确认';
@@ -1600,7 +1852,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get discard => '放弃修改';
 
   @override
-  String get clearDeadline => '清除截止时间';
+  String get clearDeadline => '清除截止';
 
   @override
   String get cancelSchedule => '取消安排';
@@ -1681,12 +1933,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get exportAllCalendars => '导出全部日历';
-
-  @override
-  String get mergeBackup => '合并备份';
-
-  @override
-  String get mergeBackupDesc => '把备份里的内容加入本机：已有条目会被更新，不会删除任何内容。';
 
   @override
   String get accountLoadFailed => '账户信息加载失败。';
@@ -1936,6 +2182,45 @@ class AppLocalizationsZh extends AppLocalizations {
   String get capturePlaceholder => '记一笔 · 回车直接进「未安排」';
 
   @override
+  String get defaultCalendarBadge => '默认';
+
+  @override
+  String get setDefaultCalendar => '设为默认日历';
+
+  @override
+  String get languageChinese => '中文';
+
+  @override
+  String get notificationsPlatformDefault => '此平台使用系统默认通知设置，没有额外的应用内选项。';
+
+  @override
+  String get general => '通用';
+
+  @override
+  String get appearanceLabel => '外观';
+
+  @override
+  String get meTab => '我的';
+
+  @override
+  String get accountAndServices => '账号与服务';
+
+  @override
+  String get manageGroup => '管理';
+
+  @override
+  String get preferencesGroup => '偏好';
+
+  @override
+  String get dataAndAppGroup => '数据与应用';
+
+  @override
+  String get accountAndSync => '账号与同步';
+
+  @override
+  String get composerBarHint => '记一件事…';
+
+  @override
   String get captureHintEnter => '⏎ 进未安排';
 
   @override
@@ -1973,6 +2258,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sectionOverdueLabel => '已逾期';
 
   @override
+  String todayDueCount(int count) {
+    return '$count 项今天截止';
+  }
+
+  @override
+  String todayOverdueCount(int count) {
+    return '$count 项逾期';
+  }
+
+  @override
+  String get activeNow => '正在进行';
+
+  @override
+  String get startingNext => '接下来';
+
+  @override
+  String nowClock(String time) {
+    return '现在 $time';
+  }
+
+  @override
+  String get planLabel => '计划';
+
+  @override
   String get scheduleAction => '去安排';
 
   @override
@@ -1984,6 +2293,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String scheduledAtLabel(String when) {
+    return '$when 已安排';
+  }
+
+  @override
   String plannedShortRangeLabel(String range) {
     return '计划 $range';
   }
@@ -1991,6 +2305,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String dueValueLabel(String value) {
     return '截止 $value';
+  }
+
+  @override
+  String dueValueSuffix(String value) {
+    return '$value 截止';
   }
 
   @override
@@ -2005,6 +2324,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get emptyTodayTitle => '今天还没有安排';
 
   @override
+  String get todayNeedsAttention => '需要处理';
+
+  @override
+  String get todaySchedule => '今天的时间';
+
+  @override
+  String get nowEmptyHint => '空白也是今天的一部分。';
+
+  @override
   String get emptyTodayHint => '想好的事随时记下来，回车直接进「未安排」';
 
   @override
@@ -2014,10 +2342,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get emptyUnplannedHint => '捕获一条，回车就进这里';
 
   @override
-  String get emptyDateTitle => '这一天还没有安排';
+  String get emptyDateTitle => '这一天没有截止的待办';
 
   @override
-  String get emptyDateHint => '用下面的「安排到这一天」加一条';
+  String get emptyDateHint => '换一天，或用下面的创建器记一条带截止的待办';
 
   @override
   String get allDueTodaySection => '今天截止';
@@ -2030,6 +2358,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get allUnplannedNoDueSection => '无截止';
+
+  @override
+  String get allCompletedSection => '已完成';
 
   @override
   String get withDueUnplannedSection => '带截止 · 未安排';
@@ -2089,6 +2420,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get yearLabel => '年';
 
   @override
+  String get composerKindLabel => '对象类型：待办或日程';
+
+  @override
+  String get composerNeedTitle => '先写一个标题';
+
+  @override
   String get composerPlaceholder => '要做什么？';
 
   @override
@@ -2105,19 +2442,28 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get composerHintNoSlot => '不选时段直接保存，这条会进「未安排」。';
+  String get composerHintAlloc => '这是「计划执行」，不是截止；需要截止请单独设置。';
 
   @override
-  String get composerHintAlloc => '这是「计划执行」，不是截止；需要截止请单独设置。';
+  String get composerEventEnterHint => '回车创建日程';
+
+  @override
+  String get composerTodoEnterHint => '回车创建待办 · 其余字段可稍后补';
+
+  @override
+  String get composerCreateTodo => '创建待办';
+
+  @override
+  String get composerCreateEvent => '创建日程';
+
+  @override
+  String get composerNoPriority => '无优先级';
 
   @override
   String get composerHintDue => '截止 = 最晚完成时间，过了算逾期；计划执行 = 你选定的执行时段。';
 
   @override
   String get composerNoSlot => '未选择时段';
-
-  @override
-  String get composerUnset => '未设置';
 
   @override
   String get composerCustomSlot => '自定…';
@@ -2158,6 +2504,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get composerOptional => '可选';
+
+  @override
+  String get composerMore => '更多';
+
+  @override
+  String get composerDetails => '更多信息';
+
+  @override
+  String get composerDraftRestored => '已恢复未完成的草稿';
+
+  @override
+  String get composerDiscardDraft => '放弃草稿';
 
   @override
   String get previousDay => '前一天';

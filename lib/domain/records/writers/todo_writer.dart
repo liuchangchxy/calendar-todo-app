@@ -29,7 +29,9 @@ final class TodoWriter {
         'Recurring Todo completion requires an explicit occurrenceId.',
       );
     }
-    final start = data.startDate.present ? data.startDate.value : existing.startDate;
+    final start = data.startDate.present
+        ? data.startDate.value
+        : existing.startDate;
     final due = data.dueDate.present ? data.dueDate.value : existing.dueDate;
     if (start != null && due != null && start.isAfter(due)) {
       throw ArgumentError('startDate cannot be after dueDate');
@@ -76,7 +78,24 @@ final class TodoWriter {
     final effective = replaceRecurrence
         ? _withRecurrence(data, recurrenceSpec, revision: nextRevision)
         : data;
-    await (db.update(db.todos)..where((t) => t.id.equals(id))).write(effective);
+    // Any other edit ends the undo window for this completion: the user has
+    // changed the todo since, so "undo the completion" would no longer be an
+    // undo of the last thing they did.
+    final closesUndoWindow = !data.completionReversibleUntil.present;
+    final effectiveWithWindow =
+        closesUndoWindow && existing.completionReversibleUntil != null
+        ? effective.copyWith(completionReversibleUntil: const Value(null))
+        : effective;
+    await (db.update(
+      db.todos,
+    )..where((t) => t.id.equals(id))).write(effectiveWithWindow);
+    await ReminderWriter.shiftForReferenceChange(
+      db,
+      parentType: 'todo',
+      parentId: id,
+      previous: existing.dueDate,
+      next: due,
+    );
     await _invalidateAllocationsAfterCompletion(db, tx, id);
     await SyncOutbox.enqueueUpsert(db, RecordType.todo, id);
     tx.applied(RecordType.todo, id, previousReference: existing.dueDate);
@@ -202,12 +221,27 @@ final class TodoWriter {
     }
     final uid = data.icsUid.present ? data.icsUid.value : null;
     if (uid != null && uid.isNotEmpty) {
-      final existing = await (db.select(db.todos)..where((t) => t.icsUid.equals(uid))).getSingleOrNull();
+      final existing = await (db.select(
+        db.todos,
+      )..where((t) => t.icsUid.equals(uid))).getSingleOrNull();
       if (existing != null) {
-        await (db.update(db.todos)..where((t) => t.id.equals(existing.id))).write(importData.copyWith(
-          id: Value(existing.id),
-          updatedAt: Value(DateTime.now()),
-        ));
+        await (db.update(
+          db.todos,
+        )..where((t) => t.id.equals(existing.id))).write(
+          importData.copyWith(
+            id: Value(existing.id),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+        await ReminderWriter.shiftForReferenceChange(
+          db,
+          parentType: 'todo',
+          parentId: existing.id,
+          previous: existing.dueDate,
+          next: importData.dueDate.present
+              ? importData.dueDate.value
+              : existing.dueDate,
+        );
         await SyncOutbox.enqueueUpsert(db, RecordType.todo, existing.id);
         tx.applied(RecordType.todo, existing.id);
         return existing.id;
@@ -219,12 +253,23 @@ final class TodoWriter {
     return id;
   }
 
+  /// The 5-second undo window the product offers after a completion (§8.4).
+  ///
+  /// The timestamp stays as the *staleness* guard: any later edit clears it,
+  /// and the explicit Undo action is only offered while it is present. What
+  /// decides whether a plan comes back is the caller's intent
+  /// ([restoreReleasedAllocations]), never "was this soon enough?" — a plain
+  /// "取消完成" means the user wants the completion reversed, not that they
+  /// want an old schedule resurrected.
+  static const Duration completionUndoWindow = Duration(seconds: 5);
+
   static Future<void> setCompletion(
     AppDatabase db,
     RecordScope tx,
     int id, {
     required bool isCompleted,
     String? occurrenceId,
+    bool restoreReleasedAllocations = false,
   }) async {
     final existing = await _row(db, id);
     if (existing == null) throw StateError('Todo $id does not exist.');
@@ -246,17 +291,96 @@ final class TodoWriter {
         todoId: id,
         occurrenceId: occurrenceId,
         completed: isCompleted,
+        restoreReleasedAllocations: restoreReleasedAllocations,
       );
       return;
     }
+    final releasing = isCompleted && existing.status != 'COMPLETED';
     if (isCompleted) {
       await db.todosDao.markComplete(id);
     } else {
       await db.todosDao.markIncomplete(id);
     }
-    await _invalidateAllocationsAfterCompletion(db, tx, id);
+    if (releasing) {
+      final released = await _invalidateAllocationsAfterCompletion(db, tx, id);
+      if (released.isNotEmpty) {
+        await (db.update(db.todos)..where((t) => t.id.equals(id))).write(
+          TodosCompanion(
+            completionReversibleUntil: Value(
+              DateTime.now().add(completionUndoWindow),
+            ),
+          ),
+        );
+      }
+    } else if (!isCompleted) {
+      final wasReversible = existing.completionReversibleUntil;
+      // Only an explicit Undo restores the plan the completion released.
+      // A plain "取消完成" reopens the todo; it does not decide that the
+      // schedule the user had before completing should also come back.
+      if (restoreReleasedAllocations && wasReversible != null) {
+        // markIncomplete above already cleared completedAt, so the identity
+        // has to come from the row as it was before the reopen.
+        await _restoreReleasedAllocations(
+          db,
+          tx,
+          id,
+          completedAt: existing.completedAt,
+        );
+      }
+      if (wasReversible != null) {
+        await (db.update(db.todos)..where((t) => t.id.equals(id))).write(
+          const TodosCompanion(completionReversibleUntil: Value(null)),
+        );
+      }
+    }
     await SyncOutbox.enqueueUpsert(db, RecordType.todo, id);
     tx.applied(RecordType.todo, id, previousReference: existing.dueDate);
+  }
+
+  /// Reopens exactly the allocations the completion above released.
+  ///
+  /// Only rows still `invalidatedByCompletion` are touched: if the user
+  /// cancelled or re-planned one in between, that decision is newer than the
+  /// undo and must win.
+  static Future<void> _restoreReleasedAllocations(
+    AppDatabase db,
+    RecordScope tx,
+    int id, {
+    required DateTime? completedAt,
+  }) async {
+    if (completedAt == null) return;
+    final completedUtc = completedAt.toUtc();
+    final rows =
+        await (db.select(db.taskAllocations)..where(
+              (a) =>
+                  a.todoId.equals(id) &
+                  a.state.equals('invalidatedByCompletion'),
+            ))
+            .get();
+    final now = DateTime.now();
+    for (final allocation in rows) {
+      // Each invalidation carries the completion instant that released it.
+      // Undoing this completion must not resurrect a block an earlier
+      // completion had already released.
+      if (allocation.updatedAt.toUtc().millisecondsSinceEpoch !=
+          completedUtc.millisecondsSinceEpoch) {
+        continue;
+      }
+      await (db.update(
+        db.taskAllocations,
+      )..where((a) => a.id.equals(allocation.id))).write(
+        TaskAllocationsCompanion(
+          state: const Value('active'),
+          updatedAt: Value(now),
+        ),
+      );
+      await SyncOutbox.enqueueUpsert(
+        db,
+        RecordType.taskAllocation,
+        allocation.id,
+      );
+      tx.taskAllocationChanged(allocation.id);
+    }
   }
 
   static Future<void> softDelete(AppDatabase db, RecordScope tx, int id) async {
@@ -510,6 +634,15 @@ final class TodoWriter {
     await (db.update(
       db.todos,
     )..where((t) => t.id.equals(existingId))).write(effective);
+    await ReminderWriter.shiftForReferenceChange(
+      db,
+      parentType: 'todo',
+      parentId: existingId,
+      previous: previousReference,
+      next: data.dueDate.present ? data.dueDate.value : previousReference,
+      onlyUnsynced: true,
+      enqueue: false,
+    );
     await _invalidateAllocationsAfterCompletion(
       db,
       tx,
@@ -727,7 +860,12 @@ final class TodoWriter {
     }
   }
 
-  static Future<void> _invalidateAllocationsAfterCompletion(
+  /// Marks every allocation that this completion released, and returns them.
+  ///
+  /// Returning the ids is what lets the undo window restore precisely these
+  /// rows instead of guessing which of the todo's allocations were "future"
+  /// at the time.
+  static Future<List<int>> _invalidateAllocationsAfterCompletion(
     AppDatabase db,
     RecordScope tx,
     int todoId, {
@@ -739,13 +877,13 @@ final class TodoWriter {
         todo.rrule != null ||
         todo.status != 'COMPLETED' ||
         completedAt == null) {
-      return;
+      return const <int>[];
     }
     final completionMs = completedAt.toUtc().millisecondsSinceEpoch;
     final allocations = await (db.select(
       db.taskAllocations,
     )..where((a) => a.todoId.equals(todoId) & a.state.equals('active'))).get();
-    final now = DateTime.now();
+    final released = <int>[];
     for (final allocation in allocations) {
       if (allocation.startAt.toUtc().millisecondsSinceEpoch < completionMs) {
         continue;
@@ -755,7 +893,8 @@ final class TodoWriter {
       )..where((a) => a.id.equals(allocation.id))).write(
         TaskAllocationsCompanion(
           state: const Value('invalidatedByCompletion'),
-          updatedAt: Value(now),
+          // The completion instant is the identity the undo matches on.
+          updatedAt: Value(completedAt),
         ),
       );
       if (queueSync) {
@@ -766,16 +905,18 @@ final class TodoWriter {
         );
       }
       tx.taskAllocationChanged(allocation.id);
+      released.add(allocation.id);
     }
+    return released;
   }
 
   static Future<List<int>> _allDescendantIds(AppDatabase db, int rootId) async {
     final result = <int>[];
     var currentParents = [rootId];
     while (currentParents.isNotEmpty) {
-      final children = await (db.select(db.todos)
-            ..where((t) => t.parentId.isIn(currentParents)))
-          .get();
+      final children = await (db.select(
+        db.todos,
+      )..where((t) => t.parentId.isIn(currentParents))).get();
       if (children.isEmpty) break;
       final childIds = children.map((c) => c.id).toList();
       result.addAll(childIds);

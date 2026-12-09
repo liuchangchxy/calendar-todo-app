@@ -1,0 +1,14 @@
+Palette: ink #20313b, paper #f7f9f8, grid #dce5e3, teal #277d78, coral #b65d4d, blue #567b9d.
+Type: PingFang SC for Chinese and interface; SF Pro for tabular time and date. Left aligned throughout.
+1280 x 800:
++--------+------------------------------------------------------------+
+| brand  | Today date                               clock  new       |
+| Today  |  timeline / now and remaining       | tasks / due        |
+| Calendar|  14:30 [current event]              | overdue rows       |
+| Tasks  |  15:00 ---- now ----------------    | unscheduled rows   |
+|        |  16:00 [event + planned task]       | completed          |
+|        |  17:30 [event]                      |                    |
+|        |  18:30 [event]                      |                    |
++--------+------------------------------------------------------------+
+Principles: time geometry carries the composition; each task has one actionable row; category color distinguishes events without drowning text.
+Critique: removed a generic dashboard summary and equal cards; the elapsed-time line and proportional event blocks express this particular Today view.

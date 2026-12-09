@@ -15,11 +15,13 @@ import 'package:dayspark/domain/records/record_scope.dart';
 import 'package:dayspark/domain/records/reminder_reconciler.dart';
 import 'package:dayspark/domain/sync/sync_applier.dart';
 import 'package:dayspark/domain/sync/sse_listener.dart';
+import 'package:dayspark/domain/sync/sync_api_client.dart';
 import 'package:dayspark/domain/sync/sync_engine.dart';
 import 'package:dayspark/domain/sync/sync_outbox.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
 import 'package:dayspark_contracts/dayspark_contracts.dart';
 
+import '../../support/notification_gateway_adapter.dart';
 import 'sync_test_support.dart';
 
 class _MockNotificationService extends Mock implements NotificationService {}
@@ -216,6 +218,7 @@ void main() {
               parentType: 'event',
               parentId: id,
               triggerTime: trigger,
+              offsetSeconds: Value(startDt.difference(trigger).inSeconds),
             ),
           );
     }
@@ -247,6 +250,7 @@ void main() {
               parentType: 'todo',
               parentId: id,
               triggerTime: trigger,
+              offsetSeconds: Value(dueDate.difference(trigger).inSeconds),
             ),
           );
     }
@@ -282,7 +286,7 @@ void main() {
     final batches = <List<RecordChange>>[];
     final reconciler = ReminderReconciler(
       db: db,
-      notifications: notif,
+      notifications: TestNotificationGateway(notif),
       clock: () => now,
     );
     final subscription = RecordBus.of(db).changes.listen((batch) {
@@ -309,21 +313,27 @@ void main() {
     cursors.value = 7;
     final id = await insertEvent('offline edit');
     await SyncOutbox.enqueueUpsert(db, RecordType.event, id);
-    final pending = await (db.select(db.syncOutbox)).getSingle();
+    final pending = await (db.select(
+      db.syncOutbox,
+    )..where((t) => t.type.equals(RecordType.event.wireName))).getSingle();
 
     api.onPush = (request) {
       expect(request.cursor, 7, reason: 'push piggybacks the stored cursor');
       expect(request.deviceId, 'device-under-test');
-      expect(request.ops, hasLength(1));
-      final op = request.ops.single;
+      final op = request.ops.singleWhere(
+        (op) => op.type == RecordType.event,
+        orElse: () => throw StateError('event op missing'),
+      );
       expect(op.opId, pending.opId);
       expect(op.op, OpType.upsert);
       expect(op.recordId, pending.recordId);
       expect(op.fields!['summary'], 'offline edit');
       expect(op.baseRev, 0);
       return PushResponse(
-        results: [
-          OpResult(
+        results: answerOps(
+          request,
+          focus: RecordType.event,
+          onFocus: (op) => OpResult(
             opId: op.opId,
             status: OpStatus.applied,
             serverRecord: SyncRecord(
@@ -335,7 +345,7 @@ void main() {
               serverTs: DateTime.utc(2026, 9, 23, 10),
             ),
           ),
-        ],
+        ),
         piggyback: [
           SyncRecord(
             id: 'other-remote',
@@ -457,11 +467,13 @@ void main() {
       final recordId = row.syncId!;
 
       api.onPush = (request) {
-        final op = request.ops.single;
+        final op = request.ops.singleWhere((op) => op.type == RecordType.event);
         expect(op.baseRev, 3, reason: 'baseRev read from live serverRev');
         return PushResponse(
-          results: [
-            OpResult(
+          results: answerOps(
+            request,
+            focus: RecordType.event,
+            onFocus: (op) => OpResult(
               opId: op.opId,
               status: OpStatus.conflict,
               code: 'conflict',
@@ -486,7 +498,7 @@ void main() {
                 serverTs: DateTime.utc(2026, 9, 23, 10),
               ),
             ),
-          ],
+          ),
           piggyback: const [],
           cursor: 0,
         );
@@ -515,13 +527,15 @@ void main() {
     await SyncOutbox.enqueueUpsert(db, RecordType.event, id);
 
     api.onPush = (request) => PushResponse(
-      results: [
-        OpResult(
-          opId: request.ops.single.opId,
+      results: answerOps(
+        request,
+        focus: RecordType.event,
+        onFocus: (op) => OpResult(
+          opId: op.opId,
           status: OpStatus.rejected,
           code: 'validation',
         ),
-      ],
+      ),
       piggyback: const [],
       cursor: 0,
     );
@@ -640,13 +654,64 @@ void main() {
     final ops = api.pushCalls.single.ops;
     expect(
       ops,
-      hasLength(2),
-      reason: 'live rows queued, trashed-but-never-synced row skipped',
+      hasLength(4),
+      reason:
+          'live rows queued, trashed-but-never-synced row skipped, and both '
+          'pre-existing calendars travel as entities of their own',
     );
-    expect(ops.map((o) => o.type).toSet(), {RecordType.event, RecordType.todo});
+    expect(ops.map((o) => o.type).toSet(), {
+      RecordType.event,
+      RecordType.todo,
+      RecordType.calendar,
+    });
+    expect(ops.where((o) => o.type == RecordType.calendar), hasLength(2));
     expect(cursors.value, isNotNull);
     expect(await (db.select(db.syncOutbox)).get(), isEmpty);
   });
+
+  test(
+    'a dead connection is classified offline, a refused credential is not',
+    () async {
+      cursors.value = 0;
+      api.pushError = const SyncTransportException(0);
+      await buildEngine().start();
+      expect(
+        engine.status.lastFailure,
+        SyncFailure.offline,
+        reason: 'local work continues — not an error the user can fix',
+      );
+
+      api.pushError = SyncApiException(401, 'unauthorized', 'expired');
+      await engine.requestRound();
+      expect(engine.status.lastFailure, SyncFailure.authRequired);
+    },
+  );
+
+  test(
+    'calendars are pushed once when the server first supports them',
+    () async {
+      // A device upgrading from a build without calendar sync: its calendars
+      // were never sent even though their events were.
+      cursors.value = 0;
+      cursors.calendarEntityEnabled = null;
+
+      await buildEngine().start();
+
+      final first = api.pushCalls.single.ops
+          .where((op) => op.type == RecordType.calendar)
+          .toList();
+      expect(first, hasLength(2), reason: 'both pre-existing calendars');
+      expect(cursors.calendarEntityEnabled, isTrue);
+
+      await engine.requestRound();
+
+      expect(
+        api.pushCalls.last.ops.where((op) => op.type == RecordType.calendar),
+        isEmpty,
+        reason: 'the one-time push must not repeat every round',
+      );
+    },
+  );
 
   test(
     'server without TaskAllocation capability leaves allocation queued',
@@ -776,13 +841,15 @@ void main() {
 
     api.onPush = (request) {
       pushes++;
-      final op = request.ops.single;
+      final op = request.ops.singleWhere((op) => op.type == RecordType.event);
       if (pushes == 1) {
         expect(op.fields!['summary'], 'v1');
         firstPayload = op.fields!;
         return PushResponse(
-          results: [
-            OpResult(
+          results: answerOps(
+            request,
+            focus: RecordType.event,
+            onFocus: (op) => OpResult(
               opId: op.opId,
               status: OpStatus.applied,
               serverRecord: SyncRecord(
@@ -794,7 +861,7 @@ void main() {
                 serverTs: DateTime.utc(2026, 9, 23, 10),
               ),
             ),
-          ],
+          ),
           piggyback: const [],
           cursor: request.cursor ?? 0,
         );
@@ -809,8 +876,10 @@ void main() {
       }, reason: 'dirty-fields-only push');
       expect(op.fields!['summary'], 'v2');
       return PushResponse(
-        results: [
-          OpResult(
+        results: answerOps(
+          request,
+          focus: RecordType.event,
+          onFocus: (op) => OpResult(
             opId: op.opId,
             status: OpStatus.applied,
             serverRecord: SyncRecord(
@@ -822,7 +891,7 @@ void main() {
               serverTs: DateTime.utc(2026, 9, 23, 11),
             ),
           ),
-        ],
+        ),
         piggyback: const [],
         cursor: request.cursor ?? 0,
       );
@@ -860,19 +929,26 @@ void main() {
             ),
           );
       final applier = SyncApplier(db);
-      SyncRecord reminder(DateTime trigger, {bool deleted = false}) =>
-          SyncRecord(
-            id: 'remote-reminder',
-            type: RecordType.reminder,
-            payload: {
-              'parentType': 'todo',
-              'parentSyncId': 'reminder-parent',
-              'triggerTime': trigger.toUtc().toIso8601String(),
-            },
-            rev: 1,
-            deleted: deleted,
-            serverTs: DateTime.utc(2026, 6, 1),
-          );
+      SyncRecord reminder(
+        DateTime trigger, {
+        bool deleted = false,
+        int? offsetSeconds,
+      }) => SyncRecord(
+        id: 'remote-reminder',
+        type: RecordType.reminder,
+        payload: {
+          'parentType': 'todo',
+          'parentSyncId': 'reminder-parent',
+          'triggerTime': trigger.toUtc().toIso8601String(),
+          // The rule travels with the reminder (new sync contract).
+          'offsetSeconds':
+              offsetSeconds ??
+              DateTime(2026, 6, 10, 9).difference(trigger).inSeconds,
+        },
+        rev: 1,
+        deleted: deleted,
+        serverTs: DateTime.utc(2026, 6, 1),
+      );
       Future<void> apply(SyncRecord record) async {
         expect(
           await RecordScope.run(db, (tx) => applier.apply(record, tx)),
@@ -887,22 +963,83 @@ void main() {
 
       await apply(reminder(DateTime(2026, 6, 10, 8, 30)));
       await waitUntil(() => seam.schedules.length == 2);
-      expect(seam.cancels, [id]);
+      expect(
+        seam.cancels,
+        isEmpty,
+        reason: 'same slot is replaced atomically; no cancel round-trip',
+      );
       expect(seam.schedules.last.triggerTime, DateTime(2026, 6, 10, 8, 30));
       expect(seam.schedules, hasLength(2));
 
       await apply(reminder(DateTime(2026, 6, 10, 8, 30)));
       await waitUntil(() => seam.batches.length == 3);
       await seam.reconciler.handle(const []);
-      expect(seam.cancels, [id], reason: '重复 upsert 不得取消 snooze');
+      expect(seam.cancels, isEmpty, reason: '重复 upsert 不得取消 snooze');
       expect(seam.schedules, hasLength(2));
 
       await apply(reminder(DateTime(2026, 6, 10, 8, 30), deleted: true));
-      await waitUntil(() => seam.cancels.length == 2);
-      expect(seam.cancels, [id, id]);
+      await waitUntil(() => seam.cancels.length == 1);
+      expect(seam.cancels, [id]);
       expect(await reminderRows(todoId), isEmpty);
       expect(await db.select(db.syncOutbox).get(), isEmpty);
     });
+
+    test(
+      'a reminder that arrives before its parent is relinked when the parent lands',
+      () async {
+        final seam = attachReconciler();
+        final applier = SyncApplier(db);
+        final early = SyncRecord(
+          id: 'early-reminder',
+          type: RecordType.reminder,
+          payload: {
+            'parentType': 'todo',
+            'parentSyncId': 'late-parent',
+            'triggerTime': DateTime(
+              2026,
+              6,
+              10,
+              10,
+              15,
+            ).toUtc().toIso8601String(),
+            'offsetSeconds': 45 * 60,
+          },
+          rev: 1,
+          deleted: false,
+          serverTs: DateTime.utc(2026, 6, 1),
+        );
+
+        expect(
+          await RecordScope.run(db, (tx) => applier.apply(early, tx)),
+          isTrue,
+        );
+        expect(
+          (await db.select(db.reminders).getSingle()).parentId,
+          0,
+          reason: 'the parent is not on this device yet',
+        );
+
+        expect(
+          await RecordScope.run(
+            db,
+            (tx) => applier.apply(
+              remoteTodo(id: 'late-parent', dueDate: DateTime(2026, 6, 10, 11)),
+              tx,
+            ),
+          ),
+          isTrue,
+        );
+
+        final row = await db.select(db.reminders).getSingle();
+        expect(row.parentId, isNot(0), reason: 'the parent must adopt it');
+        expect(row.triggerTime, DateTime(2026, 6, 10, 10, 15));
+        await waitUntil(() => seam.schedules.length == 1);
+        expect(
+          seam.schedules.single.triggerTime,
+          DateTime(2026, 6, 10, 10, 15),
+        );
+      },
+    );
 
     for (final reminderFirst in [false, true]) {
       test('同批父改期与远端提醒：reminderFirst=$reminderFirst', () async {
@@ -923,22 +1060,38 @@ void main() {
         await (db.update(db.reminders)
               ..where((t) => t.id.equals(originals[2].id)))
             .write(const RemindersCompanion(syncId: Value('batch-unchanged')));
-        SyncRecord remoteReminder(String syncId, DateTime time) => SyncRecord(
+        SyncRecord remoteReminder(
+          String syncId,
+          DateTime time,
+          int offsetSeconds,
+        ) => SyncRecord(
           id: syncId,
           type: RecordType.reminder,
           payload: {
             'parentType': 'todo',
             'parentSyncId': 'batch-parent',
             'triggerTime': time.toUtc().toIso8601String(),
+            'offsetSeconds': offsetSeconds,
           },
           rev: 2,
           deleted: false,
           serverTs: DateTime.utc(2026, 6, 1),
         );
         final reminders = [
-          remoteReminder('batch-existing', DateTime(2026, 6, 10, 10, 15)),
-          remoteReminder('batch-new', DateTime(2026, 6, 10, 10, 30)),
-          remoteReminder('batch-unchanged', DateTime(2026, 6, 10, 8, 20)),
+          // 10:15 with the new due 11:00 is a 45-minute lead.
+          remoteReminder(
+            'batch-existing',
+            DateTime(2026, 6, 10, 10, 15),
+            45 * 60,
+          ),
+          remoteReminder('batch-new', DateTime(2026, 6, 10, 10, 30), 30 * 60),
+          // Unchanged reminder: its rule is still "40 minutes before due",
+          // even though the projection still carries the old instant.
+          remoteReminder(
+            'batch-unchanged',
+            DateTime(2026, 6, 10, 8, 20),
+            40 * 60,
+          ),
         ];
         final parent = remoteTodo(
           id: 'batch-parent',
@@ -1010,6 +1163,11 @@ void main() {
               .map((r) => r.id)
               .toList()
             ..sort();
+      // The OS must really hold the notifications before the tombstone, or the
+      // "cancel what is pending" assertion is vacuous.
+      await seam.reconciler.reconcileAll();
+      expect(seam.schedules, hasLength(2));
+      seam.schedules.clear();
       api.onPull = (cursor) => PullResponse(
         changes: [remoteTombstone(id: 'rec-gone')],
         nextCursor: 4,
@@ -1066,6 +1224,10 @@ void main() {
       );
       final reminderIds = (await reminderRows(id)).map((r) => r.id).toList()
         ..sort();
+      // Same precondition as the event tombstone: the OS holds both slots.
+      await seam.reconciler.reconcileAll();
+      expect(seam.schedules, hasLength(2));
+      seam.schedules.clear();
       api.onPull = (cursor) => PullResponse(
         changes: [remoteTombstone(id: 'rec-todo-gone', type: RecordType.todo)],
         nextCursor: 4,
@@ -1094,9 +1256,11 @@ void main() {
       )..where((t) => t.id.equals(id))).getSingle();
 
       api.onPush = (request) => PushResponse(
-        results: [
-          OpResult(
-            opId: request.ops.single.opId,
+        results: answerOps(
+          request,
+          focus: RecordType.event,
+          onFocus: (op) => OpResult(
+            opId: op.opId,
             status: OpStatus.conflict,
             code: 'conflict',
             serverRecord: remoteEvent(
@@ -1105,7 +1269,7 @@ void main() {
               rev: 9,
             ),
           ),
-        ],
+        ),
         piggyback: const [],
         cursor: 0,
       );

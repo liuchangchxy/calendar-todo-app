@@ -527,7 +527,7 @@ class AuthSyncApiClient
     final response = await _send(
       method: 'GET',
       path:
-          '/sync/pull?cursor=$cursor&limit=$limit&capabilities=${Uri.encodeQueryComponent('${SyncCapability.taskAllocationV1},${SyncCapability.todoRecurrenceV1},${SyncCapability.taskInstanceStateV1},${SyncCapability.reminderTagAttachmentV1}')}',
+          '/sync/pull?cursor=$cursor&limit=$limit&capabilities=${Uri.encodeQueryComponent('${SyncCapability.taskAllocationV1},${SyncCapability.todoRecurrenceV1},${SyncCapability.taskInstanceStateV1},${SyncCapability.reminderTagAttachmentV1},${SyncCapability.calendarV1}')}',
     );
     return _decode(response, PullResponse.fromJson);
   }

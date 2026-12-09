@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dayspark/core/utils/color_utils.dart';
+import 'package:dayspark/domain/utils/due_semantics.dart';
 import 'package:dayspark/core/utils/platform_target.dart';
 import 'package:dayspark/core/theme/app_colors.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
@@ -346,6 +347,10 @@ class HomeWidgetService {
           'startEpochMs': localStart.millisecondsSinceEpoch,
           'endEpochMs': localEnd.millisecondsSinceEpoch,
           'isAllDay': e.isAllDay,
+          // §20.2: a recurring event's deep link must carry the occurrence
+          // it was drawn for; the event id alone lands on the series.
+          if (e.isRecurringOccurrence)
+            'occurrenceStart': localStart.toUtc().millisecondsSinceEpoch,
           if (calendarColors?[e.calendarId] != null)
             'color': calendarColors![e.calendarId],
         },
@@ -714,6 +719,8 @@ class HomeWidgetService {
             'startEpochMs': localStart.millisecondsSinceEpoch,
             'endEpochMs': localEnd.millisecondsSinceEpoch,
             'isAllDay': e.isAllDay,
+            if (e.isRecurringOccurrence)
+              'occurrenceStart': localStart.toUtc().millisecondsSinceEpoch,
             if (calendarColors?[e.calendarId] != null)
               'color': calendarColors![e.calendarId],
           },
@@ -745,7 +752,7 @@ class HomeWidgetService {
       }
       for (final todo in dayDeadlines) {
         final due = todo.dueDate!.toLocal();
-        final hasTime = due.hour != 0 || due.minute != 0;
+        final hasTime = dueHasClock(todo.dueDate, explicit: todo.dueHasTime);
         items.add((
           rank: hasTime ? 2 : 3,
           sortMs: hasTime

@@ -239,7 +239,10 @@ void main() {
       // start silently expires once wall-clock passes it. Stay one day ahead, truncated to
       // whole milliseconds because that is the precision task_allocations stores.
       final futureStart = DateTime.fromMillisecondsSinceEpoch(
-        DateTime.now().toUtc().add(const Duration(days: 1)).millisecondsSinceEpoch,
+        DateTime.now()
+            .toUtc()
+            .add(const Duration(days: 1))
+            .millisecondsSinceEpoch,
         isUtc: true,
       );
       final first = await RecordScope.run(
@@ -401,6 +404,7 @@ void main() {
           todoId,
           isCompleted: false,
           occurrenceId: firstId,
+          restoreReleasedAllocations: true,
         ),
       );
       final reopened = await (db.select(
@@ -410,7 +414,9 @@ void main() {
         db.taskAllocations,
       )..where((row) => row.id.equals(firstAllocation))).getSingle();
       expect(reopened.status, 'pending');
-      expect(stillInvalidated.state, 'invalidatedByCompletion');
+      // §8.4: reopening within the undo window restores exactly the block
+      // this completion released; the sibling instance's block stays active.
+      expect(stillInvalidated.state, 'active');
     },
   );
 
@@ -635,7 +641,9 @@ void main() {
       rrule: 'FREQ=DAILY',
     );
     final id = await createSeries(spec);
-    final todo = await (db.select(db.todos)..where((row) => row.id.equals(id))).getSingle();
+    final todo = await (db.select(
+      db.todos,
+    )..where((row) => row.id.equals(id))).getSingle();
 
     final todayOccurrence = TodoOccurrence(
       todoSyncId: todo.syncId!,
@@ -689,110 +697,152 @@ void main() {
     expect(earlierInstance.isEarlierMissed(actionDate), isTrue);
   });
 
-  test('ProjectedTaskInstance DATE-TIME resolved instant Action-day semantics (Ruling E)', () async {
-    final spec = RecurrenceSpec.parse(
-      anchor: RecurrenceAnchor(
-        source: RecurrenceAnchorSource.start,
-        value: LocalDateTime(2026, 10, 5, 20, 0, 0),
-      ),
-      timeZone: 'America/New_York',
-      rrule: 'FREQ=DAILY',
-    );
-    final id = await createSeries(spec);
-    final todo = await (db.select(db.todos)..where((row) => row.id.equals(id))).getSingle();
+  test(
+    'ProjectedTaskInstance DATE-TIME resolved instant Action-day semantics (Ruling E)',
+    () async {
+      final spec = RecurrenceSpec.parse(
+        anchor: RecurrenceAnchor(
+          source: RecurrenceAnchorSource.start,
+          value: LocalDateTime(2026, 10, 5, 20, 0, 0),
+        ),
+        timeZone: 'America/New_York',
+        rrule: 'FREQ=DAILY',
+      );
+      final id = await createSeries(spec);
+      final todo = await (db.select(
+        db.todos,
+      )..where((row) => row.id.equals(id))).getSingle();
 
-    // 2026-10-05 20:00 EDT = 2026-10-06 00:00 UTC.
-    // For a local execution day [2026-10-06 00:00 UTC, 2026-10-07 00:00 UTC),
-    // this resolved instant falls on today!
-    final instant = DateTime.utc(2026, 10, 6, 0, 0, 0);
-    final occ = TodoOccurrence(
-      todoSyncId: todo.syncId!,
-      occurrenceId: 'v1:DT:2026-10-05T20:00:00@America/New_York',
-      nominalAnchor: LocalDateTime(2026, 10, 5, 20, 0, 0),
-      resolvedStartInstant: instant,
-      timeZone: 'America/New_York',
-    );
+      // 2026-10-05 20:00 EDT = 2026-10-06 00:00 UTC.
+      // For a local execution day [2026-10-06 00:00 UTC, 2026-10-07 00:00 UTC),
+      // this resolved instant falls on today!
+      final instant = DateTime.utc(2026, 10, 6, 0, 0, 0);
+      final occ = TodoOccurrence(
+        todoSyncId: todo.syncId!,
+        occurrenceId: 'v1:DT:2026-10-05T20:00:00@America/New_York',
+        nominalAnchor: LocalDateTime(2026, 10, 5, 20, 0, 0),
+        resolvedStartInstant: instant,
+        timeZone: 'America/New_York',
+      );
 
-    final actionDate = DateTime.utc(2026, 10, 6);
-    final instance = ProjectedTaskInstance(
-      todo: todo,
-      occurrence: occ,
-      status: 'pending',
-    );
+      final actionDate = DateTime.utc(2026, 10, 6);
+      final instance = ProjectedTaskInstance(
+        todo: todo,
+        occurrence: occ,
+        status: 'pending',
+      );
 
-    expect(instance.isToday(actionDate), isTrue);
-    expect(instance.isMissedWithin30Days(actionDate), isFalse);
-  });
+      expect(instance.isToday(actionDate), isTrue);
+      expect(instance.isMissedWithin30Days(actionDate), isFalse);
+    },
+  );
 
-  test('loadOccurrencePage pages bounded history and future with sparse state overlay', () async {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final anchor = today.subtract(const Duration(days: 40));
+  test(
+    'loadOccurrencePage pages bounded history and future with sparse state overlay',
+    () async {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final anchor = today.subtract(const Duration(days: 40));
 
-    final spec = RecurrenceSpec.parse(
-      anchor: RecurrenceAnchor(
-        source: RecurrenceAnchorSource.due,
-        value: LocalDate(anchor.year, anchor.month, anchor.day),
-      ),
-      timeZone: 'Asia/Shanghai',
-      rrule: 'FREQ=DAILY',
-    );
-    final id = await createSeries(spec);
-    final todo = await (db.select(db.todos)..where((row) => row.id.equals(id))).getSingle();
+      final spec = RecurrenceSpec.parse(
+        anchor: RecurrenceAnchor(
+          source: RecurrenceAnchorSource.due,
+          value: LocalDate(anchor.year, anchor.month, anchor.day),
+        ),
+        timeZone: 'Asia/Shanghai',
+        rrule: 'FREQ=DAILY',
+      );
+      final id = await createSeries(spec);
+      final todo = await (db.select(
+        db.todos,
+      )..where((row) => row.id.equals(id))).getSingle();
 
-    // Page 1: [today - 30, today + 91)
-    final page1 = await loadOccurrencePage(db, todo, historyPage: 1, anchorDate: today);
-    expect(page1, isNotEmpty);
-    expect(page1.any((i) => i.isToday(today)), isTrue);
+      // Page 1: [today - 30, today + 91)
+      final page1 = await loadOccurrencePage(
+        db,
+        todo,
+        historyPage: 1,
+        anchorDate: today,
+      );
+      expect(page1, isNotEmpty);
+      expect(page1.any((i) => i.isToday(today)), isTrue);
 
-    // Page 2: [today - 60, today - 30)
-    final page2 = await loadOccurrencePage(db, todo, historyPage: 2, anchorDate: today);
-    expect(page2, isNotEmpty);
-    expect(page2.every((i) => i.isEarlierMissed(today) || i.isMissedWithin30Days(today)), isTrue);
-  });
+      // Page 2: [today - 60, today - 30)
+      final page2 = await loadOccurrencePage(
+        db,
+        todo,
+        historyPage: 2,
+        anchorDate: today,
+      );
+      expect(page2, isNotEmpty);
+      expect(
+        page2.every(
+          (i) => i.isEarlierMissed(today) || i.isMissedWithin30Days(today),
+        ),
+        isTrue,
+      );
+    },
+  );
 
-  test('Phase 2 regression: civil 30-day paging partitions across DST transition without drift or overlap', () async {
-    // DST fall-back in America/New_York on 2026-11-01 (clocks turn back 1 hour, day is 25 hours long)
-    // Anchor date: 2026-11-15 (after DST transition).
-    // Page 1 past range: [2026-10-16, 2026-11-15)
-    // Page 2 past range: [2026-09-16, 2026-10-16)
-    // Series is Daily at 10:00 AM America/New_York, starting 2026-09-01.
-    final spec = RecurrenceSpec.parse(
-      anchor: RecurrenceAnchor(
-        source: RecurrenceAnchorSource.start,
-        value: LocalDateTime(2026, 9, 1, 10, 0, 0),
-      ),
-      timeZone: 'America/New_York',
-      rrule: 'FREQ=DAILY',
-    );
-    final id = await createSeries(spec);
-    final todo = await (db.select(db.todos)..where((row) => row.id.equals(id))).getSingle();
+  test(
+    'Phase 2 regression: civil 30-day paging partitions across DST transition without drift or overlap',
+    () async {
+      // DST fall-back in America/New_York on 2026-11-01 (clocks turn back 1 hour, day is 25 hours long)
+      // Anchor date: 2026-11-15 (after DST transition).
+      // Page 1 past range: [2026-10-16, 2026-11-15)
+      // Page 2 past range: [2026-09-16, 2026-10-16)
+      // Series is Daily at 10:00 AM America/New_York, starting 2026-09-01.
+      final spec = RecurrenceSpec.parse(
+        anchor: RecurrenceAnchor(
+          source: RecurrenceAnchorSource.start,
+          value: LocalDateTime(2026, 9, 1, 10, 0, 0),
+        ),
+        timeZone: 'America/New_York',
+        rrule: 'FREQ=DAILY',
+      );
+      final id = await createSeries(spec);
+      final todo = await (db.select(
+        db.todos,
+      )..where((row) => row.id.equals(id))).getSingle();
 
-    final anchorDate = DateTime(2026, 11, 15);
-    final page1 = await loadOccurrencePage(db, todo, historyPage: 1, anchorDate: anchorDate);
-    final page2 = await loadOccurrencePage(db, todo, historyPage: 2, anchorDate: anchorDate);
+      final anchorDate = DateTime(2026, 11, 15);
+      final page1 = await loadOccurrencePage(
+        db,
+        todo,
+        historyPage: 1,
+        anchorDate: anchorDate,
+      );
+      final page2 = await loadOccurrencePage(
+        db,
+        todo,
+        historyPage: 2,
+        anchorDate: anchorDate,
+      );
 
-    final page1Ids = page1.map((i) => i.occurrenceId).toSet();
-    final page2Ids = page2.map((i) => i.occurrenceId).toSet();
+      final page1Ids = page1.map((i) => i.occurrenceId).toSet();
+      final page2Ids = page2.map((i) => i.occurrenceId).toSet();
 
-    // No overlap between page 1 and page 2
-    expect(page1Ids.intersection(page2Ids), isEmpty);
+      // No overlap between page 1 and page 2
+      expect(page1Ids.intersection(page2Ids), isEmpty);
 
-    // Exact partition at anchorDate - 30 civil days = 2026-10-16
-    expect(page1Ids.any((id) => id.contains('2026-10-16')), isTrue);
-    expect(page2Ids.any((id) => id.contains('2026-10-15')), isTrue);
-    expect(page2Ids.any((id) => id.contains('2026-10-16')), isFalse);
+      // Exact partition at anchorDate - 30 civil days = 2026-10-16
+      expect(page1Ids.any((id) => id.contains('2026-10-16')), isTrue);
+      expect(page2Ids.any((id) => id.contains('2026-10-15')), isTrue);
+      expect(page2Ids.any((id) => id.contains('2026-10-16')), isFalse);
 
-    // Consistency of isMissedWithin30Days and isEarlierMissed
-    for (final inst in page1) {
-      if (inst.occurrence.resolvedStartInstant!.isBefore(DateTime.utc(2026, 11, 15))) {
-        expect(inst.isMissedWithin30Days(anchorDate), isTrue);
-        expect(inst.isEarlierMissed(anchorDate), isFalse);
+      // Consistency of isMissedWithin30Days and isEarlierMissed
+      for (final inst in page1) {
+        if (inst.occurrence.resolvedStartInstant!.isBefore(
+          DateTime.utc(2026, 11, 15),
+        )) {
+          expect(inst.isMissedWithin30Days(anchorDate), isTrue);
+          expect(inst.isEarlierMissed(anchorDate), isFalse);
+        }
       }
-    }
-    for (final inst in page2) {
-      expect(inst.isEarlierMissed(anchorDate), isTrue);
-      expect(inst.isMissedWithin30Days(anchorDate), isFalse);
-    }
-  });
+      for (final inst in page2) {
+        expect(inst.isEarlierMissed(anchorDate), isTrue);
+        expect(inst.isMissedWithin30Days(anchorDate), isFalse);
+      }
+    },
+  );
 }

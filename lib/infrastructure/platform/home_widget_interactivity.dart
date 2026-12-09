@@ -26,8 +26,18 @@ String? widgetDeepLinkLocation(Uri? uri) {
 }
 
 String? _quickAddLocation(Uri uri) {
-  final date = _validDate(uri.queryParameters['date']);
-  return date == null ? quickAddLocation : '$quickAddLocation?date=$date';
+  final type = uri.queryParameters['type'] == 'event' ? 'event' : 'todo';
+  // Preserve every composer field a native entry may carry (due, summary,
+  // start/end, calendarId…). Keeping only `date` silently dropped the quick
+  // create's content.
+  final query = <String, String>{...uri.queryParameters, 'type': type};
+  final date = _validDate(query['date']);
+  if (date == null) {
+    query.remove('date');
+  } else {
+    query['date'] = date;
+  }
+  return '$quickAddLocation?${Uri(queryParameters: query).query}';
 }
 
 String? _widgetPathLocation(Uri uri) {
@@ -54,19 +64,46 @@ String? _widgetPathLocation(Uri uri) {
     return '$todosLocation&view=$view';
   }
   if (segments.length == 1 && segments.first == 'new-todo') {
-    return _quickAddLocation(uri);
+    final params = <String, String>{...query, 'type': 'todo'};
+    final date = _validDate(params['date']);
+    if (date == null) {
+      params.remove('date');
+    } else {
+      params['date'] = date;
+    }
+    return '$quickAddLocation?${Uri(queryParameters: params).query}';
   }
   if (segments.length == 1 && segments.first == 'new-event') {
-    final date = _validDate(query['date']);
-    return date == null ? '/event/new' : '/event/new?date=$date';
+    final params = <String, String>{...query, 'type': 'event'};
+    final date = _validDate(params['date']);
+    if (date == null) {
+      params.remove('date');
+    } else {
+      params['date'] = date;
+    }
+    return '$quickAddLocation?${Uri(queryParameters: params).query}';
   }
   if (segments.length == 1 && segments.first == 'todo') {
     final id = _positiveInt(query['id']);
-    return id == null ? todosLocation : '/todo/detail?id=$id';
+    if (id == null) return todosLocation;
+    // A widget row bound to one occurrence must open that occurrence, not the
+    // series anchor. The same rule already applies to events below.
+    final occurrence = query['occurrence'];
+    if (occurrence == null || occurrence.isEmpty) {
+      return '/todo/detail?id=$id';
+    }
+    return '/todo/detail?id=$id'
+        '&occurrence=${Uri.encodeQueryComponent(occurrence)}';
   }
   if (segments.length == 1 && segments.first == 'event') {
     final id = _positiveInt(query['id']);
-    return id == null ? calendarLocation : '/event/detail?id=$id';
+    if (id == null) return calendarLocation;
+    // §20.2: a recurring event's row names its occurrence start. The detail
+    // is the same object plus the moment, so a link into 12/20 does not
+    // silently open the series anchor on 10/01.
+    final occurrenceStart = _validMs(query['occurrenceStart']);
+    if (occurrenceStart == null) return '/event/detail?id=$id';
+    return '/event/detail?id=$id&occurrenceStart=$occurrenceStart';
   }
   return null;
 }
@@ -87,6 +124,11 @@ String? _positiveInt(String? raw) {
   return value != null && value > 0 ? '$value' : null;
 }
 
+String? _validMs(String? raw) {
+  final value = raw == null ? null : int.tryParse(raw);
+  return value != null && value > 0 ? '$value' : null;
+}
+
 // Interactivity entry point T3's native widget buttons hit via
 // `HomeWidget.registerInteractivityCallback`. Navigation only — consuming
 // `pendingTaps` and enqueuing completes happens in the flush path, never
@@ -98,5 +140,8 @@ Future<void> widgetInteractivityCallback(Uri? uri) async {
     debugPrint('home_widget: ignored interactivity uri: $uri');
     return;
   }
-  AppRouter.router.push(location);
+  // `go`, not `push`: a second link in the same session updates the live
+  // shell (didUpdateWidget applies the new query) instead of stacking another
+  // shell page on top of the first.
+  AppRouter.router.go(location);
 }

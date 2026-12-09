@@ -20,6 +20,7 @@ import 'package:dayspark/infrastructure/platform/home_widget_service.dart';
 import 'package:dayspark/infrastructure/platform/notification_service.dart';
 
 import '../../helpers/test_database.dart';
+import '../../support/notification_gateway_adapter.dart';
 
 class _MockNotificationService extends Mock implements NotificationService {}
 
@@ -45,6 +46,7 @@ void main() {
   late AppDatabase testDb;
   late ProviderContainer container;
   late _MockNotificationService notifMock;
+  late TestNotificationGateway gateway;
   late int calId;
   // One snapshot write per flush: counting them counts refreshes, not the
   // fan-out of platform-channel calls inside a single refresh.
@@ -102,6 +104,7 @@ void main() {
         });
 
     notifMock = _MockNotificationService();
+    gateway = TestNotificationGateway(notifMock);
     when(() => notifMock.cancel(any())).thenAnswer((_) async {});
     when(
       () => notifMock.scheduleFromReminder(
@@ -117,7 +120,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(testDb),
-        notificationServiceProvider.overrideWithValue(notifMock),
+        notificationServiceProvider.overrideWithValue(gateway),
       ],
     );
     calId = await testDb
@@ -345,7 +348,9 @@ void main() {
     },
   );
 
-  test('no widget instance: commands drain and the snapshot stays current', () async {
+  test(
+    'no widget instance: commands drain and the snapshot stays current',
+    () async {
     hasWidgets = false;
     final todoId = await insertTodo();
     pendingCommands['cmd_1'] = jsonEncode({
@@ -372,7 +377,8 @@ void main() {
       isNot(contains('updateWidget')),
       reason: '没有实例时广播没有接收者，省掉三段主线程重建',
     );
-  });
+    },
+  );
 
   test('a consumed legacy tap is cleared even with no instance', () async {
     hasWidgets = false;
@@ -394,7 +400,8 @@ void main() {
       testDb.todos,
     )..where((t) => t.id.equals(todoId))).getSingle();
     expect(todo.status, 'COMPLETED', reason: '旧快照里的点击仍要执行');
-    final stored = jsonDecode(store[HomeWidgetService.snapshotKey]! as String)
+    final stored =
+        jsonDecode(store[HomeWidgetService.snapshotKey]! as String)
         as Map<String, dynamic>;
     expect(stored.containsKey('pendingTaps'), isFalse, reason: '消费后必须清除');
   });

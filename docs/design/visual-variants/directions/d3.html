@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方向 3 · 周表</title>
+<style>
+  :root {
+    --bg: #eef0f3;
+    --surface: #ffffff;
+    --ink: #14171c;
+    --muted: #5f6773;
+    --faint: #8d95a2;
+    --line: #dfe3e9;
+    --line-soft: #edf0f4;
+    --accent: #2f5bd7;
+    --accent-soft: #eaf0ff;
+    --ok: #3f7a4f;
+    --warn: #a2541c;
+    --danger: #a33a2c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 12px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  .app { display: grid; grid-template-columns: 48px minmax(0, 1fr) 306px; height: 100vh; }
+
+  .rail {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 8px 0;
+    background: #1b1e24;
+  }
+  .mark { width: 22px; height: 22px; margin-bottom: 10px; fill: #fff; }
+  .rail button {
+    position: relative;
+    width: 36px; height: 36px;
+    display: grid; place-items: center;
+    color: #9aa3b2; background: transparent;
+    border: 0; border-radius: 4px; cursor: pointer;
+  }
+  .rail button:hover { color: #fff; background: #2a2f38; }
+  .rail button.is-on { color: #fff; background: #2f5bd7; }
+  .rail button.is-on::before {
+    content: ""; position: absolute; left: -6px; top: 8px; bottom: 8px;
+    width: 2px; background: #fff;
+  }
+  .rail svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+  .rail .spacer { flex: 1; }
+
+  .content { display: flex; flex-direction: column; min-width: 0; background: var(--surface); }
+  .bar {
+    flex: 0 0 44px;
+    display: flex; align-items: center; gap: 12px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .bar h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+  .bar .date { color: var(--muted); font-size: 12px; }
+  .bar .grow { flex: 1; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+  .seg button {
+    height: 26px; padding: 0 10px;
+    color: var(--muted); background: var(--surface);
+    border: 0; border-right: 1px solid var(--line);
+    font: inherit; cursor: pointer;
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button.is-on { color: var(--ink); background: #eef0f3; font-weight: 600; }
+  .new {
+    height: 28px; padding: 0 12px;
+    color: #fff; background: var(--ink);
+    border: 0; border-radius: 3px;
+    font: inherit; font-weight: 600; cursor: pointer;
+  }
+
+  .scroll { flex: 1; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  thead th {
+    position: sticky; top: 0; z-index: 2;
+    height: 30px;
+    padding: 0 10px;
+    text-align: left;
+    color: var(--faint);
+    background: #fafbfc;
+    border-bottom: 1px solid var(--line);
+    font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  }
+  thead th.num { text-align: right; }
+  tbody tr { height: 40px; }
+  tbody td {
+    padding: 0 10px;
+    border-bottom: 1px solid var(--line-soft);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    vertical-align: middle;
+  }
+  tbody tr:hover td { background: #f7f8fa; }
+  tbody tr.is-live td { background: var(--accent-soft); }
+  tbody tr.is-live td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+  tbody tr.is-over .title { color: var(--danger); }
+  .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .t b { color: var(--ink); font-weight: 600; }
+  .title { font-size: 13px; }
+  .title .place { color: var(--faint); font-size: 11px; }
+  .kind { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+  .kind i { width: 5px; height: 5px; border-radius: 50%; background: var(--faint); }
+  .kind.event i { background: var(--accent); }
+  .kind.todo i { background: var(--ok); }
+  .cat { color: var(--muted); font-size: 11px; }
+  .state { display: inline-block; padding: 1px 6px; border-radius: 2px; font-size: 10px; font-weight: 600; letter-spacing: .02em; }
+  .state.now { color: var(--accent); background: var(--accent-soft); }
+  .state.due { color: var(--warn); background: #fbf1e6; }
+  .state.over { color: var(--danger); background: #fbecea; }
+  .state.todo { color: var(--ok); background: #edf5ef; }
+  .state.done { color: var(--faint); background: #f1f3f6; }
+  .state.plan { color: var(--muted); background: #f1f3f6; }
+  .num { text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+  .section-row td {
+    height: 28px;
+    padding: 0 10px;
+    background: #fafbfc;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+    font-size: 11px; font-weight: 600;
+  }
+  .section-row .count { margin-left: 6px; color: var(--faint); font-weight: 400; }
+
+  .detail { border-left: 1px solid var(--line); background: var(--surface); padding: 16px 16px 20px; overflow: auto; }
+  .detail .eyebrow { color: var(--faint); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  .detail h2 { margin: 8px 0 2px; font-size: 17px; line-height: 1.3; font-weight: 650; letter-spacing: -.01em; }
+  .detail .place { color: var(--muted); font-size: 12px; }
+  .detail .chips { display: flex; gap: 6px; margin: 12px 0 16px; }
+  dl { margin: 0; border-top: 1px solid var(--line); }
+  .field { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+  .field dt { color: var(--faint); font-size: 11px; }
+  .field dd { margin: 0; color: var(--ink); font-size: 12px; }
+  .detail .actions { display: flex; gap: 6px; margin-top: 16px; }
+  .detail .actions button {
+    height: 30px; padding: 0 10px;
+    font: inherit; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 3px; cursor: pointer;
+  }
+  .detail .actions .primary { color: #fff; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .detail .notes { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; }
+
+  .tabs { display: none; }
+  .capture { display: none; }
+
+  @media (max-width: 760px) {
+    body { overflow: auto; }
+    .app { display: flex; flex-direction: column; height: auto; min-height: 100vh; }
+    .rail { display: none; }
+    .detail { display: none; }
+    .content { flex: 1; display: flex; flex-direction: column; }
+    .bar { position: sticky; top: 0; z-index: 10; gap: 10px; padding: 0 14px; }
+    .bar h1 { font-size: 16px; }
+    .bar .date, .seg, .new { display: none; }
+    .tabs {
+      display: flex; gap: 2px;
+      padding: 8px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+    }
+    .tabs a { padding: 5px 10px; border-radius: 3px; color: var(--muted); text-decoration: none; font-size: 12px; }
+    .tabs a.is-on { background: #eef0f3; color: var(--ink); font-weight: 600; }
+    .scroll { flex: 1; overflow: visible; }
+    thead { display: none; }
+    table, tbody, tr, td { display: block; width: 100%; }
+    tbody tr {
+      position: relative;
+      height: auto;
+      padding: 10px 14px 10px 58px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+    tbody tr.is-live { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+    tbody td { border: 0; padding: 0; display: block; white-space: normal; overflow: visible; }
+    tbody td.col-time {
+      position: absolute; left: 12px; top: 10px;
+      width: 40px;
+      font-size: 11px;
+    }
+    tbody td.col-kind, tbody td.col-cat, tbody td.col-num { display: none; }
+    tbody td.col-state { position: absolute; right: 12px; top: 10px; width: auto; }
+    .title { font-size: 14px; padding-right: 46px; }
+    .title .place { display: block; margin-top: 2px; }
+    tr .sub { display: block; margin-top: 3px; color: var(--faint); font-size: 11px; }
+    .section-row { padding: 6px 14px; }
+    .section-row td { padding: 0; }
+    .capture {
+      position: sticky; bottom: 0; z-index: 10;
+      display: flex; align-items: center; gap: 8px;
+      height: 52px; padding: 0 12px;
+      background: var(--surface);
+      border-top: 1px solid var(--line);
+    }
+    .capture-btn { flex: 1; height: 36px; text-align: left; color: var(--muted); background: #f4f5f7; border: 1px solid var(--line); border-radius: 3px; font: inherit; padding: 0 12px; }
+    .capture-add { width: 36px; height: 36px; border: 0; border-radius: 3px; background: var(--ink); color: #fff; font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="主导航">
+    <svg class="mark" viewBox="0 0 16 16"><path d="M8 1.6 9.55 6.45 14.4 8 9.55 9.55 8 14.4 6.45 9.55 1.6 8 6.45 6.45Z"/></svg>
+    <button type="button" class="is-on" title="今天">
+      <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.4"/><circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none"/></svg>
+    </button>
+    <button type="button" title="待办">
+      <svg viewBox="0 0 16 16"><path d="M3 4.2h10M3 8h10M3 11.8h10"/></svg>
+    </button>
+    <button type="button" title="日历">
+      <svg viewBox="0 0 16 16"><rect x="2.4" y="3.4" width="11.2" height="10.2" rx="1"/><path d="M2.4 6.4h11.2M5.4 2.2v2.4M10.6 2.2v2.4"/></svg>
+    </button>
+    <div class="spacer"></div>
+    <button type="button" title="搜索">
+      <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.6 13.6"/></svg>
+    </button>
+  </nav>
+
+  <div class="content">
+    <header class="bar">
+      <h1>今天</h1>
+      <span class="date">11月15日 周日</span>
+      <div class="grow"></div>
+      <div class="seg">
+        <button type="button" class="is-on">日</button>
+        <button type="button">周</button>
+        <button type="button">月</button>
+      </div>
+      <button class="new" type="button">新建</button>
+    </header>
+
+    <div class="tabs">
+      <a href="#today" class="is-on">今天</a>
+      <a href="#todo">待办</a>
+      <a href="#calendar">日历</a>
+    </div>
+
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:76px">时间</th>
+            <th style="width:64px">类型</th>
+            <th>事项</th>
+            <th style="width:62px">类别</th>
+            <th style="width:76px">状态</th>
+            <th style="width:56px" class="num">时长</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+        <tbody id="uns-rows"></tbody>
+      </table>
+    </div>
+
+    <div class="capture">
+      <button class="capture-btn" type="button">添加任务或事件</button>
+      <button class="capture-add" type="button" aria-label="新建">+</button>
+    </div>
+  </div>
+
+  <aside class="detail" id="detail"></aside>
+</div>
+
+<script src="../data.js"></script>
+<script>
+(function () {
+  'use strict';
+  var DS = window.DS;
+  function minutes(s) { var p = s.split(':'); return +p[0] * 60 + +p[1]; }
+  function el(t, c, x) { var n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; }
+  function td(c, x) { var n = el('td', c); if (x != null) n.textContent = x; return n; }
+  var now = DS.now.minutes;
+
+  function catName(c) { return DS.categories[c] ? DS.categories[c].label : ''; }
+
+  var items = [];
+  DS.events.forEach(function (e) {
+    var start = minutes(e.start);
+    items.push({
+      kind: 'event', id: e.id, title: e.title, place: e.place, cat: e.cat,
+      sort: start, time: e.start + '–' + e.end,
+      start: e.start, end: e.end,
+      live: start <= now && minutes(e.end) > now,
+      state: start <= now && minutes(e.end) > now ? 'now' : 'plan',
+      stateText: start <= now && minutes(e.end) > now ? '进行中' : '事件',
+      duration: (minutes(e.end) - start) + ' 分',
+    });
+  });
+  DS.todos.forEach(function (t) {
+    if (t.done) {
+      items.push({ kind: 'todo', id: t.id, title: t.title, cat: t.cat, sort: 10000, time: '—', state: 'done', stateText: '已完成', done: true });
+      return;
+    }
+    if (t.status === 'today') {
+      items.push({
+        kind: 'todo', id: t.id, title: t.title, cat: t.cat,
+        sort: minutes(t.dueShort), time: t.dueShort,
+        state: 'due', stateText: '今天截止', due: t.dueLabel,
+      });
+    } else if (t.status === 'overdue') {
+      items.push({
+        kind: 'todo', id: t.id, title: t.title, cat: t.cat,
+        sort: -1, time: t.dueShort,
+        state: 'over', stateText: '逾期', due: t.dueLabel, over: true,
+      });
+    }
+  });
+  items.sort(function (a, b) { return a.sort - b.sort; });
+
+  var selected = items.filter(function (i) { return i.live; })[0] || items[0];
+
+  function renderDetail(item) {
+    if (!item) return;
+    var d = document.getElementById('detail');
+    d.textContent = '';
+    d.appendChild(el('div', 'eyebrow', item.kind === 'event' ? '事件' : '任务'));
+    d.appendChild(el('h2', '', item.title));
+    if (item.place) d.appendChild(el('div', 'place', item.place));
+    var chips = el('div', 'chips');
+    var st = el('span', 'state ' + item.state, item.stateText);
+    chips.appendChild(st);
+    chips.appendChild(el('span', 'cat', catName(item.cat)));
+    d.appendChild(chips);
+
+    var dl = el('dl');
+    function field(k, v) {
+      var row = el('div', 'field');
+      row.appendChild(el('dt', '', k));
+      row.appendChild(el('dd', '', v));
+      dl.appendChild(row);
+    }
+    field('时间', item.time);
+    field('类别', catName(item.cat));
+    field('状态', item.stateText);
+    if (item.kind === 'event') field('地点', item.place || '未填写');
+    else field('截止', item.due || '无');
+    field('提醒', '提前 30 分钟');
+    d.appendChild(dl);
+
+    var actions = el('div', 'actions');
+    actions.appendChild(el('button', 'primary', item.kind === 'todo' ? '标记完成' : '编辑事件'));
+    actions.appendChild(el('button', '', '推迟'));
+    d.appendChild(actions);
+    d.appendChild(el('div', 'notes', '备注：添加备注…'));
+  }
+
+  function renderRows() {
+    var tbody = document.getElementById('rows');
+    tbody.textContent = '';
+
+    var overdue = items.filter(function (i) { return i.over; });
+    var rest = items.filter(function (i) { return !i.over && !i.done; });
+
+    function section(title, count) {
+      var tr = el('tr', 'section-row');
+      var cell = el('td');
+      cell.colSpan = 6;
+      cell.appendChild(document.createTextNode(title));
+      cell.appendChild(el('span', 'count', String(count)));
+      tr.appendChild(cell);
+      tbody.appendChild(tr);
+    }
+
+    if (overdue.length) {
+      section('已逾期', overdue.length);
+      overdue.forEach(function (i) { tbody.appendChild(row(i)); });
+    }
+    section('今天的日程', rest.length);
+    rest.forEach(function (i) { tbody.appendChild(row(i)); });
+  }
+
+  function row(item) {
+    var tr = el('tr', (item.live ? 'is-live ' : '') + (item.over ? 'is-over' : ''));
+    tr.setAttribute('data-id', item.id);
+    tr.addEventListener('click', function () {
+      Array.prototype.forEach.call(document.querySelectorAll('tr.is-selected'), function (x) { x.classList.remove('is-selected'); });
+      tr.classList.add('is-selected');
+      renderDetail(item);
+    });
+
+    var time = td('col-time t');
+    if (item.kind === 'event') {
+      time.appendChild(el('b', '', item.start));
+    } else {
+      time.textContent = item.time;
+    }
+    tr.appendChild(time);
+
+    var kind = td('col-kind');
+    var k = el('span', 'kind ' + item.kind);
+    k.appendChild(el('i'));
+    k.appendChild(el('span', '', item.kind === 'event' ? '事件' : '任务'));
+    kind.appendChild(k);
+    tr.appendChild(kind);
+
+    var title = td('col-title');
+    var tt = el('div', 'title');
+    tt.appendChild(document.createTextNode(item.title));
+    if (item.place) tt.appendChild(el('span', 'place', ' · ' + item.place));
+    title.appendChild(tt);
+    if (item.kind === 'todo' && item.due) title.appendChild(el('span', 'sub', '截止 ' + item.due));
+    tr.appendChild(title);
+
+    tr.appendChild(td('col-cat cat', catName(item.cat)));
+
+    var state = td('col-state');
+    state.appendChild(el('span', 'state ' + item.state, item.stateText));
+    tr.appendChild(state);
+
+    tr.appendChild(td('col-num num', item.duration || '—'));
+    return tr;
+  }
+
+  renderRows();
+
+  var uns = document.getElementById('uns-rows');
+  var unscheduled = DS.todos.filter(function (t) { return !t.due && !t.done; });
+  var head = el('tr', 'section-row');
+  var hc = el('td');
+  hc.colSpan = 6;
+  hc.appendChild(document.createTextNode('未安排'));
+  hc.appendChild(el('span', 'count', String(unscheduled.length)));
+  head.appendChild(hc);
+  uns.appendChild(head);
+  unscheduled.forEach(function (t) {
+    var tr = el('tr');
+    tr.appendChild(td('col-time t', '—'));
+    var kind = td('col-kind');
+    var k = el('span', 'kind todo');
+    k.appendChild(el('i'));
+    k.appendChild(el('span', '', '任务'));
+    kind.appendChild(k);
+    tr.appendChild(kind);
+    var title = td('col-title');
+    title.appendChild(el('div', 'title', t.title));
+    tr.appendChild(title);
+    tr.appendChild(td('col-cat cat', catName(t.cat)));
+    tr.appendChild(td('col-state'));
+    tr.appendChild(td('col-num num', '—'));
+    tr.addEventListener('click', function () {
+      renderDetail({ kind: 'todo', title: t.title, cat: t.cat, time: '未安排', state: 'todo', stateText: '未安排', due: '' });
+    });
+    uns.appendChild(tr);
+  });
+
+  renderDetail(selected);
+  window.__READY__ = true;
+})();
+</script>
+</body>
+</html>

@@ -61,6 +61,13 @@ abstract class SyncCursorStore {
   Future<bool?> readReminderTagAttachmentCapabilityState();
   Future<void> writeReminderTagAttachmentCapabilityState(bool enabled);
 
+  /// Whether this device has already pushed its calendars as entities to a
+  /// server that understands them. Null on a build that predates calendar
+  /// sync: its calendars were never sent, so the first round must queue them
+  /// even though nothing about them changed locally.
+  Future<bool?> readCalendarEntityState();
+  Future<void> writeCalendarEntityState(bool enabled);
+
   /// Identity/server switch: a watermark only means anything relative to
   /// the dataset it was raised against (account_provider resets it there).
   Future<void> clear();
@@ -78,6 +85,7 @@ class PrefsSyncCursorStore implements SyncCursorStore {
       'sync_task_instance_state_capability_enabled';
   static const _reminderTagAttachmentCapabilityKey =
       'sync_reminder_tag_attachment_capability_enabled';
+  static const _calendarEntityKey = 'sync_calendar_entity_enabled';
 
   final SharedPreferences _prefs;
 
@@ -118,6 +126,14 @@ class PrefsSyncCursorStore implements SyncCursorStore {
   @override
   Future<void> writeReminderTagAttachmentCapabilityState(bool enabled) =>
       _prefs.setBool(_reminderTagAttachmentCapabilityKey, enabled);
+
+  @override
+  Future<bool?> readCalendarEntityState() async =>
+      _prefs.getBool(_calendarEntityKey);
+
+  @override
+  Future<void> writeCalendarEntityState(bool enabled) =>
+      _prefs.setBool(_calendarEntityKey, enabled);
 
   @override
   Future<void> clear() async {

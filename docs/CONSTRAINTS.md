@@ -1,3 +1,5 @@
+> 本文保留工程安全约束和历史技术教训。旧 UI、阶段及 SPEC 章节仅是当时的证据，不是当前设计或业务权威；参见 [接续入口](START_HERE.md)。涉及具体实现前核对现行源码与 [R9.1 规格](../SPEC.md)。
+
 # Technical Constraints / 技术约束记录
 
 > 防止上下文压缩后遗忘已踩过的坑，导致回归 bug。
@@ -748,3 +750,9 @@
 - **Why**: 2026-11-12 runner 侧静默变了两个值，代码一字未改而所有 PR 全红：stable 浮动到 Flutter 3.50.0，`package:flutter/material.dart` 被标 deprecated，`flutter analyze` 在 info 级 `deprecated_member_use` 上失败；`ubuntu-latest` 默认 JDK 变成 25.0.5，Gradle 8.14 拒绝，`build-android` 21 秒失败。根因在 runner，改业务代码解决不了
 - 升级 Flutter / Gradle / JDK 是显式改动：`pubspec` 环境、`gradle/wrapper`、两个 workflow 一起改，先普通 push 验证再打 tag
 - **Date**: 2026-11-13
+
+## 规范治理
+
+- 不得把旧规格整体降级而未先提取仍有效的数据与集成契约。先核对现行规格、源码及共享协议，再为有效规则指定唯一权威来源。
+  - **Why**：基线重建时旧 SPEC 同时包含过时视觉和仍承重的同步、数据安全等契约，整体降级会使后续开发遗漏约束。
+  - **Date**：2026-12-05

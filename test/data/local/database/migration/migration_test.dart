@@ -336,6 +336,9 @@ Future<void> _runAndVerify(File file) async {
 
     // v8: CalDAV sync columns dropped
     final calendarCols = await columnsOf('calendars');
+    // v19: calendars carry a server revision so the entity can be pushed.
+    // v20: reminders carry their explicit rule (offset_seconds).
+    expect(calendarCols, contains('server_rev'));
     expect(calendarCols, isNot(contains('caldav_href')));
     expect(calendarCols, isNot(contains('sync_token')));
     expect(calendarCols, isNot(contains('etag')));
@@ -448,13 +451,13 @@ void main() {
     });
 
     test(
-      'v11 → v16 marks legacy recurrence without inferring timezone or inventing instance state',
+      'v11 → v20 marks legacy recurrence without inferring timezone or inventing instance state',
       () async {
         final file = _createV11Database();
         try {
           final db = AppDatabase.forExecutor(NativeDatabase(file));
           try {
-            expect(db.schemaVersion, 16);
+            expect(db.schemaVersion, 20);
             final todos = await (db.select(
               db.todos,
             )..orderBy([(row) => OrderingTerm.asc(row.id)])).get();
@@ -485,6 +488,15 @@ void main() {
             expect(todos[3].startDate, isNotNull);
             expect(todos[3].dueDate, isNotNull);
             expect(todos[4].deletedAt, isNotNull);
+            // v17: the due kind is unknown on legacy rows, never guessed.
+            expect(todos[2].dueHasTime, isNull);
+            expect(
+              (await (db.select(
+                db.calendars,
+              )).get()).where((row) => row.isDefault).length,
+              1,
+              reason: 'v17 stamps exactly one Default Calendar',
+            );
             expect(todos[1].syncId, 'todo-sync-2');
             expect(await (db.select(db.todoTags)).get(), hasLength(1));
             expect(await (db.select(db.attachments)).get(), hasLength(1));
@@ -509,24 +521,25 @@ void main() {
       },
     );
 
-    test('fresh database at v16 initializes correctly', () async {
+    test('fresh database at v20 initializes correctly', () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       try {
-        expect(db.schemaVersion, 16);
+        expect(db.schemaVersion, 20);
         expect(db.migration.onCreate, isNotNull);
         expect(db.migration.onUpgrade, isNotNull);
 
         final calendars = await (db.select(db.calendars)).get();
         expect(calendars.length, 1);
         expect(calendars.first.name, 'Personal');
+        expect(calendars.first.isDefault, isTrue);
       } finally {
         await db.close();
       }
     });
 
-    test('schema snapshot exists for v16', () async {
+    test('schema snapshot exists for v17', () async {
       final schemaFile = File(
-        'drift_schemas/app_database/drift_schema_v16.json',
+        'drift_schemas/app_database/drift_schema_v18.json',
       );
       expect(
         await schemaFile.exists(),

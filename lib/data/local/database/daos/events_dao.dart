@@ -2,12 +2,15 @@ import 'package:drift/drift.dart';
 import '../app_database.dart';
 import '../tables/events_table.dart';
 import '../tables/event_tags_table.dart';
+import '../tables/tags_table.dart';
+import '../tables/calendars_table.dart';
+import '../../../../domain/services/search_relevance.dart';
 import '../tables/reminders_table.dart';
 import '../tables/attachments_table.dart';
 
 part 'events_dao.g.dart';
 
-@DriftAccessor(tables: [Events, EventTags, Reminders, Attachments])
+@DriftAccessor(tables: [Events, EventTags, Reminders, Attachments, Tags, Calendars])
 class EventsDao extends DatabaseAccessor<AppDatabase> with _$EventsDaoMixin {
   EventsDao(super.db);
 
@@ -53,21 +56,76 @@ class EventsDao extends DatabaseAccessor<AppDatabase> with _$EventsDaoMixin {
     return into(events).insertOnConflictUpdate(entry);
   }
 
+  /// §14.2/§14.3: event title, notes, location, tag name and calendar name
+  /// all match; relevance runs exact title → prefix → contains → tag/calendar
+  /// → location → notes, then the nearest start within a tier.
   Future<List<Event>> searchEvents(
     String query, {
     int limit = 100,
     int offset = 0,
   }) {
-    final pattern = '%$query%';
+    final pattern = SearchPattern(query);
+    if (pattern.needle.isEmpty) return Future.value(const <Event>[]);
+    final summary = events.summary.lower();
+    final notes = events.description.lower();
+    final location = events.location.lower();
+    final tagHit = existsQuery(
+      select(eventTags).join([
+        innerJoin(tags, tags.id.equalsExp(eventTags.tagId)),
+      ])..where(
+        eventTags.eventId.equalsExp(events.id) &
+            tags.name.lower().like(pattern.contains, escapeChar: kSearchLikeEscape),
+      ),
+    );
+    final calendarHit = existsQuery(
+      select(calendars)..where(
+        (c) =>
+            events.calendarId.equalsExp(c.id) &
+            c.name.lower().like(
+              pattern.contains,
+              escapeChar: kSearchLikeEscape,
+            ),
+      ),
+    );
+    var rank = const Variable(SearchTier.notes).iif(
+      notes.like(pattern.contains, escapeChar: kSearchLikeEscape),
+      const Variable(SearchTier.none),
+    );
+    rank = const Variable(SearchTier.location).iif(
+      location.like(pattern.contains, escapeChar: kSearchLikeEscape),
+      rank,
+    );
+    rank = const Variable(SearchTier.tagOrCalendar).iif(
+      tagHit | calendarHit,
+      rank,
+    );
+    rank = const Variable(SearchTier.titleContains).iif(
+      summary.like(pattern.contains, escapeChar: kSearchLikeEscape),
+      rank,
+    );
+    rank = const Variable(SearchTier.titlePrefix).iif(
+      summary.like(pattern.prefix, escapeChar: kSearchLikeEscape),
+      rank,
+    );
+    rank = const Variable(SearchTier.exactTitle).iif(
+      summary.equals(pattern.needle),
+      rank,
+    );
     return (select(events)
           ..where(
             (t) =>
                 t.deletedAt.isNull() &
-                (t.summary.like(pattern) |
-                    t.description.like(pattern) |
-                    t.location.like(pattern)),
+                (summary.like(pattern.contains, escapeChar: kSearchLikeEscape) |
+                    notes.like(pattern.contains, escapeChar: kSearchLikeEscape) |
+                    location.like(pattern.contains, escapeChar: kSearchLikeEscape) |
+                    tagHit |
+                    calendarHit),
           )
-          ..orderBy([(t) => OrderingTerm.asc(t.startDt)])
+          ..orderBy([
+            (t) => OrderingTerm.desc(rank),
+            (t) => OrderingTerm.asc(t.startDt),
+            (t) => OrderingTerm.desc(t.updatedAt),
+          ])
           ..limit(limit, offset: offset))
         .get();
   }

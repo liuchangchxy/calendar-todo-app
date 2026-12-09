@@ -46,17 +46,21 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 20;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (Migrator m) async {
       await m.createAll();
-      // Seed a default local calendar so the app has one from the start
+      // Seed the default local calendar so the app has one from the start.
+      // It is marked default because a brand-new database has no other
+      // candidate — and every later create must go through the writer that
+      // keeps exactly one row flagged.
       await into(calendars).insert(
         CalendarsCompanion.insert(
           name: 'Personal',
           color: const Value('#5F7183'),
+          isDefault: const Value(true),
         ),
       );
     },
@@ -198,7 +202,51 @@ class AppDatabase extends _$AppDatabase {
       if (from < 16) {
         // EXDATE on the event row: "delete this occurrence" needs to leave the
         // series intact, and a nullable column costs no rewrite.
-        await m.addColumn(events, events.exdates);
+        await _addColumnIfMissing(m, events, events.exdates);
+      }
+      if (from < 17) {
+        // R9.1 §23 P0: an explicit due-date kind on every todo, and a
+        // persisted Default Calendar. Existing rows keep dueHasTime NULL —
+        // unknown, which the readers treat as the old midnight rule — until a
+        // write stamps the real answer.
+        await _addColumnIfMissing(m, todos, todos.dueHasTime);
+        await _addColumnIfMissing(m, calendars, calendars.isDefault);
+        // The flag is repaired after every column is in place (below): a
+        // select reads the whole row, so touching calendars here would read
+        // columns added by later steps as missing.
+      }
+      if (from < 18) {
+        // R9.1 §8.4: the window in which cancelling a completion also restores
+        // the plan it released. Null on every existing row — nothing was
+        // completed with an undo window in mind.
+        await _addColumnIfMissing(m, todos, todos.completionReversibleUntil);
+      }
+      if (from < 19) {
+        // R9.1 §23 P0: calendars become a sync entity (identity / name /
+        // colour / Default flag). Existing rows keep rev 0 and sync_id NULL;
+        // the first enqueue assigns the identity, exactly like other types.
+        await _addColumnIfMissing(m, calendars, calendars.serverRev);
+      }
+      if (from < 20) {
+        // R9.1 recurring reminders: the reminder stores the rule (offset from
+        // the parent's reference), not only a materialised instant. Backfill
+        // from the current pair so every existing reminder keeps its lead
+        // time; parents without a reference leave the column NULL.
+        await _addColumnIfMissing(m, reminders, reminders.offsetSeconds);
+        await customStatement('''
+          UPDATE reminders
+          SET offset_seconds = (
+            CASE parent_type
+              WHEN 'event' THEN (
+                SELECT start_dt FROM events WHERE events.id = reminders.parent_id
+              )
+              ELSE (
+                SELECT due_date FROM todos WHERE todos.id = reminders.parent_id
+              )
+            END
+          ) - trigger_time
+          WHERE offset_seconds IS NULL
+        ''');
       }
       // Ensure default calendar exists for existing installs
       if (from >= 1) {
@@ -208,12 +256,54 @@ class AppDatabase extends _$AppDatabase {
             CalendarsCompanion.insert(
               name: 'Personal',
               color: const Value('#5F7183'),
+              isDefault: const Value(true),
             ),
           );
+        } else {
+          await _markFirstCalendarDefault();
         }
       }
     },
   );
+
+  /// Adds a column only when the table does not already have it.
+  ///
+  /// A database whose `user_version` lagged its actual schema — an interrupted
+  /// upgrade, or a second build opening the same file — made every later open
+  /// fail on "duplicate column name", which surfaced as Today's retry state.
+  /// The schema is the truth; the version is a hint that can lag it, so each
+  /// step checks the table before it writes.
+  Future<void> _addColumnIfMissing(
+    Migrator m,
+    TableInfo<Table, dynamic> table,
+    GeneratedColumn<Object> column,
+  ) async {
+    final info = await customSelect(
+      'PRAGMA table_info(${table.actualTableName})',
+    ).get();
+    final present = info.any((row) => row.read<String>('name') == column.name);
+    if (!present) await m.addColumn(table, column);
+  }
+
+  /// Exactly one calendar is the default. Picks the lowest sort order when
+  /// none is marked, and repairs the state when several were.
+  Future<void> _markFirstCalendarDefault() async {
+    final rows = await (select(
+      calendars,
+    )..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+    if (rows.isEmpty) return;
+    if (rows.where((row) => row.isDefault).length == 1) return;
+    final keep = rows.firstWhere(
+      (row) => row.isDefault,
+      orElse: () => rows.first,
+    );
+    await (update(calendars)..where((t) => t.isDefault.equals(true))).write(
+      const CalendarsCompanion(isDefault: Value(false)),
+    );
+    await (update(calendars)..where((t) => t.id.equals(keep.id))).write(
+      const CalendarsCompanion(isDefault: Value(true)),
+    );
+  }
 
   // DAOs
   @override

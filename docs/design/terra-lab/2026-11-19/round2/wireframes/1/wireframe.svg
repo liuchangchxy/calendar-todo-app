@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+<rect width="1280" height="800" fill="white"/>
+<g font-family="Arial, sans-serif" fill="#111" font-size="16">
+<path d="M0 66H1280 M0 730H1280" stroke="#888"/>
+<text x="32" y="42" font-size="22">DaySpark</text><text x="400" y="42" font-weight="bold">今天</text><text x="495" y="42">日历</text><text x="590" y="42">待办</text><path d="M396 54h38" stroke="#111" stroke-width="3"/>
+<rect x="1120" y="17" width="125" height="34" fill="white" stroke="#333"/><text x="1140" y="40">＋ 新建 ▾</text>
+<text x="45" y="113" font-size="28">11月15日 周日</text><text x="45" y="143" fill="#555">今天 · 系统日期的只读投影</text><text x="1120" y="113" font-size="24">15:00</text><text x="1120" y="140" fill="#555">当前时间</text>
+<text x="45" y="198" font-size="20" font-weight="bold">今天的时间脉络</text><text x="45" y="224" fill="#555">现在 → 接下来 · 按开始时间排列</text>
+<path d="M95 295H1185" stroke="#777" stroke-width="2"/><path d="M140 278v34 M420 278v34 M700 278v34 M980 278v34" stroke="#333"/>
+<text x="100" y="268">14:30</text><text x="393" y="268">16:00</text><text x="673" y="268">17:30</text><text x="953" y="268">18:30</text>
+<rect x="45" y="320" width="255" height="112" fill="#e8e8e8" stroke="#555"/><text x="60" y="344" font-weight="bold">现在 · 牙医复诊</text><text x="60" y="369">14:30–15:15</text><text x="60" y="395">明州口腔 · 健康</text>
+<rect x="320" y="320" width="255" height="112" fill="white" stroke="#555"/><text x="335" y="344" font-weight="bold">整理周会纪要并群发</text><text x="335" y="369">16:00–17:00 · 工作</text><text x="335" y="395">日程</text>
+<rect x="600" y="320" width="255" height="112" fill="white" stroke="#555"/><text x="615" y="344" font-weight="bold">钢琴课</text><text x="615" y="369">17:30–18:00</text><text x="615" y="395">小陈 · 生活</text>
+<rect x="880" y="320" width="255" height="112" fill="white" stroke="#555"/><text x="895" y="344" font-weight="bold">和朋友吃饭</text><text x="895" y="369">18:30–19:30</text><text x="895" y="395">云南小馆 · 生活</text>
+<path d="M420 432v24" stroke="#555"/><rect x="320" y="456" width="255" height="85" fill="#f3f3f3" stroke="#555"/><text x="335" y="481">☐ 提交周报给林总</text><text x="335" y="506" font-size="14">计划 16:00–17:00 · 工作</text><text x="335" y="527" font-size="14">今天 18:00 截止</text>
+<path d="M45 568H1235" stroke="#aaa"/><text x="45" y="602" font-size="20" font-weight="bold">待处理</text>
+<text x="45" y="640">已逾期 2</text><text x="45" y="671">☐ 给房东转房租 ¥3,800 · 10/26</text><text x="45" y="701">☐ 续签宽带合同 · 11/14</text>
+<path d="M530 590v120" stroke="#aaa"/><text x="560" y="640">未安排 8　查看全部 →</text><text x="560" y="671">☐ 把车送去保养</text><text x="560" y="701">☐ 给妈妈回电话</text>
+<path d="M960 590v120" stroke="#aaa"/><text x="990" y="640">已完成 2　展开 →</text><text x="990" y="677" font-size="14">快速捕获 ＋ →</text><text x="990" y="702" font-size="13" fill="#555">无截止日期，无计划执行</text>
+<text x="45" y="763" font-size="14" fill="#555">新建 → 选择待办 / 日程　　读取失败 → 显示错误及重试　　□ 点击完成待办</text>
+</g></svg>

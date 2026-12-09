@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+<rect width="1280" height="800" fill="white"/>
+<g font-family="Arial, sans-serif" fill="#222">
+<rect x="0" y="0" width="176" height="800" fill="#eee"/>
+<text x="24" y="48" font-size="21" font-weight="bold">DaySpark</text>
+<rect x="14" y="88" width="148" height="42" fill="#ccc"/><text x="28" y="115" font-size="17">今天</text>
+<text x="28" y="160" font-size="17">日历</text><text x="28" y="207" font-size="17">待办</text>
+<rect x="20" y="708" width="136" height="40" fill="white" stroke="#777"/><text x="36" y="734" font-size="16">＋ 新建 ▾</text>
+<text x="20" y="774" font-size="12" fill="#555">选择：待办 / 日程</text>
+<line x1="176" y1="0" x2="176" y2="800" stroke="#999"/>
+<text x="208" y="49" font-size="22" font-weight="bold">今天</text><text x="208" y="78" font-size="14" fill="#555">11月15日 周日　　15:00（只读）</text>
+<rect x="208" y="103" width="430" height="42" fill="#f3f3f3" stroke="#bbb"/><text x="222" y="130" font-size="15">快速捕获待办（无截止、无计划）　＋</text>
+<text x="208" y="183" font-size="14" fill="#555">选择集合</text>
+<rect x="208" y="197" width="98" height="32" fill="#ccc"/><text x="222" y="218" font-size="14">今日概览</text>
+<rect x="313" y="197" width="86" height="32" fill="white" stroke="#aaa"/><text x="327" y="218" font-size="14">接下来 3</text>
+<rect x="406" y="197" width="90" height="32" fill="white" stroke="#aaa"/><text x="418" y="218" font-size="14">未安排 8</text>
+<rect x="503" y="197" width="88" height="32" fill="white" stroke="#aaa"/><text x="516" y="218" font-size="14">已完成 2</text>
+<text x="208" y="264" font-size="14" font-weight="bold">正在进行</text>
+<rect x="208" y="277" width="430" height="70" fill="#e3e3e3" stroke="#666"/><text x="226" y="304" font-size="17">牙医复诊</text><text x="226" y="328" font-size="13" fill="#555">日程　14:30–15:15　明州口腔</text><text x="603" y="318" font-size="18">›</text>
+<text x="208" y="382" font-size="14" font-weight="bold">今天截止 · 计划执行</text>
+<rect x="208" y="394" width="430" height="76" fill="white" stroke="#aaa"/><circle cx="229" cy="421" r="9" fill="white" stroke="#555"/><text x="249" y="425" font-size="17">提交周报给林总</text><text x="249" y="449" font-size="13" fill="#555">计划 16:00–17:00　截止 18:00</text><text x="603" y="435" font-size="18">›</text>
+<text x="208" y="505" font-size="14" font-weight="bold">逾期未完成　2</text>
+<rect x="208" y="517" width="430" height="62" fill="white" stroke="#aaa"/><circle cx="229" cy="546" r="9" fill="white" stroke="#555"/><text x="249" y="545" font-size="16">给房东转房租 ¥3,800</text><text x="249" y="565" font-size="13" fill="#555">逾期 10/26</text>
+<rect x="208" y="579" width="430" height="62" fill="white" stroke="#aaa"/><circle cx="229" cy="608" r="9" fill="white" stroke="#555"/><text x="249" y="608" font-size="16">续签宽带合同</text><text x="249" y="628" font-size="13" fill="#555">逾期 11/14</text>
+<text x="208" y="681" font-size="13" fill="#555">切换集合查看后续日程、未安排和已完成</text>
+<line x1="670" y1="0" x2="670" y2="800" stroke="#aaa"/>
+<text x="705" y="50" font-size="14" fill="#555">选中事项详情</text><text x="705" y="120" font-size="30" font-weight="bold">牙医复诊</text>
+<text x="705" y="164" font-size="16">正在进行　14:30–15:15</text><line x1="705" y1="192" x2="1235" y2="192" stroke="#bbb"/>
+<text x="705" y="236" font-size="15">日程</text><text x="833" y="236" font-size="15">健康</text>
+<text x="705" y="278" font-size="15">地点</text><text x="833" y="278" font-size="15">明州口腔</text>
+<rect x="705" y="334" width="190" height="42" fill="white" stroke="#777"/><text x="725" y="361" font-size="15">打开日程详情</text>
+<text x="705" y="445" font-size="14" fill="#555">选择左侧待办可查看计划与截止信息；</text><text x="705" y="469" font-size="14" fill="#555">点击待办前的圆圈直接完成。</text>
+<rect x="705" y="574" width="530" height="113" fill="#f4f4f4" stroke="#bbb" stroke-dasharray="5 4"/><text x="725" y="603" font-size="14">状态示意：读取失败时替代内容</text><text x="725" y="631" font-size="15">今天的内容读取失败</text><text x="725" y="662" font-size="15">重试</text>
+</g></svg>

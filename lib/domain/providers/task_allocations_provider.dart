@@ -251,6 +251,13 @@ final cancelTaskAllocationProvider = Provider<Future<void> Function(int)>((
       RecordScope.run(db, (tx) => TaskAllocationWriter.cancel(db, tx, id));
 });
 
+final restoreTaskAllocationProvider =
+    Provider<Future<void> Function(int)>((ref) {
+      final db = ref.read(databaseProvider);
+      return (int id) =>
+          RecordScope.run(db, (tx) => TaskAllocationWriter.restore(db, tx, id));
+    });
+
 final class TaskAllocationCalendarItem {
   const TaskAllocationCalendarItem({
     required this.allocation,

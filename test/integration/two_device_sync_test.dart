@@ -1,7 +1,8 @@
 import 'dart:io';
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show BooleanExpressionOperators, Value, driftRuntimeOptions;
+import 'package:drift/drift.dart'
+    show BooleanExpressionOperators, Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -333,7 +334,11 @@ Future<String> _syncIdOfTodo(AppDatabase db, int localId) async {
   final row = await (db.select(
     db.todos,
   )..where((t) => t.id.equals(localId))).getSingle();
-  expect(row.syncId, isNotNull, reason: 'todo row must be enqueued at least once');
+  expect(
+    row.syncId,
+    isNotNull,
+    reason: 'todo row must be enqueued at least once',
+  );
   return row.syncId!;
 }
 
@@ -366,7 +371,10 @@ void _expectConverged(Event x, Event y, {required String reason}) {
   expect(y.updatedAt, x.updatedAt, reason: '$reason: updatedAt');
   expect(y.serverRev, x.serverRev, reason: '$reason: serverRev');
   expect(y.syncId, x.syncId, reason: '$reason: syncId');
-  expect(y.calendarId, x.calendarId, reason: '$reason: calendarId');
+  // calendarId is the local auto-increment of a calendar row, not an
+  // identity: since calendars sync as entities (§23), the same event can
+  // point at different row numbers on two devices. Convergence of the
+  // calendar itself is asserted against its syncId in the calendar tests.
 }
 
 void main() {
@@ -451,6 +459,76 @@ void main() {
     expect(onB.serverRev, 1);
     expect(onA.serverRev, 1);
     _expectConverged(onA, onB, reason: 'case 1 create');
+  });
+
+  test('a calendar is created, renamed, made default and deleted across '
+      'devices (§23)', () async {
+    final calId = await a.db
+        .into(a.db.calendars)
+        .insert(
+          CalendarsCompanion.insert(
+            name: 'Work',
+            color: const Value('#16A34A'),
+          ),
+        );
+    await SyncOutbox.enqueueUpsert(a.db, RecordType.calendar, calId);
+    await _round(a);
+    final calSyncId = (await (a.db.select(
+      a.db.calendars,
+    )..where((t) => t.id.equals(calId))).getSingle()).syncId!;
+
+    await _round(b);
+    final created = await (b.db.select(
+      b.db.calendars,
+    )..where((t) => t.syncId.equals(calSyncId))).getSingle();
+    expect(created.name, 'Work');
+    expect(created.color, '#16A34A');
+    expect(created.isDefault, isFalse);
+
+    // Rename and promote to Default on A. B must learn both, and must end
+    // with exactly one default.
+    await (a.db.update(a.db.calendars)..where((t) => t.id.equals(calId))).write(
+      const CalendarsCompanion(
+        name: Value('Work 2026'),
+        isDefault: Value(true),
+      ),
+    );
+    await SyncOutbox.enqueueUpsert(a.db, RecordType.calendar, calId);
+    await _round(a);
+    await _round(b);
+
+    final renamed = await (b.db.select(
+      b.db.calendars,
+    )..where((t) => t.syncId.equals(calSyncId))).getSingle();
+    expect(renamed.name, 'Work 2026');
+    final bDefaults = await (b.db.select(
+      b.db.calendars,
+    )..where((t) => t.isDefault.equals(true))).get();
+    expect(bDefaults, hasLength(1));
+    expect(bDefaults.single.syncId, calSyncId);
+
+    // Delete on A: the tombstone removes the row on B and repairs the
+    // Default flag there.
+    final tombstone = await SyncOutbox.captureDeletes(
+      a.db,
+      RecordType.calendar,
+      [calId],
+    );
+    await (a.db.delete(a.db.calendars)..where((t) => t.id.equals(calId))).go();
+    await SyncOutbox.enqueueDeletes(a.db, tombstone);
+    await _round(a);
+    await _round(b);
+
+    expect(
+      await (b.db.select(
+        b.db.calendars,
+      )..where((t) => t.syncId.equals(calSyncId))).getSingleOrNull(),
+      isNull,
+    );
+    final afterDelete = await (b.db.select(
+      b.db.calendars,
+    )..where((t) => t.isDefault.equals(true))).get();
+    expect(afterDelete, hasLength(1), reason: 'a delete must not leave none');
   });
 
   test(
@@ -1570,140 +1648,166 @@ void main() {
     },
   );
 
-  test('events map to correct calendar when devices have identical local IDs but distinct calendars (DS-003)', () async {
-    // Device A creates another Calendar ("Work") and an event in it.
-    final workCalA = await a.db.into(a.db.calendars).insert(
-      CalendarsCompanion.insert(
-        name: 'Work on A',
-        syncId: const Value('cal-sync-uuid-work'),
-      ),
-    );
+  test(
+    'events map to correct calendar when devices have identical local IDs but distinct calendars (DS-003)',
+    () async {
+      // Device A creates another Calendar ("Work") and an event in it.
+      final workCalA = await a.db
+          .into(a.db.calendars)
+          .insert(
+            CalendarsCompanion.insert(
+              name: 'Work on A',
+              syncId: const Value('cal-sync-uuid-work'),
+            ),
+          );
 
-    // Device B creates another Calendar ("Gym") with a different syncId.
-    // It gets the exact same local integer id as workCalA.
-    final gymCalB = await b.db.into(b.db.calendars).insert(
-      CalendarsCompanion.insert(
-        name: 'Gym on B',
-        syncId: const Value('cal-sync-uuid-gym'),
-      ),
-    );
-    expect(gymCalB, workCalA);
+      // Device B creates another Calendar ("Gym") with a different syncId.
+      // It gets the exact same local integer id as workCalA.
+      final gymCalB = await b.db
+          .into(b.db.calendars)
+          .insert(
+            CalendarsCompanion.insert(
+              name: 'Gym on B',
+              syncId: const Value('cal-sync-uuid-gym'),
+            ),
+          );
+      expect(gymCalB, workCalA);
 
-    // Device B also pre-creates "Work" calendar with matching syncId.
-    final workCalB = await b.db.into(b.db.calendars).insert(
-      CalendarsCompanion.insert(
-        name: 'Work on B',
-        syncId: const Value('cal-sync-uuid-work'),
-      ),
-    );
-    expect(workCalB, isNot(workCalA));
+      // Device B also pre-creates "Work" calendar with matching syncId.
+      final workCalB = await b.db
+          .into(b.db.calendars)
+          .insert(
+            CalendarsCompanion.insert(
+              name: 'Work on B',
+              syncId: const Value('cal-sync-uuid-work'),
+            ),
+          );
+      expect(workCalB, isNot(workCalA));
 
-    // Create an event in Calendar on Device A.
-    final localId = await a.db.transaction(() async {
-      final id = await a.db.into(a.db.events).insert(
-        EventsCompanion.insert(
-          calendarId: workCalA,
-          summary: 'Team retrospective',
-          startDt: DateTime(2026, 11, 1, 14),
-          endDt: DateTime(2026, 11, 1, 15),
-        ),
-      );
-      await SyncOutbox.enqueueUpsert(a.db, RecordType.event, id);
-      return id;
-    });
+      // Create an event in Calendar on Device A.
+      final localId = await a.db.transaction(() async {
+        final id = await a.db
+            .into(a.db.events)
+            .insert(
+              EventsCompanion.insert(
+                calendarId: workCalA,
+                summary: 'Team retrospective',
+                startDt: DateTime(2026, 11, 1, 14),
+                endDt: DateTime(2026, 11, 1, 15),
+              ),
+            );
+        await SyncOutbox.enqueueUpsert(a.db, RecordType.event, id);
+        return id;
+      });
 
-    await _round(a);
-    final syncId = await _syncIdOf(a.db, localId);
-    await _round(b);
+      await _round(a);
+      final syncId = await _syncIdOf(a.db, localId);
+      await _round(b);
 
-    // On Device B, the event must NOT be assigned to local ID workCalA (Gym), but to workCalB (Work).
-    final eventOnB = await _eventBySyncId(b.db, syncId);
-    expect(eventOnB.summary, 'Team retrospective');
-    expect(eventOnB.calendarId, workCalB);
-    expect(eventOnB.calendarId, isNot(gymCalB));
-  });
+      // On Device B, the event must NOT be assigned to local ID workCalA (Gym), but to workCalB (Work).
+      final eventOnB = await _eventBySyncId(b.db, syncId);
+      expect(eventOnB.summary, 'Team retrospective');
+      expect(eventOnB.calendarId, workCalB);
+      expect(eventOnB.calendarId, isNot(gymCalB));
+    },
+  );
 
-  test('reminders sync across devices and bind to matching parent (Reminder Sync)', () async {
-    // Device A creates a todo with a reminder
-    final todoA = await a.db.transaction(() async {
-      final id = await a.db.into(a.db.todos).insert(
-        TodosCompanion.insert(
-          calendarId: 1,
-          summary: 'Todo with reminder',
-          dueDate: Value(DateTime(2026, 11, 2, 10)),
-        ),
-      );
-      await SyncOutbox.enqueueUpsert(a.db, RecordType.todo, id);
-      return id;
-    });
+  test(
+    'reminders sync across devices and bind to matching parent (Reminder Sync)',
+    () async {
+      // Device A creates a todo with a reminder
+      final todoA = await a.db.transaction(() async {
+        final id = await a.db
+            .into(a.db.todos)
+            .insert(
+              TodosCompanion.insert(
+                calendarId: 1,
+                summary: 'Todo with reminder',
+                dueDate: Value(DateTime(2026, 11, 2, 10)),
+              ),
+            );
+        await SyncOutbox.enqueueUpsert(a.db, RecordType.todo, id);
+        return id;
+      });
 
-    final remIdA = await a.db.transaction(() async {
-      final id = await a.db.into(a.db.reminders).insert(
-        RemindersCompanion.insert(
-          parentType: 'todo',
-          parentId: todoA,
-          triggerTime: DateTime(2026, 11, 2, 9, 30),
-        ),
-      );
-      await SyncOutbox.enqueueUpsert(a.db, RecordType.reminder, id);
-      return id;
-    });
+      final remIdA = await a.db.transaction(() async {
+        final id = await a.db
+            .into(a.db.reminders)
+            .insert(
+              RemindersCompanion.insert(
+                parentType: 'todo',
+                parentId: todoA,
+                triggerTime: DateTime(2026, 11, 2, 9, 30),
+              ),
+            );
+        await SyncOutbox.enqueueUpsert(a.db, RecordType.reminder, id);
+        return id;
+      });
 
-    // Device A pushes, Device B pulls
-    await _round(a);
-    await _round(b);
+      // Device A pushes, Device B pulls
+      await _round(a);
+      await _round(b);
 
-    final todoSyncId = await _syncIdOfTodo(a.db, todoA);
-    final todoB = await _todoBySyncId(b.db, todoSyncId);
-    expect(todoB.summary, 'Todo with reminder');
+      final todoSyncId = await _syncIdOfTodo(a.db, todoA);
+      final todoB = await _todoBySyncId(b.db, todoSyncId);
+      expect(todoB.summary, 'Todo with reminder');
 
-    final remRowA = await (a.db.select(a.db.reminders)..where((r) => r.id.equals(remIdA))).getSingle();
-    expect(remRowA.syncId, isNotNull);
+      final remRowA = await (a.db.select(
+        a.db.reminders,
+      )..where((r) => r.id.equals(remIdA))).getSingle();
+      expect(remRowA.syncId, isNotNull);
 
-    final remRowB = await (b.db.select(b.db.reminders)..where((r) => r.syncId.equals(remRowA.syncId!))).getSingleOrNull();
-    expect(remRowB, isNotNull);
-    expect(remRowB!.parentId, todoB.id);
-    expect(remRowB.parentType, 'todo');
-    expect(remRowB.triggerTime, DateTime(2026, 11, 2, 9, 30));
+      final remRowB = await (b.db.select(
+        b.db.reminders,
+      )..where((r) => r.syncId.equals(remRowA.syncId!))).getSingleOrNull();
+      expect(remRowB, isNotNull);
+      expect(remRowB!.parentId, todoB.id);
+      expect(remRowB.parentType, 'todo');
+      expect(remRowB.triggerTime, DateTime(2026, 11, 2, 9, 30));
 
-    // Delete reminder on Device A -> Sync -> Removed on B
-    await a.db.transaction(() async {
-      final targets = await SyncOutbox.captureDeletes(a.db, RecordType.reminder, [remIdA]);
-      await (a.db.delete(a.db.reminders)..where((r) => r.id.equals(remIdA))).go();
-      await SyncOutbox.enqueueDeletes(a.db, targets);
-    });
+      // Delete reminder on Device A -> Sync -> Removed on B
+      await a.db.transaction(() async {
+        final targets = await SyncOutbox.captureDeletes(
+          a.db,
+          RecordType.reminder,
+          [remIdA],
+        );
+        await (a.db.delete(
+          a.db.reminders,
+        )..where((r) => r.id.equals(remIdA))).go();
+        await SyncOutbox.enqueueDeletes(a.db, targets);
+      });
 
-    await _round(a);
-    await _round(b);
+      await _round(a);
+      await _round(b);
 
-    final remRowBAfter = await (b.db.select(b.db.reminders)..where((r) => r.syncId.equals(remRowA.syncId!))).getSingleOrNull();
-    expect(remRowBAfter, isNull);
-  });
+      final remRowBAfter = await (b.db.select(
+        b.db.reminders,
+      )..where((r) => r.syncId.equals(remRowA.syncId!))).getSingleOrNull();
+      expect(remRowBAfter, isNull);
+    },
+  );
 
   test('tags and tag associations sync across devices (DS-022)', () async {
     // Device A creates a tag and assigns it to a todo
-    final tagA = await a.db.into(a.db.tags).insert(
-      TagsCompanion.insert(
-        name: 'Urgent',
-        color: const Value('#EF4444'),
-      ),
-    );
+    final tagA = await a.db
+        .into(a.db.tags)
+        .insert(
+          TagsCompanion.insert(name: 'Urgent', color: const Value('#EF4444')),
+        );
     await SyncOutbox.enqueueUpsert(a.db, RecordType.tag, tagA);
 
     final todoA = await a.db.transaction(() async {
-      final id = await a.db.into(a.db.todos).insert(
-        TodosCompanion.insert(
-          calendarId: 1,
-          summary: 'Urgent Task',
-        ),
-      );
+      final id = await a.db
+          .into(a.db.todos)
+          .insert(TodosCompanion.insert(calendarId: 1, summary: 'Urgent Task'));
       await SyncOutbox.enqueueUpsert(a.db, RecordType.todo, id);
       return id;
     });
 
-    await a.db.into(a.db.todoTags).insert(
-      TodoTagsCompanion.insert(todoId: todoA, tagId: tagA),
-    );
+    await a.db
+        .into(a.db.todoTags)
+        .insert(TodoTagsCompanion.insert(todoId: todoA, tagId: tagA));
     await SyncOutbox.enqueueTagAssociationUpsert(
       a.db,
       parentType: 'todo',
@@ -1715,15 +1819,23 @@ void main() {
     await _round(a);
     await _round(b);
 
-    final tagRowA = await (a.db.select(a.db.tags)..where((t) => t.id.equals(tagA))).getSingle();
-    final tagRowB = await (b.db.select(b.db.tags)..where((t) => t.syncId.equals(tagRowA.syncId!))).getSingleOrNull();
+    final tagRowA = await (a.db.select(
+      a.db.tags,
+    )..where((t) => t.id.equals(tagA))).getSingle();
+    final tagRowB = await (b.db.select(
+      b.db.tags,
+    )..where((t) => t.syncId.equals(tagRowA.syncId!))).getSingleOrNull();
     expect(tagRowB, isNotNull);
     expect(tagRowB!.name, 'Urgent');
     expect(tagRowB.color, '#EF4444');
 
     final todoSyncId = await _syncIdOfTodo(a.db, todoA);
     final todoB = await _todoBySyncId(b.db, todoSyncId);
-    final todoTagB = await (b.db.select(b.db.todoTags)..where((t) => t.todoId.equals(todoB.id) & t.tagId.equals(tagRowB.id))).getSingleOrNull();
+    final todoTagB =
+        await (b.db.select(b.db.todoTags)..where(
+              (t) => t.todoId.equals(todoB.id) & t.tagId.equals(tagRowB.id),
+            ))
+            .getSingleOrNull();
     expect(todoTagB, isNotNull);
 
     // Remove tag association on A -> Sync -> Removed on B
@@ -1733,12 +1845,18 @@ void main() {
       parentId: todoA,
       tagId: tagA,
     );
-    await (a.db.delete(a.db.todoTags)..where((t) => t.todoId.equals(todoA) & t.tagId.equals(tagA))).go();
+    await (a.db.delete(
+      a.db.todoTags,
+    )..where((t) => t.todoId.equals(todoA) & t.tagId.equals(tagA))).go();
 
     await _round(a);
     await _round(b);
 
-    final todoTagBAfter = await (b.db.select(b.db.todoTags)..where((t) => t.todoId.equals(todoB.id) & t.tagId.equals(tagRowB.id))).getSingleOrNull();
+    final todoTagBAfter =
+        await (b.db.select(b.db.todoTags)..where(
+              (t) => t.todoId.equals(todoB.id) & t.tagId.equals(tagRowB.id),
+            ))
+            .getSingleOrNull();
     expect(todoTagBAfter, isNull);
   });
 
@@ -1779,16 +1897,12 @@ void main() {
       await _round(a);
       await _round(b);
 
-      final todoB = await _todoBySyncId(
-        b.db,
-        await _syncIdOfTodo(a.db, todoA),
-      );
+      final todoB = await _todoBySyncId(b.db, await _syncIdOfTodo(a.db, todoA));
       expect(todoB.summary, 'Task with attachment');
 
-      final attRowB =
-          await (b.db.select(b.db.attachments)
-                ..where((at) => at.syncId.equals(attRowA.syncId!)))
-              .getSingleOrNull();
+      final attRowB = await (b.db.select(
+        b.db.attachments,
+      )..where((at) => at.syncId.equals(attRowA.syncId!))).getSingleOrNull();
       expect(attRowB, isNotNull);
       expect(attRowB!.parentId, todoB.id);
       expect(attRowB.fileName, 'notes.txt');
@@ -1811,10 +1925,9 @@ void main() {
 
       await _round(a);
       await _round(b);
-      final attRowBDeleted =
-          await (b.db.select(b.db.attachments)
-                ..where((at) => at.syncId.equals(attRowA.syncId!)))
-              .getSingleOrNull();
+      final attRowBDeleted = await (b.db.select(
+        b.db.attachments,
+      )..where((at) => at.syncId.equals(attRowA.syncId!))).getSingleOrNull();
       expect(attRowBDeleted, isNull);
     },
   );

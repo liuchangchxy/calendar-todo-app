@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -424,5 +425,297 @@ void main() {
         throwsA(isA<Exception>()),
       );
     });
+  });
+
+  test('planning and per-occurrence completion survive a round trip', () async {
+    final calId = await db.into(db.calendars).insert(
+      CalendarsCompanion.insert(
+        name: 'Personal',
+        syncId: const Value('cal-planning'),
+        isDefault: const Value(true),
+      ),
+    );
+    final todoId = await db.into(db.todos).insert(
+      TodosCompanion.insert(
+        calendarId: calId,
+        summary: 'Weekly review',
+        dueDate: Value(DateTime.utc(2026, 12, 12)),
+        dueHasTime: const Value(false),
+        syncId: const Value('todo-planning'),
+      ),
+    );
+    final allocationId = await db.into(db.taskAllocations).insert(
+      TaskAllocationsCompanion.insert(
+        todoId: Value(todoId),
+        todoSyncId: const Value('todo-planning'),
+        startAt: DateTime.utc(2026, 12, 12, 9),
+        endAt: DateTime.utc(2026, 12, 12, 10),
+        syncId: const Value('allocation-1'),
+      ),
+    );
+    final instanceId = await db.into(db.taskInstanceStates).insert(
+      TaskInstanceStatesCompanion.insert(
+        syncId: 'inst-1',
+        todoSyncId: 'todo-planning',
+        todoId: Value(todoId),
+        occurrenceId: 'v2:DATE:2026-12-12',
+        completedAt: Value(DateTime.utc(2026, 12, 12, 8)),
+      ),
+    );
+
+    final bytes = await service.exportZip();
+    await db.close();
+    db = AppDatabase(NativeDatabase.memory());
+    service = BackupService(db);
+    await service.restoreZip(bytes);
+
+    final restoredTodo = (await db.select(db.todos).get()).single;
+    expect(restoredTodo.dueHasTime, isFalse);
+    // The Default Calendar is configuration, not decoration: losing it
+    // silently re-points every default write after the restore.
+    final restoredCalendar = await (db.select(
+      db.calendars,
+    )..where((c) => c.id.equals(calId))).getSingle();
+    expect(restoredCalendar.isDefault, isTrue);
+
+    final allocations = await db.select(db.taskAllocations).get();
+    expect(allocations, hasLength(1));
+    expect(allocations.single.id, allocationId);
+    expect(allocations.single.startAt, DateTime.utc(2026, 12, 12, 9));
+    expect(allocations.single.endAt, DateTime.utc(2026, 12, 12, 10));
+    expect(allocations.single.syncId, 'allocation-1');
+
+    final instances = await db.select(db.taskInstanceStates).get();
+    expect(instances, hasLength(1));
+    expect(instances.single.id, instanceId);
+    expect(instances.single.occurrenceId, 'v2:DATE:2026-12-12');
+    // Instance timestamps are read back as local DateTime; compare instants.
+    expect(
+      instances.single.completedAt!.toUtc(),
+      DateTime.utc(2026, 12, 12, 8),
+    );
+  });
+
+  test('a summary distinguishes a package that carries planning from one that does not',
+      () async {
+    final calId = await db.into(db.calendars).insert(
+      CalendarsCompanion.insert(name: 'Work'),
+    );
+    await db.into(db.todos).insert(
+      TodosCompanion.insert(calendarId: calId, summary: 'Open item'),
+    );
+    await db.into(db.todos).insert(
+      TodosCompanion.insert(
+        calendarId: calId,
+        summary: 'Done item',
+        status: const Value('COMPLETED'),
+      ),
+    );
+    final bytes = await service.exportZip();
+    final inspected = await service.inspectZip(bytes);
+    expect(inspected.summary.events, 0);
+    expect(inspected.summary.todos, 2);
+    expect(inspected.summary.unfinishedTodos, 1);
+    expect(inspected.summary.coversPlanning, isTrue);
+
+    // A package from before planning existed must be reported as such, not as
+    // a complete backup with zero blocks.
+    final legacy = <String, dynamic>{
+      'version': 1,
+      'exportedAt': DateTime.utc(2026, 1, 1).toIso8601String(),
+      'calendars': [],
+      'events': [],
+      'todos': [],
+    };
+    final summary = BackupService.inspect(legacy);
+    expect(summary.coversPlanning, isFalse);
+  });
+
+  test('an unreadable package is refused before anything is written', () async {
+    await db.into(db.calendars).insert(
+      CalendarsCompanion.insert(name: 'Keep me'),
+    );
+    final bytes = utf8.encode('not a zip');
+    await expectLater(service.restoreZip(bytes), throwsA(anything));
+    final calendars = await (db.select(
+      db.calendars,
+    )..where((c) => c.name.equals('Keep me'))).get();
+    expect(calendars, hasLength(1));
+  });
+
+  test('restore resolves identity and remaps every relation onto another device',
+      () async {
+    // Source device: stable sync ids, local ids that will collide on the
+    // target. This is the §19.3 failure mode — writing the backup ids verbatim
+    // overwrites whatever happened to occupy them.
+    final sourceCal = await db.into(db.calendars).insert(
+      CalendarsCompanion.insert(
+        name: 'Source calendar',
+        syncId: const Value('cal-a'),
+      ),
+    );
+    final sourceEvent = await db.into(db.events).insert(
+      EventsCompanion.insert(
+        calendarId: sourceCal,
+        summary: 'Source event',
+        startDt: DateTime.utc(2026, 12, 2, 9),
+        endDt: DateTime.utc(2026, 12, 2, 10),
+        syncId: const Value('event-a'),
+      ),
+    );
+    final parent = await db.into(db.todos).insert(
+      TodosCompanion.insert(
+        calendarId: sourceCal,
+        summary: 'Parent',
+        syncId: const Value('todo-parent'),
+      ),
+    );
+    await db.into(db.todos).insert(
+      TodosCompanion.insert(
+        calendarId: sourceCal,
+        summary: 'Child',
+        parentId: Value(parent),
+        syncId: const Value('todo-child'),
+      ),
+    );
+    final tag = await db.into(db.tags).insert(
+      TagsCompanion.insert(name: 'Source tag', syncId: const Value('tag-a')),
+    );
+    await db.into(db.eventTags).insert(
+      EventTagsCompanion.insert(eventId: sourceEvent, tagId: tag),
+    );
+    await db.into(db.todoTags).insert(
+      TodoTagsCompanion.insert(todoId: parent, tagId: tag),
+    );
+    await db.into(db.reminders).insert(
+      RemindersCompanion.insert(
+        parentType: 'event',
+        parentId: sourceEvent,
+        triggerTime: DateTime.utc(2026, 12, 2, 8, 30),
+        syncId: const Value('rem-a'),
+        parentSyncId: const Value('event-a'),
+      ),
+    );
+    await db.into(db.taskAllocations).insert(
+      TaskAllocationsCompanion.insert(
+        todoId: Value(parent),
+        todoSyncId: const Value('todo-parent'),
+        startAt: DateTime.utc(2026, 12, 2, 14),
+        endAt: DateTime.utc(2026, 12, 2, 15),
+        syncId: const Value('alloc-a'),
+      ),
+    );
+    await db.into(db.taskInstanceStates).insert(
+      TaskInstanceStatesCompanion.insert(
+        syncId: 'inst-a',
+        todoSyncId: 'todo-parent',
+        todoId: Value(parent),
+        occurrenceId: 'v2:DATE:2026-12-02',
+        completedAt: Value(DateTime.utc(2026, 12, 2, 8)),
+      ),
+    );
+    final json = await service.exportJson();
+
+    // Target device has its own unrelated rows occupying the same local ids.
+    await db.close();
+    db = AppDatabase(NativeDatabase.memory());
+    service = BackupService(db);
+    final otherCal = await db.into(db.calendars).insert(
+      CalendarsCompanion.insert(
+        name: 'Unrelated calendar',
+        syncId: const Value('cal-other'),
+      ),
+    );
+    final otherEvent = await db.into(db.events).insert(
+      EventsCompanion.insert(
+        calendarId: otherCal,
+        summary: 'Unrelated event',
+        startDt: DateTime.utc(2026, 12, 3, 9),
+        endDt: DateTime.utc(2026, 12, 3, 10),
+        syncId: const Value('event-other'),
+      ),
+    );
+    final otherTodo = await db.into(db.todos).insert(
+      TodosCompanion.insert(
+        calendarId: otherCal,
+        summary: 'Unrelated todo',
+        syncId: const Value('todo-other'),
+      ),
+    );
+
+    await service.restoreFromJson(json);
+
+    // Unrelated rows are untouched.
+    expect(
+      (await (db.select(
+        db.calendars,
+      )..where((c) => c.id.equals(otherCal))).getSingle())
+          .name,
+      'Unrelated calendar',
+    );
+    expect(
+      (await (db.select(
+        db.events,
+      )..where((e) => e.id.equals(otherEvent))).getSingle())
+          .summary,
+      'Unrelated event',
+    );
+    expect(
+      (await (db.select(
+        db.todos,
+      )..where((t) => t.id.equals(otherTodo))).getSingle())
+          .summary,
+      'Unrelated todo',
+    );
+
+    final restoredCal = await (db.select(
+      db.calendars,
+    )..where((c) => c.syncId.equals('cal-a'))).getSingle();
+    expect(restoredCal.id, isNot(otherCal));
+
+    final restoredEvent = await (db.select(
+      db.events,
+    )..where((e) => e.syncId.equals('event-a'))).getSingle();
+    expect(restoredEvent.id, isNot(otherEvent));
+    expect(restoredEvent.calendarId, restoredCal.id);
+
+    final restoredParent = await (db.select(
+      db.todos,
+    )..where((t) => t.syncId.equals('todo-parent'))).getSingle();
+    expect(restoredParent.id, isNot(otherTodo));
+    expect(restoredParent.calendarId, restoredCal.id);
+    final restoredChild = await (db.select(
+      db.todos,
+    )..where((t) => t.syncId.equals('todo-child'))).getSingle();
+    expect(restoredChild.parentId, restoredParent.id);
+
+    final restoredTag = await (db.select(
+      db.tags,
+    )..where((t) => t.syncId.equals('tag-a'))).getSingle();
+    final eventLink = await (db.select(
+      db.eventTags,
+    )..where((row) => row.eventId.equals(restoredEvent.id))).getSingle();
+    expect(eventLink.tagId, restoredTag.id);
+    final todoLink = await (db.select(
+      db.todoTags,
+    )..where((row) => row.todoId.equals(restoredParent.id))).getSingle();
+    expect(todoLink.tagId, restoredTag.id);
+
+    final reminder = await (db.select(
+      db.reminders,
+    )..where((r) => r.syncId.equals('rem-a'))).getSingle();
+    expect(reminder.parentId, restoredEvent.id);
+    expect(reminder.parentType, 'event');
+
+    final allocation = await (db.select(
+      db.taskAllocations,
+    )..where((a) => a.syncId.equals('alloc-a'))).getSingle();
+    expect(allocation.todoId, restoredParent.id);
+
+    final instance = await (db.select(
+      db.taskInstanceStates,
+    )..where((i) => i.syncId.equals('inst-a'))).getSingle();
+    expect(instance.todoId, restoredParent.id);
+    expect(instance.todoSyncId, 'todo-parent');
   });
 }

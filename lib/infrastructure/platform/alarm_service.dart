@@ -4,6 +4,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/utils/platform_target.dart';
 
+/// One alarm the current desired set requires. Alarms are a delivery backend
+/// over the same reminder plan as notifications — never a second truth.
+final class AlarmRequest {
+  const AlarmRequest({
+    required this.id,
+    required this.dateTime,
+    required this.title,
+    required this.body,
+  });
+
+  final int id;
+  final DateTime dateTime;
+  final String title;
+  final String body;
+}
+
 /// The alarm-plugin surface DaySpark depends on. Swappable in tests so the
 /// ordering rules (deferred init, background stopAll, restored-alarm reuse)
 /// are observable without a platform.
@@ -173,6 +189,75 @@ class AlarmService {
       _known
         ..remove(id + 500000)
         ..remove(id + 600000);
+    }
+  }
+
+  /// Converges the plugin's alarms to [desired] by id.
+  ///
+  /// This is the only scheduling path used by the reconciler. It also clears
+  /// alarms created by the previous `+500000/+600000` id scheme: they are not
+  /// in the desired set, so they become extras and are stopped.
+  static Future<void> reconcile(List<AlarmRequest> desired) async {
+    if (!_supported) return;
+    await init();
+    if (!_initialized) return;
+    final operation = _toggleTail.then((_) => _applyReconcile(desired));
+    _toggleTail = operation.catchError((Object error) {
+      debugPrint('alarm: reconcile failed: $error');
+    });
+    await _toggleTail;
+  }
+
+  static Future<void> _applyReconcile(List<AlarmRequest> desired) async {
+    if (!_initialized) return;
+    if (!await isEnabled()) {
+      final existing = await backend.alarms();
+      if (existing.isNotEmpty) {
+        await backend.stopAll();
+        _known.clear();
+      }
+      return;
+    }
+
+    final now = DateTime.now();
+    final desiredById = <int, AlarmRequest>{
+      for (final request in desired)
+        if (request.dateTime.isAfter(now)) request.id: request,
+    };
+    final existing = <int, AlarmSettings>{
+      for (final alarm in await backend.alarms()) alarm.id: alarm,
+    };
+
+    for (final alarm in existing.values) {
+      if (desiredById.containsKey(alarm.id)) continue;
+      await backend.stop(alarm.id);
+      _known.remove(alarm.id);
+    }
+
+    for (final request in desiredById.values) {
+      final current = existing[request.id];
+      if (current != null &&
+          current.dateTime.isAtSameMomentAs(request.dateTime)) {
+        _known[request.id] = request.dateTime;
+        continue;
+      }
+      final settings = AlarmSettings(
+        id: request.id,
+        dateTime: request.dateTime,
+        assetAudioPath: null,
+        loopAudio: true,
+        vibrate: true,
+        volumeSettings: VolumeSettings.fixed(),
+        notificationSettings: NotificationSettings(
+          title: request.title,
+          body: request.body,
+          stopButton: 'Stop',
+        ),
+        warningNotificationOnKill: isIOS,
+      );
+      if (await backend.set(settings)) {
+        _known[request.id] = request.dateTime;
+      }
     }
   }
 

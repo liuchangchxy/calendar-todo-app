@@ -779,6 +779,57 @@ END:VCALENDAR''';
 
       await db.close();
     });
+
+    test('preview counts duplicates and writes nothing; import skips them', () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final calendarId = await db
+          .into(db.calendars)
+          .insert(CalendarsCompanion.insert(name: 'Test'));
+      final service = IcsService(db);
+
+      const ics = '''BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:event-dup-1
+DTSTAMP:20261005T000000Z
+SUMMARY:First import
+DTSTART:20261005T100000Z
+DTEND:20261005T110000Z
+END:VEVENT
+BEGIN:VTODO
+UID:todo-dup-1
+DTSTAMP:20261005T000000Z
+SUMMARY:First task
+DUE:20261005T120000Z
+END:VTODO
+END:VCALENDAR''';
+
+      // A fresh file: nothing is a duplicate yet, and the preview wrote
+      // nothing — both tables are still empty.
+      final firstPreview = await service.previewIcs(ics, calendarId);
+      expect(firstPreview.events, 1);
+      expect(firstPreview.todos, 1);
+      expect(firstPreview.duplicates, 0);
+      expect(await db.select(db.events).get(), isEmpty);
+      expect(await db.select(db.todos).get(), isEmpty);
+
+      await service.importIcs(ics, calendarId);
+
+      // The second preview of the same file reports both rows as duplicates,
+      // and the import skips both rather than writing a second copy.
+      final secondPreview = await service.previewIcs(ics, calendarId);
+      expect(secondPreview.duplicates, 2);
+
+      final result = await service.importIcs(ics, calendarId);
+      expect(result.events, 0);
+      expect(result.todos, 0);
+      expect(result.duplicates, 2);
+      expect(result.imported, 0);
+      expect((await db.select(db.events).get()).length, 1);
+      expect((await db.select(db.todos).get()).length, 1);
+
+      await db.close();
+    });
   });
 
   group('IcsService delivery', () {

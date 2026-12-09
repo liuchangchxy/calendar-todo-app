@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _sixThingsKey = 'six_things_mode';
 const _hideCompletedKey = 'hide_completed';
+const _showCalendarNameKey = 'todo_show_calendar';
+const _showDueKey = 'todo_show_due';
 
 /// Six Things is a toggle the user flips and expects to see immediately.
 ///
@@ -55,3 +57,50 @@ final setHideCompletedProvider = Provider<Future<void> Function(bool)>((ref) {
     ref.invalidate(hideCompletedProvider);
   };
 });
+
+/// Settings · 待办 has two list-detail switches: whether a row prints its
+/// calendar name and whether it prints its deadline. Both default on — the
+/// prototype's `todoPref.meta` / `todoPref.due` — and both are display-only.
+class TodoListDetailNotifier extends Notifier<bool> {
+  TodoListDetailNotifier(this._key, this._default);
+
+  final String _key;
+  final bool _default;
+
+  @override
+  bool build() {
+    Future.microtask(_load);
+    return _default;
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getBool(_key);
+      if (stored != null) state = stored;
+    } catch (error) {
+      debugPrint('todo list detail preference: $error');
+    }
+  }
+
+  Future<void> set(bool value) async {
+    state = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_key, value);
+    } catch (error) {
+      debugPrint('todo list detail preference: $error');
+    }
+  }
+}
+
+/// Whether the to-do list prints each row's calendar name.
+final todoShowCalendarProvider =
+    NotifierProvider<TodoListDetailNotifier, bool>(
+      () => TodoListDetailNotifier(_showCalendarNameKey, true),
+    );
+
+/// Whether the to-do list prints each row's deadline.
+final todoShowDueProvider = NotifierProvider<TodoListDetailNotifier, bool>(
+  () => TodoListDetailNotifier(_showDueKey, true),
+);

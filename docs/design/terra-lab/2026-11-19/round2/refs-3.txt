@@ -1,0 +1,10 @@
+docs/design/visual-direction/refs/cron-calendar.png
+docs/design/visual-direction/refs/asana-ios-tasks.png
+docs/design/visual-direction/refs/evernote-web-tasks.png
+docs/design/visual-direction/refs/timetree-calendar.png
+docs/design/visual-direction/refs/notion-web-dark.png
+docs/design/visual-direction/refs/amie-web-calendar.png
+docs/design/visual-direction/refs/gcal-calendar.png
+docs/design/visual-direction/refs/craft-web-dark.png
+docs/design/visual-direction/refs/notion-web-kanban.png
+docs/design/visual-direction/refs/superhuman-web-dark.png

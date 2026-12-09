@@ -11,6 +11,7 @@ import '../../data/file_downloader.dart';
 import '../../data/local/database/app_database.dart';
 import '../records/record_scope.dart';
 import '../records/todo_recurrence.dart';
+import '../utils/due_semantics.dart';
 import '../records/writers/event_writer.dart';
 import '../records/writers/todo_writer.dart';
 import 'ical/ical_converter.dart';
@@ -79,12 +80,26 @@ class IcsService {
       final recurrence = TodoRecurrence.fromTodo(todo);
       final spec = recurrence.spec;
       if (todo.dueDate != null) {
-        if (spec != null &&
-            spec.anchor.valueType == RecurrenceValueType.dateTime) {
+        // §23: a date-only deadline must leave the row as a DATE (all-day),
+        // never as a midnight instant every importer reads back as a real
+        // 00:00 clock. A recurring series keeps its anchor's own kind.
+        final deadlineHasClock = dueHasClock(
+          todo.dueDate,
+          explicit: todo.dueHasTime,
+        );
+        final seriesWithClock =
+            spec != null &&
+            spec.anchor.valueType == RecurrenceValueType.dateTime;
+        if (seriesWithClock || deadlineHasClock) {
           final due = todo.dueDate!;
+          // A series states its own zone; a standalone deadline is written in
+          // the device zone, which is the only one the user ever saw.
+          final zone = seriesWithClock
+              ? spec.timeZone
+              : tz.local.name;
           vtodo.setProperty(
             DateTimeProperty(
-              'DUE;TZID=${spec.timeZone}:${_icsDateTime(LocalDateTime(due.year, due.month, due.day, due.hour, due.minute, due.second))}',
+              'DUE;TZID=$zone:${_icsDateTime(LocalDateTime(due.year, due.month, due.day, due.hour, due.minute, due.second))}',
             ),
           );
         } else {
@@ -138,6 +153,177 @@ class IcsService {
   }
 
   /// Import events/todos from an .ics string into a calendar.
+  /// Parses a file into a preview without writing anything (§19.2).
+  ///
+  /// Preview and import share [IcsPreview.counts]; both use the same parser
+  /// on the same content, so what the user approves is what gets written.
+  Future<IcsPreview> previewIcs(
+    String icsContent,
+    int calendarId,
+  ) async {
+    final component = VComponent.parse(icsContent);
+    if (component is! VCalendar) {
+      throw FormatException('Not a valid VCALENDAR');
+    }
+    var events = 0;
+    var todos = 0;
+    var duplicates = 0;
+    var failed = 0;
+    final failures = <IcsFailure>[];
+    for (final child in component.children) {
+      if (child is VEvent) {
+        try {
+          final childCal = VCalendar()
+            ..productId = '-//CalendarTodoApp//EN'
+            ..children.add(child);
+          final companion = _converter.icalToEventCompanion(
+            childCal.toString(),
+            calendarId,
+          );
+          events++;
+          if (await _isDuplicateEvent(companion)) duplicates++;
+        } catch (e) {
+          failed++;
+          failures.add(IcsFailure(_labelOf(child), e.toString()));
+        }
+      } else if (child is VTodo) {
+        try {
+          final childCal = VCalendar()
+            ..productId = '-//CalendarTodoApp//EN'
+            ..children.add(child);
+          final companion = _converter.icalToTodoCompanion(
+            childCal.toString(),
+            calendarId,
+          );
+          todos++;
+          if (await _isDuplicateTodo(companion)) duplicates++;
+        } catch (e) {
+          failed++;
+          failures.add(IcsFailure(_labelOf(child), e.toString()));
+        }
+      }
+    }
+    return IcsPreview(
+      events: events,
+      todos: todos,
+      duplicates: duplicates,
+      failed: failed,
+      failures: failures,
+    );
+  }
+
+  String _labelOf(VComponent child) {
+    final summary = child.getProperty<Property>('SUMMARY');
+    final uid = child.getProperty<Property>('UID');
+    final text = summary?.value;
+    if (text is String && text.isNotEmpty) return text;
+    final id = uid?.value;
+    return id is String && id.isNotEmpty ? id : '(untitled)';
+  }
+
+  Future<bool> _isDuplicateEvent(EventsCompanion data) async {
+    final uid = data.icsUid.value;
+    if (uid == null || uid.isEmpty) return false;
+    return (await (_db.select(
+      _db.events,
+    )..where((e) => e.icsUid.equals(uid))).getSingleOrNull()) != null;
+  }
+
+  Future<bool> _isDuplicateTodo(TodosCompanion data) async {
+    final uid = data.icsUid.value;
+    if (uid == null || uid.isEmpty) return false;
+    return (await (_db.select(
+      _db.todos,
+    )..where((t) => t.icsUid.equals(uid))).getSingleOrNull()) != null;
+  }
+
+  /// §19.2: duplicate means "already on this device" — same UID. The result
+  /// distinguishes imported from skipped instead of counting an upsert as new,
+  /// and a partial failure names each failing row, not just a total.
+  Future<IcsImportResult> importIcs(
+    String icsContent,
+    int calendarId,
+  ) async {
+    final component = VComponent.parse(icsContent);
+    if (component is! VCalendar) {
+      throw FormatException('Not a valid VCALENDAR');
+    }
+
+    var events = 0;
+    var todos = 0;
+    var duplicates = 0;
+    var failed = 0;
+    final failures = <IcsFailure>[];
+    await RecordScope.run(_db, (tx) async {
+      for (final child in component.children) {
+        if (child is VEvent) {
+          try {
+            final childCal = VCalendar()
+              ..productId = '-//CalendarTodoApp//EN'
+              ..children.add(child);
+            final companion = _converter.icalToEventCompanion(
+              childCal.toString(),
+              calendarId,
+            );
+            if (await _isDuplicateEvent(companion)) {
+              duplicates++;
+              continue;
+            }
+            await EventWriter.importRow(_db, tx, companion);
+            events++;
+          } catch (e) {
+            failed++;
+            failures.add(IcsFailure(_labelOf(child), e.toString()));
+          }
+        } else if (child is VTodo) {
+          try {
+            final childCal = VCalendar()
+              ..productId = '-//CalendarTodoApp//EN'
+              ..children.add(child);
+            var companion = _converter.icalToTodoCompanion(
+              childCal.toString(),
+              calendarId,
+            );
+            final import = _recurrenceFromIcs(child, component);
+            if (import != null) {
+              companion = companion.copyWith(
+                rrule: Value(import.rule),
+                startDate: import.startDate == null
+                    ? const Value.absent()
+                    : Value(import.startDate),
+                dueDate: import.dueDate == null
+                    ? const Value.absent()
+                    : Value(import.dueDate),
+              );
+            }
+            if (await _isDuplicateTodo(companion)) {
+              duplicates++;
+              continue;
+            }
+            await TodoWriter.importRow(
+              _db,
+              tx,
+              companion,
+              recurrenceSpec: import?.spec,
+              recurrenceEvidence: import?.evidence,
+            );
+            todos++;
+          } catch (e) {
+            failed++;
+            failures.add(IcsFailure(_labelOf(child), e.toString()));
+          }
+        }
+      }
+    });
+    return IcsImportResult(
+      events: events,
+      todos: todos,
+      duplicates: duplicates,
+      failed: failed,
+      failures: failures,
+    );
+  }
+
   Future<({int events, int todos, int failed})> importIcsDetailed(
     String icsContent,
     int calendarId,
@@ -208,15 +394,6 @@ class IcsService {
     });
 
     return (events: events, todos: todos, failed: failed);
-  }
-
-  /// Import events/todos from an .ics string into a calendar.
-  Future<({int events, int todos})> importIcs(
-    String icsContent,
-    int calendarId,
-  ) async {
-    final detailed = await importIcsDetailed(icsContent, calendarId);
-    return (events: detailed.events, todos: detailed.todos);
   }
 
   _IcsTodoRecurrence? _recurrenceFromIcs(VTodo todo, VCalendar sourceCalendar) {
@@ -480,4 +657,52 @@ final class _IcsTodoRecurrence {
   final DateTime? startDate;
   final DateTime? dueDate;
   final LegacyRecurrenceEvidence? evidence;
+}
+
+/// §19.2: what the preview promises, counted with the same parser the import
+/// uses. [duplicates] are rows already on this device (same UID); they will be
+/// skipped rather than copied a second time.
+class IcsPreview {
+  const IcsPreview({
+    required this.events,
+    required this.todos,
+    required this.duplicates,
+    required this.failed,
+    required this.failures,
+  });
+
+  final int events;
+  final int todos;
+  final int duplicates;
+  final int failed;
+  final List<IcsFailure> failures;
+
+  int get total => events + todos;
+}
+
+/// One row the parser could not read, named so a partial failure can say
+/// which item failed instead of only how many.
+class IcsFailure {
+  const IcsFailure(this.label, this.reason);
+  final String label;
+  final String reason;
+}
+
+/// What the import actually did, including skipped duplicates and each failure.
+class IcsImportResult {
+  const IcsImportResult({
+    required this.events,
+    required this.todos,
+    required this.duplicates,
+    required this.failed,
+    required this.failures,
+  });
+
+  final int events;
+  final int todos;
+  final int duplicates;
+  final int failed;
+  final List<IcsFailure> failures;
+
+  int get imported => events + todos;
 }

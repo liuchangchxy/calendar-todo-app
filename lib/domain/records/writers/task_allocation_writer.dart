@@ -42,16 +42,18 @@ final class TaskAllocationWriter {
         throw StateError('Occurrence does not belong to the current series.');
       }
       if (todo.syncId != null) {
-        final instanceState = await (db.select(db.taskInstanceStates)
-              ..where(
-                (row) =>
-                    row.todoSyncId.equals(todo.syncId!) &
-                    row.occurrenceId.equals(occurrenceId),
-              ))
-            .getSingleOrNull();
+        final instanceState =
+            await (db.select(db.taskInstanceStates)..where(
+                  (row) =>
+                      row.todoSyncId.equals(todo.syncId!) &
+                      row.occurrenceId.equals(occurrenceId),
+                ))
+                .getSingleOrNull();
         if (instanceState?.status == 'completed' ||
             instanceState?.status == 'skipped') {
-          throw StateError('A completed occurrence cannot receive a new allocation.');
+          throw StateError(
+            'A completed occurrence cannot receive a new allocation.',
+          );
         }
       }
     }
@@ -119,6 +121,37 @@ final class TaskAllocationWriter {
     )..where((row) => row.id.equals(id))).write(
       TaskAllocationsCompanion(
         state: const Value('cancelledByUser'),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+    await SyncOutbox.enqueueUpsert(db, RecordType.taskAllocation, id);
+    tx.taskAllocationChanged(id);
+  }
+
+  /// Puts a just-cancelled block back as the same record.
+  ///
+  /// Re-creating it would mint a new id, lose the allocation's sync identity
+  /// and let a concurrent device read a delete followed by an unrelated
+  /// insert. Undo is a state transition, not a replacement.
+  static Future<void> restore(AppDatabase db, RecordScope tx, int id) async {
+    final allocation = await (db.select(
+      db.taskAllocations,
+    )..where((row) => row.id.equals(id))).getSingleOrNull();
+    if (allocation == null) return;
+    if (allocation.state == 'active') return;
+    if (allocation.state != 'cancelledByUser') {
+      throw StateError('Only a user-cancelled TaskAllocation can be restored.');
+    }
+    final todoId = allocation.todoId;
+    if (todoId == null) {
+      throw StateError('Unresolved TaskAllocation cannot be restored.');
+    }
+    await _requireSchedulableTodo(db, todoId);
+    await (db.update(
+      db.taskAllocations,
+    )..where((row) => row.id.equals(id))).write(
+      TaskAllocationsCompanion(
+        state: const Value('active'),
         updatedAt: Value(DateTime.now()),
       ),
     );

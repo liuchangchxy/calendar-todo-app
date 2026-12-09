@@ -1,3 +1,5 @@
+> 历史资料：内容中的旧冻结规则、视觉方向、阶段和执行要求已被替代；现行入口为仓库根目录的 `docs/START_HERE.md`。
+
 # Independent integration review — Shell / Theme / Todo
 
 Scope: reviewed Home, WorkspaceSidebar, Theme, accent preset compatibility, TodoListTile; Calendar and Action implementation excluded from independent code judgment. Followed docs/process/REVIEWING.md. No production/test edits by reviewer.

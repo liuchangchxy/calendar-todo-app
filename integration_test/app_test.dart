@@ -2,238 +2,158 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:dayspark/core/router/app_router.dart';
+import 'package:dayspark/core/theme/app_theme.dart';
 import 'package:dayspark/data/local/database/app_database.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
-import 'package:dayspark/domain/providers/home_widget_provider.dart';
-import 'package:dayspark/main.dart' show DaySparkApp;
-import 'package:dayspark/ui/design/a2.dart';
+import 'package:dayspark/l10n/app_localizations.dart';
+import 'package:dayspark/ui/r9/pages/calendar_page.dart';
+import 'package:dayspark/ui/r9/pages/todo_page.dart';
+import 'package:dayspark/ui/r9/primitives.dart';
+import 'package:dayspark/ui/r9/shell.dart';
 
-/// Real-app flows: the shipped [DaySparkApp], router, providers and database
-/// run inside the native integration harness. Each test answers one question
-/// and asserts the result the user can observe, not just that a widget exists.
+/// Native UI flows for the R9.1 shell. These run the shipped shell, the real
+/// provider graph and a real Drift database inside the native harness, so a
+/// regression in wiring (not just in a widget's paint) fails CI.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   late AppDatabase db;
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({'app_locale': 'en'});
+    SharedPreferences.setMockInitialValues({
+      'app_locale': 'zh',
+      'theme_mode': 'light',
+      'calendar_view_mode': 'week',
+    });
+    FlutterSecureStorage.setMockInitialValues({});
     db = AppDatabase.forTesting(NativeDatabase.memory());
+    await db
+        .into(db.calendars)
+        .insert(
+          CalendarsCompanion.insert(
+            name: 'Personal',
+            color: const Value('#5F7183'),
+            isDefault: const Value(true),
+          ),
+        );
   });
 
   tearDown(() async {
     await db.close();
   });
 
-  Future<int> seedCalendar() =>
-      db.into(db.calendars).insert(CalendarsCompanion.insert(name: 'Personal'));
-
-  Future<int> seedTodo(int calendarId, String summary, {DateTime? dueDate}) =>
-      db
-          .into(db.todos)
-          .insert(
-            TodosCompanion.insert(
-              calendarId: calendarId,
-              summary: summary,
-              dueDate: Value(dueDate),
-            ),
-          );
-
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 40; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-  }
-
-  Future<void> launch(
-    WidgetTester tester, {
-    Size size = const Size(800, 600),
-  }) async {
-    tester.view.physicalSize = size;
+  Future<void> launch(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    AppRouter.router.go('/');
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          homeWidgetAutoRefreshProvider.overrideWith((ref) {}),
-          updateHomeWidgetProvider.overrideWith((ref) => () async {}),
-        ],
-        child: const DaySparkApp(),
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          home: const R9AppShell(),
+        ),
       ),
     );
-    await settle(tester);
+    await tester.pumpAndSettle();
   }
 
-  Future<void> openTasks(WidgetTester tester) async {
-    if (find.text('DaySpark').evaluate().isNotEmpty) {
-      await tester.tap(find.text('Tasks').first);
-      await settle(tester);
-      return;
-    }
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('mobile-tab-bar')),
-        matching: find.text('Tasks'),
-      ),
-    );
-    await settle(tester);
-  }
-
-  /// The Todo header title is the mode menu; the design draws no switcher.
-  Future<void> showView(WidgetTester tester, String label) async {
-    await tester.tap(find.byKey(const ValueKey('todos-mode-switch')));
-    await settle(tester);
-    await tester.tap(find.text(label).last);
-    await settle(tester);
-  }
-
-  Future<void> unmount(WidgetTester tester) async {
+  Future<void> dispose(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
   }
 
-  testWidgets('flow: capture on Today writes a bare todo', (tester) async {
-    await seedCalendar();
-    expect(await db.select(db.todos).get(), isEmpty);
+  testWidgets('shell switches between Today, To-dos and Calendar', (
+    tester,
+  ) async {
+    await launch(tester);
+    expect(find.byType(R9AppShell), findsOneWidget);
 
+    await tester.tap(find.text('待办').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(TodoPage), findsOneWidget);
+
+    await tester.tap(find.text('日历').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarPage), findsOneWidget);
+
+    await dispose(tester);
+  });
+
+  testWidgets('composer writes a real to-do and the Today list shows it', (
+    tester,
+  ) async {
     await launch(tester);
 
-    final field = find.byKey(const ValueKey('today-capture-field'));
-    expect(field, findsOneWidget);
-    expect(find.text('Book the flights'), findsNothing);
-
-    await tester.enterText(field, 'Book the flights');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await settle(tester);
+    // `composer.js` / R9.1 `.cbar`: the bar reads 记一件事……, not the old
+    // "添加待办或日程" placeholder.
+    await tester.tap(find.text('记一件事……'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '买牛奶');
+    await tester.tap(find.text('创建待办').last);
+    await tester.pumpAndSettle();
 
     final rows = await db.select(db.todos).get();
-    expect(rows, hasLength(1));
-    expect(rows.single.summary, 'Book the flights');
-    expect(
-      rows.single.dueDate,
-      isNull,
-      reason: 'capture is not a deadline, and Today never invents one',
-    );
-    expect(await db.select(db.taskAllocations).get(), isEmpty);
-    expect(find.text('Book the flights'), findsWidgets);
+    expect(rows.map((row) => row.summary), contains('买牛奶'));
 
-    await unmount(tester);
+    // The saved to-do is reachable from its confirmation toast.
+    expect(find.text('已添加：买牛奶'), findsOneWidget);
+    await tester.tap(find.text('查看'));
+    await tester.pumpAndSettle();
+    expect(find.text('买牛奶'), findsWidgets);
+
+    await dispose(tester);
   });
 
-  testWidgets('flow: browsing a day moves the Todo list with it', (
+  testWidgets('checking a to-do writes COMPLETED through the real writer', (
     tester,
   ) async {
-    final calendarId = await seedCalendar();
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final otherDay = DateTime(
-      now.year,
-      now.month,
-      now.day + (today.weekday == 7 ? -1 : 1),
-    );
-    await seedTodo(calendarId, 'Today task', dueDate: today);
-    await seedTodo(calendarId, 'Other day task', dueDate: otherDay);
-
     await launch(tester);
-    await openTasks(tester);
+    final id = await db
+        .into(db.todos)
+        .insert(
+          TodosCompanion.insert(
+            calendarId: (await db.select(db.calendars).get()).first.id,
+            summary: '给花浇水',
+            dueDate: Value(DateTime.now()),
+          ),
+        );
+    await tester.pumpAndSettle();
 
-    expect(find.text('By date'), findsOneWidget);
-    expect(find.text('Today task'), findsOneWidget);
-    expect(find.text('Other day task'), findsNothing);
-
-    await showView(tester, 'All Tasks');
-    expect(find.text('Today task'), findsOneWidget);
-    expect(find.text('Other day task'), findsOneWidget);
-    expect(
-      find.byType(A2PlanBar),
-      findsNothing,
-      reason: 'All is not attached to a day',
+    final check = find.byWidgetPredicate(
+      (widget) => widget is R9Check && widget.semanticLabel == '完成 给花浇水',
     );
+    expect(check, findsOneWidget);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
 
-    await showView(tester, 'By date');
-    expect(find.byType(A2PlanBar), findsOneWidget);
+    final row = await (db.select(
+      db.todos,
+    )..where((t) => t.id.equals(id))).getSingle();
+    expect(row.status, 'COMPLETED');
 
-    // The day strip opens the month picker; the pick writes the shared
-    // browse date, which is what the list reads.
-    await tester.tap(find.text('Today').first);
-    await settle(tester);
-    await tester.tap(
-      find.byKey(
-        ValueKey('month-day-${otherDay.year}-${otherDay.month}-${otherDay.day}'),
-      ),
-    );
-    await settle(tester);
+    // The confirmation is actionable and bounded: its Undo is the only path
+    // back to the pre-completion state.
+    expect(find.text('撤销'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    final reopened = await (db.select(
+      db.todos,
+    )..where((t) => t.id.equals(id))).getSingle();
+    expect(reopened.status, 'NEEDS-ACTION');
+    expect(reopened.completedAt, isNull);
 
-    expect(
-      find.text('Other day task'),
-      findsOneWidget,
-      reason: 'the list follows the picked day',
-    );
-    expect(find.text('Today task'), findsNothing);
-
-    await unmount(tester);
-  });
-
-  testWidgets('flow: wide desktop keeps the list beside the detail', (
-    tester,
-  ) async {
-    final calendarId = await seedCalendar();
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final firstId = await seedTodo(calendarId, 'First task', dueDate: today);
-    final secondId = await seedTodo(calendarId, 'Second task', dueDate: today);
-
-    await launch(tester, size: const Size(1440, 1000));
-    await openTasks(tester);
-
-    expect(
-      MediaQuery.sizeOf(tester.element(find.text('DaySpark'))).width,
-      1440,
-      reason: 'the window really is as wide as the test asked for',
-    );
-    // The rows have no per-todo key of their own; the title is what the user
-    // reads, so it is what the flow follows.
-    final firstRow = find.widgetWithText(A2Row, 'First task');
-    final secondRow = find.widgetWithText(A2Row, 'Second task');
-    expect(firstRow, findsOneWidget);
-    expect(secondRow, findsOneWidget);
-
-    await tester.tap(firstRow);
-    await settle(tester);
-
-    final firstPane = find.byKey(ValueKey('pane-todo-$firstId'));
-    expect(firstPane, findsOneWidget);
-    expect(
-      tester.getTopLeft(firstPane).dx,
-      greaterThan(tester.getTopLeft(firstRow).dx),
-    );
-    expect(
-      find.descendant(of: firstPane, matching: find.text('First task')),
-      findsOneWidget,
-    );
-    expect(firstRow, findsOneWidget, reason: 'the list stays beside detail');
-    expect(secondRow, findsOneWidget);
-
-    await tester.tap(secondRow);
-    await settle(tester);
-
-    expect(find.byKey(ValueKey('pane-todo-$firstId')), findsNothing);
-    final secondPane = find.byKey(ValueKey('pane-todo-$secondId'));
-    expect(secondPane, findsOneWidget);
-    expect(
-      find.descendant(of: secondPane, matching: find.text('Second task')),
-      findsOneWidget,
-    );
-    expect(firstRow, findsOneWidget, reason: 'the list is still the same list');
-    expect(secondRow, findsOneWidget);
-
-    await unmount(tester);
+    await dispose(tester);
   });
 }

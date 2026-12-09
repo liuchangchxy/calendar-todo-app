@@ -21,6 +21,7 @@ struct WidgetTimelineItem: Decodable {
     let todoId: Int?
     let todoSyncId: String?
     let occurrenceId: String?
+    let occurrenceStart: Int?
 }
 
 struct WidgetTaskItem: Decodable {
@@ -91,6 +92,7 @@ struct WidgetMonthItem: Decodable {
     let todoSyncId: String?
     let allocationId: String?
     let occurrenceId: String?
+    let occurrenceStart: Int?
 }
 
 struct WidgetMonthDay: Decodable {
@@ -492,12 +494,23 @@ enum WidgetLinks {
         URL(string: "dayspark://open/todos?view=\(filter.rawValue)")!
     }
 
-    static func todo(_ id: Int) -> URL {
-        URL(string: "dayspark://open/todo?id=\(id)")!
+    static func todo(_ id: Int, occurrenceId: String? = nil) -> URL {
+        let base = "dayspark://open/todo?id=\(id)"
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=?#")
+        guard let occurrenceId, !occurrenceId.isEmpty,
+              let encoded = occurrenceId.addingPercentEncoding(
+                withAllowedCharacters: allowed
+              )
+        else { return URL(string: base)! }
+        return URL(string: "\(base)&occurrence=\(encoded)")!
     }
 
-    static func event(_ id: Int) -> URL {
-        URL(string: "dayspark://open/event?id=\(id)")!
+    static func event(_ id: Int, occurrenceStart: Int? = nil) -> URL {
+        if let occurrenceStart, occurrenceStart > 0 {
+            return URL(string: "dayspark://open/event?id=\(id)&occurrenceStart=\(occurrenceStart)")!
+        }
+        return URL(string: "dayspark://open/event?id=\(id)")!
     }
 
     static func calendar(_ dateIso: String) -> URL {
@@ -505,7 +518,7 @@ enum WidgetLinks {
     }
 
     static func newEvent(_ dateIso: String) -> URL {
-        URL(string: "dayspark://open/new-event?date=\(dateIso)")!
+        URL(string: "dayspark://quick-add?date=\(dateIso)&type=event")!
     }
 
     static func quickAdd(_ dateIso: String?) -> URL {
@@ -515,9 +528,14 @@ enum WidgetLinks {
         return URL(string: "dayspark://quick-add?date=\(dateIso)")!
     }
 
-    static func detail(eventId: Int?, todoId: Int?) -> URL? {
-        if let eventId, eventId > 0 { return event(eventId) }
-        if let todoId, todoId > 0 { return todo(todoId) }
+    static func detail(
+        eventId: Int?,
+        todoId: Int?,
+        occurrenceId: String? = nil,
+        occurrenceStart: Int? = nil
+    ) -> URL? {
+        if let eventId, eventId > 0 { return event(eventId, occurrenceStart: occurrenceStart) }
+        if let todoId, todoId > 0 { return todo(todoId, occurrenceId: occurrenceId) }
         return nil
     }
 }
@@ -995,7 +1013,7 @@ struct ActionWidgetView: View {
 
             if small {
                 body
-            } else if let url = WidgetLinks.detail(eventId: item.eventId, todoId: item.todoId) {
+            } else if let url = WidgetLinks.detail(eventId: item.eventId, todoId: item.todoId, occurrenceId: item.occurrenceId, occurrenceStart: item.occurrenceStart) {
                 Link(destination: url) { body }
             } else {
                 body
@@ -1048,7 +1066,7 @@ struct ActionWidgetView: View {
             if small {
                 body
             } else if item.todoId > 0 {
-                Link(destination: WidgetLinks.todo(item.todoId)) { body }
+                Link(destination: WidgetLinks.todo(item.todoId, occurrenceId: item.occurrenceId)) { body }
             } else {
                 body
             }
@@ -1335,6 +1353,7 @@ struct CalendarWidgetView: View {
     private var ui: WidgetUi? { snapshot?.ui }
     private var palette: WidgetPalette { WidgetPalette(snapshot) }
     private var large: Bool { family == .systemLarge }
+    private var small: Bool { family == .systemSmall }
 
     private struct MonthModel {
         let year: Int
@@ -1380,29 +1399,65 @@ struct CalendarWidgetView: View {
     private var selectedIso: String { WidgetCalendarState.selectedIso() }
 
     private var dayMode: Bool {
-        !large && WidgetCalendarState.mode() == "day"
+        !large && !small && WidgetCalendarState.mode() == "day"
     }
 
     var body: some View {
         let model = month
         VStack(alignment: .leading, spacing: 4) {
             header(model: model)
-            if !dayMode {
-                weekdayHeader
-                grid(model)
-            }
-            if large {
-                Divider().overlay(palette.border)
-                selectedDayList(model: model)
-            } else if dayMode {
-                dayHeader
-                selectedDayList(model: model)
+            if small {
+                smallBody(model: model)
+            } else {
+                if !dayMode {
+                    weekdayHeader
+                    grid(model)
+                }
+                if large {
+                    Divider().overlay(palette.border)
+                    selectedDayList(model: model)
+                } else if dayMode {
+                    dayHeader
+                    selectedDayList(model: model)
+                }
             }
         }
-        .padding(large ? 10 : 8)
+        .padding(small ? 10 : (large ? 10 : 8))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .containerBackground(for: .widget) { palette.background }
         .widgetURL(WidgetLinks.calendar(selectedIso))
+    }
+
+    /// §20.2: Calendar · Small is a different information structure — the
+    /// selected day and its nearest items — not a squeezed month grid.
+    private func smallBody(model: MonthModel) -> some View {
+        let day = Calendar.current.component(.day, from: WidgetDates.parse(selectedIso) ?? Date())
+        let mark = model.marks[day]
+        let items = Array((mark?.items ?? []).prefix(2))
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(day)")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+                Text(WidgetDates.dayTitle(selectedIso))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(palette.textSecondary)
+                    .lineLimit(1)
+            }
+            if items.isEmpty {
+                EmptyMessage(
+                    text: model.isCurrent
+                        ? (ui?.selectedDayEmpty ?? WidgetCopy.selectedDayEmpty)
+                        : (ui?.openToUpdate ?? WidgetCopy.openToUpdate),
+                    palette: palette
+                )
+            } else {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    summaryRow(item)
+                }
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     private func header(model: MonthModel) -> some View {
@@ -1582,7 +1637,7 @@ struct CalendarWidgetView: View {
         }
         .frame(minHeight: 24)
 
-        if let url = WidgetLinks.detail(eventId: item.eventId, todoId: item.todoId) {
+        if let url = WidgetLinks.detail(eventId: item.eventId, todoId: item.todoId, occurrenceId: item.occurrenceId, occurrenceStart: item.occurrenceStart) {
             Link(destination: url) { body }
         } else {
             body
@@ -1614,7 +1669,7 @@ struct CalendarMonthWidget: Widget {
         }
         .configurationDisplayName(WidgetCopy.galleryName(kind))
         .description(WidgetCopy.galleryDescription(kind))
-        .supportedFamilies([.systemMedium, .systemLarge])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 

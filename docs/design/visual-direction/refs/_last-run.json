@@ -1,0 +1,22 @@
+[
+  {
+    "id": "superhuman-command",
+    "app": "Superhuman",
+    "screen": "Command palette",
+    "status": "ok",
+    "reason": null,
+    "pageTitle": "Superhuman Mail Web Command Modal | Mobbin",
+    "screenTitle": "Superhuman Mail Web Command Modal",
+    "screenDescription": "",
+    "ogScreenUrl": "https://bytescale.mobbin.com/FW25bBB/image/mobbin.com/prod/content/app_screens/669aafa6-d7e1-4a42-be59-e438f9a1e178.png?f=png&w=1920&q=50&fit=shrink-cover",
+    "width": 1800,
+    "height": 1125,
+    "sourceNatural": "1800x1125",
+    "naturalWidth": 1800,
+    "naturalHeight": 1125,
+    "bytes": 253649,
+    "file": "docs/design/visual-direction/refs/superhuman-command.png",
+    "alt": "Superhuman Mail Web Command Modal",
+    "source": "og-image"
+  }
+]

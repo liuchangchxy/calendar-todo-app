@@ -14,10 +14,12 @@ abstract final class AppColors {
   static const Color lightFree = Color(0xFFF5F4EE);
   static const Color lightTextPrimary = Color(0xFF191A17);
   static const Color lightTextSecondary = Color(0xFF3F413A);
-  // Secondary and tertiary text carry real copy, so both clear WCAG AA on every
-  // surface they land on: tertiary was #787B72, which measured 4.19:1 on the
-  // page, 4.01:1 on the secondary surface and 3.74:1 on the tertiary one.
-  static const Color lightTextTertiary = Color(0xFF6A6D64);
+  // Secondary and tertiary text carry real copy, so all three clear WCAG AA on
+  // every surface they land on. R9.1 measured the tertiary tier against the
+  // secondary surface, not only the page: #6A6D64 measured 4.19:1 on the
+  // tertiary surface and was lifted to the prototype's own #5E6158, which the
+  // composer and the form rows print their labels in.
+  static const Color lightTextTertiary = Color(0xFF5E6158);
   // Faint is for placeholders and disabled marks rather than body copy, so it
   // holds the 3:1 non-text threshold instead of the 4.5:1 one.
   static const Color lightTextFaint = Color(0xFF85887D);

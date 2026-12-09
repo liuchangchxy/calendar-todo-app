@@ -1,3 +1,5 @@
+> 历史资料：内容中的旧冻结规则、视觉方向、阶段和执行要求已被替代；现行入口为仓库根目录的 `docs/START_HERE.md`。
+
 # Visual Rebase Review — A″ on Direction C
 
 Reviewer: independent visual review. I did not write the prototype.

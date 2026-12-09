@@ -1,3 +1,5 @@
+> 历史设计差距记录，不是当前视觉规范。现行基准见 [DESIGN](../DESIGN.md)。
+
 # 设计 Token 一致性差距报告 / Design Token Gap Report
 
 对照源：`DESIGN.md`（仓库根目录）。审计日期：2026-09-24。

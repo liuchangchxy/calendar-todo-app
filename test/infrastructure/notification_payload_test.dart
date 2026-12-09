@@ -44,4 +44,23 @@ void main() {
       expect(payload.encode(), 'todo:7');
     });
   });
+
+  test('an occurrence id travels with the payload', () {
+    final payload = NotificationPayload(
+      parentType: 'todo',
+      parentId: 7,
+      reminderId: 3,
+      occurrenceId: 'v2:DATE:2026-12-12',
+    );
+    expect(payload.encode(), 'todo:7:3:v2:DATE:2026-12-12');
+    final parsed = NotificationPayload.tryParse(payload.encode());
+    expect(parsed, isNotNull);
+    expect(parsed!.occurrenceId, 'v2:DATE:2026-12-12');
+    expect(parsed.reminderId, 3);
+  });
+
+  test('a legacy payload has no occurrence and parses unchanged', () {
+    final parsed = NotificationPayload.tryParse('todo:7');
+    expect(parsed?.occurrenceId, isNull);
+  });
 }
