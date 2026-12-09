@@ -84,12 +84,14 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
         .length;
     messenger.hideCurrentSnackBar();
     if (result.applied == 0) {
-      final first = result.record.items
-          .firstWhere(
-            (i) => i.status == R9ProposalStatus.failed,
-            orElse: () => result.record.items.first,
-          )
-          .text;
+      final first = result.failures.isNotEmpty
+          ? result.failures.first
+          : result.record.items
+                .firstWhere(
+                  (i) => i.status == R9ProposalStatus.failed,
+                  orElse: () => result.record.items.first,
+                )
+                .text;
       messenger.showR9SnackBar(
         SnackBar(
           content: Text(
@@ -100,15 +102,11 @@ class _R9AiPageState extends ConsumerState<R9AiPage> {
       );
       return;
     }
-    // Partial success must keep both facts in one message. Showing the failure
-    // detail as a second SnackBar replaced the first one — and with it the
-    // only Undo entry the user had.
-    final failedNote = result.failed == 0
-        ? ''
-        : ' · ${r9s.aiSomeFailed(result.record.items.firstWhere((i) => i.status == R9ProposalStatus.failed, orElse: () => result.record.items.first).text)}';
+    // Apply is all-or-nothing, so a successful batch has no failed rows to
+    // report beside it (the single-message rule still keeps Undo reachable).
     messenger.showR9SnackBar(
       SnackBar(
-        content: Text('${r9s.aiApplied(result.applied, skipped)}$failedNote'),
+        content: Text(r9s.aiApplied(result.applied, skipped)),
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 7),
         action: SnackBarAction(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/local/database/app_database.dart';
 import '../../../l10n/r9_strings.dart';
 import '../../../l10n/r9_ai_strings.dart';
 import '../data.dart';
@@ -142,7 +143,9 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
 
   String? _validate(int index) {
     final item = _items[index];
-    if (!item.editable || item.skip) return null;
+    if (item.skip) return null;
+    if (item.kind == R9ProposalKind.reminder) return _validateReminder(item);
+    if (!item.editable) return null;
     if (item.kind == R9ProposalKind.event || item.kind == R9ProposalKind.todo) {
       if ((_title[index]?.text ?? '').trim().isEmpty) {
         return r9s.aiTitleEmpty;
@@ -174,6 +177,88 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
     return null;
   }
 
+  String? _validateReminder(R9ProposalItem item) {
+    final lead = item.remindMinutes;
+    if (lead == null || lead <= 0) return r9s.aiReminderInvalid;
+    if (item.parentKey != null) {
+      final parent = _parentFor(item);
+      if (parent == null) return r9s.aiReminderInvalid;
+      if (parent.skip) return null;
+      if (_anchorFor(item) == null) {
+        return r9s.aiReminderNoAnchor(
+          parent.title.trim().isEmpty ? r9s.aiUnnamed : parent.title,
+        );
+      }
+    } else {
+      final todoId = item.todoId;
+      if (todoId == null) return r9s.aiReminderInvalid;
+      final todo = _todoById(todoId);
+      if (todo == null) return r9s.aiTargetGone(item.title);
+      if (r9TodoRecurring(todo) && item.occurrenceDate == null) {
+        return r9s.aiOccurrenceRequired(todo.summary);
+      }
+      if (_anchorFor(item) == null) return r9s.aiReminderNoAnchor(todo.summary);
+    }
+    final trigger = _triggerFor(item);
+    if (trigger != null && !trigger.isAfter(DateTime.now())) {
+      return r9s.aiReminderPast(
+        item.title,
+        '${r9Md(trigger)} ${r9Clock(trigger)}',
+      );
+    }
+    return null;
+  }
+
+  R9ProposalItem? _parentFor(R9ProposalItem item) {
+    final key = item.parentKey;
+    if (key == null) return null;
+    for (final candidate in _items) {
+      if (candidate.attachKey == key) return candidate;
+    }
+    return null;
+  }
+
+  Todo? _todoById(int id) {
+    final todos = ref.read(r9AiTodosForReviewProvider).valueOrNull ?? const [];
+    return todos.where((todo) => todo.id == id).firstOrNull;
+  }
+
+  /// The moment a reminder's lead is counted from: the parent card's live
+  /// due/start, an existing target's due, or the chosen occurrence's own due.
+  /// Null when there is no timed anchor — never a midnight guess.
+  DateTime? _anchorFor(R9ProposalItem item) {
+    if (item.parentKey != null) {
+      final parent = _parentFor(item);
+      if (parent == null) return null;
+      if (parent.kind == R9ProposalKind.event) return parent.eventStart;
+      if (parent.kind == R9ProposalKind.todo) {
+        return parent.dueHasTime ? parent.due : null;
+      }
+      return null;
+    }
+    final todoId = item.todoId;
+    if (todoId != null) {
+      final todo = _todoById(todoId);
+      if (todo == null) return null;
+      if (r9TodoRecurring(todo)) {
+        final date = item.occurrenceDate;
+        if (date == null) return null;
+        final occurrence = r9OccurrenceOn(todo, date);
+        if (occurrence == null || !r9OccurrenceHasTime(occurrence)) return null;
+        return r9OccurrenceDue(occurrence);
+      }
+      return r9TodoHasTime(todo) ? todo.dueDate : null;
+    }
+    return item.reminderAnchor;
+  }
+
+  DateTime? _triggerFor(R9ProposalItem item) {
+    final lead = item.remindMinutes;
+    final anchor = _anchorFor(item);
+    if (lead == null || anchor == null) return null;
+    return anchor.subtract(Duration(minutes: lead));
+  }
+
   bool _isRecurringTodo(int id) {
     final todos = ref.read(r9AiTodosForReviewProvider).valueOrNull ?? const [];
     for (final todo in todos) {
@@ -187,6 +272,73 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
       r'(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})',
     ).firstMatch(raw.trim());
     return m != null;
+  }
+
+  /// One reminder card: the sentence, its relative lead and the exact moment
+  /// it will fire. A recurring target also names the occurrence the rule was
+  /// proposed from, exactly like an allocation (§13.1).
+  Widget _reminderDetails(BuildContext context, int index) {
+    final ds = context.r9;
+    final item = _items[index];
+    final lead = item.remindMinutes;
+    final trigger = _triggerFor(item);
+    final todoId = item.todoId;
+    final recurring = todoId != null && _isRecurringTodo(todoId);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          item.text,
+          style: R9Type.body.copyWith(fontSize: 12.5, color: ds.ink2),
+        ),
+        _row(
+          context,
+          r9s.aiFieldLead,
+          Text(
+            lead == null ? r9s.aiReminderNone : r9s.aiReminderLead(lead),
+            style: R9Type.fieldValue.copyWith(color: ds.ink2),
+          ),
+        ),
+        _row(
+          context,
+          r9s.aiFieldTrigger,
+          Text(
+            trigger == null
+                ? r9s.aiReminderNoAnchor(item.title)
+                : r9s.aiReminderFiresAt('${r9Md(trigger)} ${r9Clock(trigger)}'),
+            style: R9Type.fieldValue.copyWith(
+              color: trigger == null ? ds.danger : ds.ink2,
+            ),
+          ),
+        ),
+        if (recurring)
+          _row(
+            context,
+            r9s.aiFieldTarget,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    item.occurrenceDate == null
+                        ? r9s.aiOccurrenceNone
+                        : r9s.aiOccurrenceChosen(r9Md(item.occurrenceDate!)),
+                    style: R9Type.fieldValue.copyWith(color: ds.ink2),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                R9Button(
+                  label: item.occurrenceDate == null
+                      ? r9s.aiChooseOccurrence
+                      : r9s.aiFieldTime,
+                  small: true,
+                  onPressed: () => _pickOccurrence(index),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 
   void _readBack(int index) {
@@ -299,15 +451,17 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
       if (!mounted) return;
       setState(() => _busy = false);
       if (result.applied == 0 && result.failed > 0) {
-        // U47: nothing landed — keep the card open with the reason.
+        // U47 / §18.2: nothing landed — keep the card open with the reason,
+        // including every failed row so the user can correct or exclude it.
         setState(() {
           _errors
             ..clear()
             ..addAll({
               for (var i = 0; i < _items.length; i++)
                 if (_items[i].status == R9ProposalStatus.failed)
-                  i: _items[i].text,
+                  i: _items[i].error ?? _items[i].text,
             });
+          _applyError = result.failures.isEmpty ? null : result.failures.first;
         });
         return;
       }
@@ -462,10 +616,12 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
           ),
           const SizedBox(height: 4),
           if (!editable)
-            Text(
-              item.text,
-              style: R9Type.body.copyWith(fontSize: 12.5, color: ds.ink2),
-            )
+            item.kind == R9ProposalKind.reminder
+                ? _reminderDetails(context, index)
+                : Text(
+                    item.text,
+                    style: R9Type.body.copyWith(fontSize: 12.5, color: ds.ink2),
+                  )
           else ...[
             if (item.kind == R9ProposalKind.allocation)
               _row(
@@ -571,16 +727,6 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
                 ),
               ),
             ],
-            _row(
-              context,
-              r9s.aiFieldReminder,
-              Text(
-                item.remindMinutes == null
-                    ? r9s.aiReminderNone
-                    : r9s.aiReminderMinutes(item.remindMinutes!),
-                style: R9Type.fieldValue.copyWith(color: ds.ink2),
-              ),
-            ),
           ],
           if (error != null)
             Padding(

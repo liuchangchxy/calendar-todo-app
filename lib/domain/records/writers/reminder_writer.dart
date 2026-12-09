@@ -80,8 +80,14 @@ final class ReminderWriter {
     required String parentType,
     required int parentId,
     required DateTime triggerTime,
+    // The moment the rule is relative to. Defaults to the parent row's
+    // reference (due/start); an explicit value lets a caller keep the stored
+    // projection on a specific reference (for example the series anchor when
+    // the proposal was made from one occurrence).
+    DateTime? reference,
   }) async {
-    final reference = await _referenceOf(db, parentType, parentId);
+    final parentReference =
+        reference ?? await _referenceOf(db, parentType, parentId);
     final id = await db
         .into(db.reminders)
         .insert(
@@ -89,14 +95,14 @@ final class ReminderWriter {
             parentType: parentType,
             parentId: parentId,
             triggerTime: triggerTime,
-            offsetSeconds: Value(_offsetSeconds(reference, triggerTime)),
+            offsetSeconds: Value(_offsetSeconds(parentReference, triggerTime)),
           ),
         );
     await SyncOutbox.enqueueUpsert(db, RecordType.reminder, id);
     tx.applied(
       _recordType(parentType),
       parentId,
-      previousReference: reference,
+      previousReference: parentReference,
       reminderIds: [id],
     );
     return id;
