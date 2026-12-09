@@ -4,9 +4,40 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    # Any base branch, so stacked pull requests (a PR whose base is another
+    # feature branch, e.g. #126 -> feat/r9.1-frontend-rebuild) trigger CI.
+    # The `tier` job below decides how deep the run goes: every layer runs the
+    # fast gates, and the expensive platform builds run on the stack root
+    # (base = main) and on pushes to main.
+    branches: ["**"]
+
+# A push to a branch in flight supersedes its previous run: the factory can
+# push more than once while it repairs, and two full platform matrices at once
+# would queue behind each other for no benefit. Pushes to main are never
+# cancelled mid-flight.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  tier:
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.decide.outputs.full }}
+    steps:
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = "push" ] || [ "$BASE" = "main" ]; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+            echo "Stack root (or main push): running fast gates and every platform build."
+          else
+            echo "full=false" >> "$GITHUB_OUTPUT"
+            echo "Stacked layer (base $BASE): running fast gates only."
+          fi
+
   unit-test:
     runs-on: ubuntu-latest
     steps:
@@ -64,7 +95,8 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --console=plain
 
   build-ios-simulator:
-    needs: unit-test
+    needs: [tier, unit-test]
+    if: needs.tier.outputs.full == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,6 +116,7 @@ jobs:
 
   server-test:
     runs-on: ubuntu-latest
+    # Layer-independent: it is fast and proves the non-Flutter contracts.
     defaults:
       run:
         shell: bash
@@ -116,7 +149,8 @@ jobs:
           dart test
 
   build-web:
-    needs: unit-test
+    needs: [tier, unit-test]
+    if: needs.tier.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -140,8 +174,15 @@ jobs:
           path: build/web/
 
   build-android:
-    needs: unit-test
+    needs: [tier, unit-test]
+    if: needs.tier.outputs.full == 'true'
     runs-on: ubuntu-latest
+    # One Android build at a time, across every branch and run: it is the
+    # longest CPU-bound job in the matrix and two of them at once only queue.
+    # The same bound the factory keeps for the local Flutter suite.
+    concurrency:
+      group: android-build
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       # The runner image's default JDK moved to 25, which Gradle 8.14 refuses;
@@ -198,7 +239,8 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
 
   build-macos:
-    needs: unit-test
+    needs: [tier, unit-test]
+    if: needs.tier.outputs.full == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -220,18 +262,32 @@ jobs:
           path: dayspark-macos.zip
 
   test:
+    # The required status check for main. Keep this job name: branch protection
+    # depends on the check literally being called `test` (docs/GATES.md).
     if: always()
-    needs: [unit-test, build-macos]
+    needs: [tier, unit-test, build-macos]
     runs-on: ubuntu-latest
     steps:
-      - name: Require unit and macOS checks
+      - name: Require the appropriate checks for this stack layer
         env:
+          FULL: ${{ needs.tier.outputs.full }}
+          TIER_RESULT: ${{ needs.tier.result }}
           UNIT_RESULT: ${{ needs.unit-test.result }}
           MACOS_RESULT: ${{ needs.build-macos.result }}
-        run: test "$UNIT_RESULT" = success && test "$MACOS_RESULT" = success
+        run: |
+          test "$TIER_RESULT" = success
+          test "$UNIT_RESULT" = success
+          if [ "$FULL" = "true" ]; then
+            # Stack root or main push: the macOS UI/build/signature job must pass.
+            test "$MACOS_RESULT" = success
+          else
+            # Stacked layer: fast gates only, so build-macos is deliberately skipped.
+            test "$MACOS_RESULT" = skipped
+          fi
 
   build-windows:
-    needs: unit-test
+    needs: [tier, unit-test]
+    if: needs.tier.outputs.full == 'true'
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -250,7 +306,8 @@ jobs:
           path: dayspark-windows-portable.zip
 
   build-linux:
-    needs: unit-test
+    needs: [tier, unit-test]
+    if: needs.tier.outputs.full == 'true'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
