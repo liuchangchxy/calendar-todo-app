@@ -528,6 +528,13 @@
 - **Why**: 部分反代下 SSE 长连接静默滞留不 FIN（T4），监听器既不 error 也不重连、信号断流；前台靠定时拉取兜底，回前台立即一轮覆盖离线期变更（changelog/ROADMAP 的「回前台触发」即此）
 - **Date**: 2026-09-23
 
+### 后台同步只走系统调度（WorkManager / BGAppRefreshTask），不接推送（2026-12-09）
+- Android 用 **WorkManager 周期任务**（15 分钟最小间隔，要求网络连接），iOS 用 **BGAppRefreshTask**；任务标识 `com.dayspark.app.backgroundSync` 必须在 Dart 常量、`Info.plist` 的 `BGTaskSchedulerPermittedIdentifiers` 与 `AppDelegate` 注册三处一致（守卫测试固定）。不接 FCM/APNs 或第三方推送，不能向用户承诺实时。
+- 后台 isolate 直接构造 `BackgroundSyncRunner`，复用 `SyncEngine`（push/pull、游标、快照、LWW、能力回扫）、`AuthSyncApiClient`、`SecureSyncTokenStore`、deviceId 与附件补传；不经过 Riverpod/Widget 生命周期。门控顺序为「已配置服务器 → 已登录 → `feature_sync` 开启」，任一不满足都不得打开数据库或网络；登出/关闭同步由运行期协调器调用 `cancelByUniqueName`。
+- 后台 isolate 的远端写入没有前台 `RecordBus` 消费者；提醒重排与小组件刷新依赖回到前台后的既有重算，不得声称后台已实时更新 UI 或通知。
+- **Why**: iOS 不为普通 App 提供可靠的定时唤醒，Android Doze 也会推迟任务；系统调度是唯一不经过第三方的路径。把门控放在网络之前，避免未登录设备在后台空转或泄露服务器地址。
+- **Date**: 2026-12-09
+
 ### 附件本体不在记录平面里：先写行，后写文件（2026-10-21）
 - 附件**元数据**是同步记录（`RecordType.attachment`），**文件本体**走 `/attachments` 二进制通道，两者故意分开
 - 写入顺序固定为 `AttachmentWriter.add` → 写本地文件 → `AttachmentWriter.update(filePath)` → 尽力上传。理由：`serverFileRef IS NULL` 是**可补偿**状态（下一轮 `uploadPending` 补传），而「有文件没行」是**不可见垃圾**（没行就没人知道它存在，也永远不会被清）

@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import flutter_local_notifications
+import workmanager_apple
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -8,6 +9,21 @@ import flutter_local_notifications
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // BGAppRefreshTask handlers must be registered before launch completes.
+    // The identifier matches kBackgroundSyncUniqueName in
+    // lib/domain/sync/background_sync.dart and Info.plist's
+    // BGTaskSchedulerPermittedIdentifiers; the Dart side only submits the
+    // request once a logged-in, sync-enabled account exists.
+    WorkmanagerPlugin.registerPeriodicTask(
+      withIdentifier: "com.dayspark.app.backgroundSync",
+      earliestBeginInSeconds: NSNumber(value: 15 * 60)
+    )
+    // The background isolate boots a headless Flutter engine of its own, so
+    // it needs the generated registrant before secure storage / path_provider
+    // / drift can open the same database and credentials as the UI isolate.
+    WorkmanagerPlugin.setPluginRegistrantCallback { registry in
+      GeneratedPluginRegistrant.register(with: registry)
+    }
     if #available(iOS 10.0, *) {
       UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate
     }
