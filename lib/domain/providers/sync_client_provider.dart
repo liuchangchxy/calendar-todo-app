@@ -10,6 +10,7 @@ import 'package:dayspark/domain/providers/account_provider.dart';
 import 'package:dayspark/domain/providers/attachments_provider.dart';
 import 'package:dayspark_contracts/dayspark_contracts.dart';
 import 'package:dayspark/domain/providers/database_provider.dart';
+import 'package:dayspark/domain/sync/cloud/cloud_sync_settings.dart';
 import 'package:dayspark/domain/sync/foreground_sync_poller.dart';
 import 'package:dayspark/domain/sync/sse_listener.dart';
 import 'package:dayspark/domain/sync/sync_api_client.dart';
@@ -21,11 +22,16 @@ class SyncSettings {
     required this.prefs,
     required this.baseUrl,
     required this.deviceId,
+    this.source,
   });
 
   final SharedPreferences prefs;
   final String? baseUrl;
   final String deviceId;
+
+  /// The active transport. Null means "never chosen", which keeps the
+  /// self-hosted server as the default it was before cloud sources existed.
+  final CloudSyncSource? source;
 }
 
 final syncSettingsProvider = FutureProvider<SyncSettings>((ref) async {
@@ -33,7 +39,12 @@ final syncSettingsProvider = FutureProvider<SyncSettings>((ref) async {
   final config = await PrefsSyncConfigStore(prefs).load();
   final identity = prefs.getString('last_sync_identity');
   final deviceId = await loadOrCreateDeviceId(prefs, accountIdentity: identity);
-  return SyncSettings(prefs: prefs, baseUrl: config?.baseUrl, deviceId: deviceId);
+  return SyncSettings(
+    prefs: prefs,
+    baseUrl: config?.baseUrl,
+    deviceId: deviceId,
+    source: PrefsCloudSyncSourceStore(prefs).read(),
+  );
 });
 
 final syncTokenStoreProvider = Provider<SyncTokenStore>((ref) {
@@ -47,6 +58,10 @@ final syncTokenStoreProvider = Provider<SyncTokenStore>((ref) {
 final syncEngineProvider = Provider<SyncEngine?>((ref) {
   final settings = ref.watch(syncSettingsProvider).valueOrNull;
   if (settings == null || settings.baseUrl == null) return null;
+  // Exactly one transport may run: while a cloud drive is the active source
+  // the self-hosted engine stays down, otherwise both would push the same
+  // rows and each would read the other's writes back as remote truth.
+  if (settings.source == CloudSyncSource.webdav) return null;
   final db = ref.watch(databaseProvider);
   final tokens = ref.watch(syncTokenStoreProvider);
   final client = AuthSyncApiClient(
