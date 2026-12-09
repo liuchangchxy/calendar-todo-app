@@ -162,3 +162,9 @@ agent count.
 - **CI wait is derived from ledger timestamps, not a stopwatch.** A workflow body
   replays after every wait, so a `Date.now()` span around a wait would read zero;
   `factory-stats` uses `verifiedAt` → `ciGreenAt` instead.
+- **A GitHub outage pauses dispatch rather than dropping work.** A step that
+  cannot reach GitHub pauses its run; T3 resumes it on the default schedule
+  (5/20/80 minutes) and the next 5-minute tick starts a fresh one. Nothing was
+  claimed or half-claimed when this was observed on 2026-12-10.
+- **`humanInterventions` counts written feedback, not silence.** A human who
+  merges without commenting is recorded as a merge, not as an intervention.
