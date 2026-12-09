@@ -14,5 +14,19 @@ QueryExecutor openFlutterDatabase() {
       sqlite3Wasm: Uri.parse('sqlite3.wasm'),
       driftWorker: Uri.parse('drift_worker.js'),
     ),
+    // The UI isolate and an OS background isolate (WorkManager /
+    // BGAppRefreshTask) can legitimately hold this file open at the same
+    // time. WAL lets a background reader see committed rows without
+    // blocking the UI writer, and the busy timeout turns the remaining
+    // cross-process write overlap into a short wait instead of an
+    // immediate SQLITE_BUSY failure. `shareAcrossIsolates` cannot help
+    // here: the background engine is a separate process/engine.
+    native: DriftNativeOptions(
+      setup: (rawDb) {
+        rawDb
+          ..execute('PRAGMA journal_mode = WAL;')
+          ..execute('PRAGMA busy_timeout = 5000;');
+      },
+    ),
   );
 }

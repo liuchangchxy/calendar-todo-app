@@ -15,6 +15,7 @@ import 'core/utils/platform_scroll_behavior.dart';
 import 'domain/providers/home_widget_provider.dart';
 import 'domain/providers/database_provider.dart';
 import 'domain/providers/record_bus_provider.dart';
+import 'domain/providers/background_sync_provider.dart';
 import 'domain/providers/sync_client_provider.dart'
     show deviceRegistrationProvider, syncRuntimeProvider;
 import 'domain/providers/theme_provider.dart'
@@ -102,6 +103,11 @@ class DaySparkApp extends ConsumerWidget {
     // Sync engine (outbox drain + SSE + connectivity triggers); no-op
     // until a server base URL and tokens are configured.
     ref.read(syncRuntimeProvider);
+    // OS background sync registration (WorkManager / BGAppRefreshTask);
+    // arms only while signed in with sync enabled and cancels on logout.
+    // Watched, not read: a non-disposed provider only recomputes on gate
+    // changes while it has a listener.
+    ref.watch(backgroundSyncRuntimeProvider);
     // Device registration rides the same lifetime: reports this install once
     // it is logged in, so the account's device list is populated even for
     // installs that signed in before this feature existed.
