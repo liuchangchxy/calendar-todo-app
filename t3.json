@@ -4,14 +4,14 @@
   "scripts": [
     {
       "name": "Setup Flutter dependencies",
-      "command": "flutter pub get",
+      "command": "flutter pub get && (cd packages/dayspark_contracts && dart pub get) && (cd server && dart pub get) && (cd tool/mcp_stdio_wrapper && dart pub get) && (cd tool/dayspark_cli && dart pub get) && (cd packages/dayspark_recurrence && dart pub get)",
       "icon": "configure",
       "runOnWorktreeCreate": true,
       "async": false
     },
     {
       "name": "Analyze Flutter",
-      "command": "flutter analyze",
+      "command": "flutter gen-l10n && flutter analyze",
       "icon": "lint"
     },
     {
