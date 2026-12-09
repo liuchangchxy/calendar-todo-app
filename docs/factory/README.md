@@ -168,3 +168,8 @@ agent count.
   claimed or half-claimed when this was observed on 2026-12-10.
 - **`humanInterventions` counts written feedback, not silence.** A human who
   merges without commenting is recorded as a merge, not as an intervention.
+- **A stacked PR only runs the new CI once its branch contains the new
+  `ci.yml`.** GitHub runs a `pull_request` workflow from the pull request's own
+  merge commit, so #126/#127/#128 (branched before this change) still show no
+  checks until they are rebased onto a base that has it. The probe PR proved the
+  trigger itself works; it does not retroactively apply to those branches.
