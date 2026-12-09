@@ -127,6 +127,7 @@
 | 各Phase实施计划（含主计划） | `docs/superpowers/plans/` |
 | 手工验收清单 | `docs/qa/` |
 | AI 跨工具入口（Codex 等） | `AGENTS.md` |
+| 由 GitHub Issue 驱动的自动开发工厂 | `docs/factory/README.md` + `tool/agent_factory/` |
 | 归档（CalDAV 旧文档、旧外部评审） | `docs/archive/` |
 
 ## 7. 开工方式
