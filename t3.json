@@ -1,0 +1,53 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "defaultThreadEnvMode": "worktree",
+  "scripts": [
+    {
+      "name": "Setup Flutter dependencies",
+      "command": "flutter pub get && (cd packages/dayspark_contracts && dart pub get) && (cd server && dart pub get) && (cd tool/mcp_stdio_wrapper && dart pub get) && (cd tool/dayspark_cli && dart pub get) && (cd packages/dayspark_recurrence && dart pub get)",
+      "icon": "configure",
+      "runOnWorktreeCreate": true,
+      "async": false
+    },
+    {
+      "name": "Analyze Flutter",
+      "command": "flutter gen-l10n && flutter analyze",
+      "icon": "lint"
+    },
+    {
+      "name": "Test Flutter",
+      "command": "flutter test",
+      "icon": "test"
+    },
+    {
+      "name": "Test recurrence package",
+      "command": "cd packages/dayspark_recurrence && dart pub get && dart analyze . && dart test",
+      "icon": "test"
+    },
+    {
+      "name": "Test contracts",
+      "command": "cd packages/dayspark_contracts && dart pub get && dart analyze . && dart test",
+      "icon": "test"
+    },
+    {
+      "name": "Test server",
+      "command": "cd server && dart pub get && dart analyze . && dart test",
+      "icon": "test"
+    },
+    {
+      "name": "Test MCP wrapper",
+      "command": "cd tool/mcp_stdio_wrapper && dart pub get && dart test",
+      "icon": "test"
+    },
+    {
+      "name": "Test CLI",
+      "command": "cd tool/dayspark_cli && dart pub get && dart test",
+      "icon": "test"
+    },
+    {
+      "name": "Build and smoke-test Web",
+      "command": "flutter build web --release && dart run tool/web_smoke.dart --dir build/web --screenshot build/web-smoke.png",
+      "icon": "build"
+    }
+  ]
+}
