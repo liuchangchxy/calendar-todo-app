@@ -14,6 +14,9 @@ jobs:
       - name: Whitespace and line-ending check / 行尾空格与换行符检查
         run: python3 tool/check_whitespace.py
 
+      - name: Whitespace checker selftest / 行尾检查器自证
+        run: python3 tool/check_whitespace.py --selftest
+
       - name: Hardcoded absolute path scan / 硬编码绝对路径扫描
         run: python3 tool/scan_hardcoded_paths.py
 

@@ -24,6 +24,7 @@
 
 ```bash
 python3 tool/check_whitespace.py
+python3 tool/check_whitespace.py --selftest
 python3 tool/scan_hardcoded_paths.py
 python3 tool/guard_test_tampering.py
 ```
@@ -42,7 +43,7 @@ python3 tool/guard_test_tampering.py
 | 11 | `test/architecture/typography_token_guard_test.dart` | 字阶 token + 主标题/正文 1.7 倍层次 | `test` job | ✅ 2026-10-01（注入 `fontSize: 19` → `lib/_mutation_probe.dart:6: 19 not in type scale`） |
 | 12 | `test/architecture/record_seam_guard_test.dart` | 单写入口 `RecordScope.run`（**消费 `tool/record_seam_baseline.txt` 棘轮基线**） | `test` job | ✅ 2026-10-01（注入 `db.into(db.todos).insert(...)` → `lib/_mutation_probe.dart:9 未登记在棘轮基线中；这条写入绕过了单写入口，派生态会静默失效`） |
 | 13 | `test/data/local/database/migration/migration_test.dart` | schema 迁移不丢数据 | `test` job | ✅ 2026-10-01（`schemaVersion` 9→10 且不加迁移 → `Expected: <9> Actual: <10>`） |
-| 14 | `tool/check_whitespace.py` | 行尾空格 / 换行符混用 | `test` job | ✅ 2026-10-01（写入行尾空格 → 报出 `file:line`） |
+| 14 | `tool/check_whitespace.py`（含 `--selftest`） | 行尾空格 / 换行符混用 | `test` job | ✅ 2026-10-01（写入行尾空格 → 报出 `file:line`）；✅ 2026-12-10 自带 `--selftest` 自证（8 内存夹具 + 1 反例；变异实证：删掉 `line.endswith(TRAILING_WHITESPACE)` 分支 → 3 条夹具红，把比较改成恒返回 `[]` → 反例红 `the compare is dead code`） |
 | 15 | `tool/check_glibc_version.sh` | Linux 产物不超 GLIBC 2.35 基线 | 发布相关 job | ❌ **拿不到红色实证，且已实证它会静默放行**：`tool/check_glibc_version.sh /nonexistent/bundle` → `SKIP: readelf not found` + **退出码 0**。见 §四.2 |
 | 16 | `tool/web_smoke.dart` | Web 产物白屏即红（零依赖无头截图 + 着色比断言） | `build-web` job | ✅ v0.25.1（正身信号 + 抽掉守卫即判白屏） |
 | 17 | 服务端 / contracts / wrapper / CLI 各自的 `dart test` | 非 Flutter 侧的回归 | `server-test` job | ✅ 2026-10-01（默认端口 8787→8788 → `Expected: <8787> Actual: <8788>`） |
