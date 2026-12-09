@@ -11,6 +11,14 @@ on:
     # (base = main) and on pushes to main.
     branches: ["**"]
 
+# A push to a branch in flight supersedes its previous run: the factory can
+# push more than once while it repairs, and two full platform matrices at once
+# would queue behind each other for no benefit. Pushes to main are never
+# cancelled mid-flight.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   tier:
     runs-on: ubuntu-latest
